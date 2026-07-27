@@ -198,8 +198,10 @@ spy_gc_alloc_pointerless_aligned(size_t size, size_t alignment) {
         return p.p;                                                                    \
     }                                                                                  \
     static inline ptrdiff_t PTR##$debug_get_length(PTR p) {                            \
-        spy_panic("PanicError", "_debug_get_length called in release mode",            \
-            __FILE__, __LINE__);                                                       \
+        spy_panic(                                                                     \
+            "PanicError", "_debug_get_length called in release mode", __FILE__,        \
+            __LINE__                                                                   \
+        );                                                                             \
         return 0;                                                                      \
     }                                                                                  \
     static inline int32_t PTR##$to_addr(PTR p) {                                       \
