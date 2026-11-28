@@ -71,8 +71,10 @@ def spdb_expect(
 
     # find all the "(spdb) COMMAND" lines and extract all the commands; commands will be
     # something like ['where', 'up', 'll', ...]
-    pattern = re.compile(r"^\(spdb\)\s*(\S.*)$", re.MULTILINE)
-    commands = pattern.findall(session)
+    # the continuation lines of a multi-line input start with "... " (there is
+    # nothing after it for the empty line which ends a block)
+    pattern = re.compile(r"^(?:\(spdb\)\s*(\S.*)|\.\.\. ?(.*))$", re.MULTILINE)
+    commands = [a or b for a, b in pattern.findall(session)]
 
     # start a spdb session, type the given commands and get the result
     faketerm = FakeTerminal(commands)
@@ -86,7 +88,10 @@ def spdb_expect(
 
     out = faketerm.get_output().strip()
 
-    # check that the final output matches the initial session
+    # check that the final output matches the initial session (the prompt of the
+    # empty line which ends a block is "... ", but editors remove trailing spaces)
+    out = "\n".join(line.rstrip() for line in out.splitlines())
+    session = "\n".join(line.rstrip() for line in session.splitlines())
     if session != out:
         print_diff(session, out, "expected", "got")
         pytest.fail("spdb_expect failed")
@@ -107,15 +112,15 @@ class FakeTerminal:
         self.buf = StringIO()
 
     def readline(self) -> str:
-        line = next(self.input_iter, "")
-        if line == "":
+        line = next(self.input_iter, None)
+        if line is None:
             # we reached EOF. This should never happen in tests
             raise Exception(
                 "EOF when reading from FakeTerminal. Maybe you forgot '(spdb) continue'?"
             )
         # simulate the user typing 'line' to the terminal
         self.buf.write(line + "\n")
-        return line
+        return line + "\n"
 
     def write(self, s: str) -> None:
         self.buf.write(s)
@@ -550,3 +555,197 @@ class TestSPdb(CompilerTest):
         """
         mod = self.compile(src)
         mod.foo(42, session)
+
+    def test_shell_escape(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> None:
+            spdb_interact(session)
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:5
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) !echo hello
+        hello
+        (spdb) !
+        usage: !CMD
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        mod.foo(session)
+
+    def test_assign(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(x: int, session: str) -> int:
+            y = x + 1
+            spdb_interact(session)
+            return y
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:6
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) y = 100
+        (spdb) y
+        type: i32
+        100
+        (spdb) z = y + x
+        (spdb) z
+        type: i32
+        141
+        (spdb) z + 1
+        type: i32
+        142
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        # the assignment is visible to the function once we continue
+        assert mod.foo(41, session) == 100
+
+    def test_multiline(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> int:
+            n = 5
+            spdb_interact(session)
+            return n
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:6
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) total = 0
+        (spdb) for i in range(4):
+        ...     total = total + i
+        ...
+        (spdb) total
+        type: i32
+        6
+        (spdb) n = total + 10
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        assert mod.foo(session) == 16
+
+    def test_statement_error_is_atomic(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> int:
+            n = 5
+            spdb_interact(session)
+            return n
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:6
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) n = 6
+        (spdb) n = unknown_name
+        *** NameError: name `unknown_name` is not defined
+        (spdb) n
+        type: i32
+        6
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        assert mod.foo(session) == 6
+
+    def test_assign_in_selected_frame(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> int:
+            a = 1
+            return bar(a, session)
+
+        def bar(a: int, session: str) -> int:
+            b = 2
+            spdb_interact(session)
+            return a + b
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [1] test::bar at {self.filename}:10
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) b = 20
+        (spdb) up
+           [0] test::foo at {self.filename}:6
+            |     return bar(a, session)
+            |            |_____________|
+        (spdb) a = 10
+        (spdb) a
+        type: i32
+        10
+        (spdb) down
+           [1] test::bar at {self.filename}:10
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) b
+        type: i32
+        20
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        # `a` was passed by value: only the frame of `bar` continues to run
+        assert mod.foo(session) == 21
+
+    def test_print_rejects_statements(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> None:
+            spdb_interact(session)
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:5
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) print x = 3
+        *** WIP: `print` only evaluates expressions
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        mod.foo(session)
+
+    def test_method_frame(self):
+        src = """
+        from _test import spdb_interact
+
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+            def shifted(self: Point, dx: i32, session: str) -> i32:
+                spdb_interact(session)
+                return self.x + dx
+
+        def foo(session: str) -> i32:
+            p = Point(1, 2)
+            return p.shifted(10, session)
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [1] test::Point::shifted at {self.filename}:10
+            |         spdb_interact(session)
+            |         |____________________|
+        (spdb) dx = dx + 100
+        (spdb) dx
+        type: i32
+        110
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        assert mod.foo(session) == 111

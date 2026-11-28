@@ -48,11 +48,7 @@ ReplSession.inspect. Lines starting with `!` run a shell command (e.g. `!ls`),
 like in IPython: see run_shell.
 """
 
-import codeop
-import copy
-import dataclasses
 import linecache
-import subprocess
 import sys
 import textwrap
 import traceback
@@ -71,7 +67,22 @@ from spy.parser import Parser
 from spy.util import record_src_in_linecache
 from spy.vm.astframe import ASTFrame
 from spy.vm.b import B
+from spy.vm.debugger.interactive import (
+    ensure_nl as _ensure_nl,
+)
+from spy.vm.debugger.interactive import (
+    is_complete,
+    run_stmts_in_frame,
+)
+from spy.vm.debugger.interactive import (
+    rewrite_locs as _rewrite_locs,
+)
 from spy.vm.debugger.introspect import Introspector, is_help_request
+from spy.vm.debugger.terminal import (
+    run_shell,
+    setup_readline,
+    write_history_file,
+)
 from spy.vm.function import W_ASTFunc, W_BuiltinFunc, W_Func
 from spy.vm.module import W_Module
 from spy.vm.object import W_Object, W_Type
@@ -106,45 +117,6 @@ EXIT_COMMANDS = ("exit", "exit()", "quit", "quit()")
 MODULE_PROMPT = "module>>> "
 MAIN_PROMPT = ">>> "
 CONT_PROMPT = "... "
-
-
-def _ensure_nl(src: str) -> str:
-    if src and not src.endswith("\n"):
-        return src + "\n"
-    return src
-
-
-def _shifted_loc(loc: Loc, filename: str, line_offset: int) -> Loc:
-    return Loc(
-        filename,
-        loc.line_start - line_offset,
-        loc.line_end - line_offset,
-        loc.col_start,
-        loc.col_end,
-        loc.colorize,
-    )
-
-
-def _rewrite_locs(node: ast.Node, filename: str, line_offset: int) -> ast.Node:
-    """
-    Return a copy of `node` and its descendants in which every loc points to
-    `filename`, with line numbers shifted by `line_offset`.
-    """
-    changes: dict[str, Any] = {"loc": _shifted_loc(node.loc, filename, line_offset)}
-    for f in dataclasses.fields(node):
-        if f.name == "loc":
-            continue
-        value = getattr(node, f.name)
-        if isinstance(value, ast.Node):
-            changes[f.name] = _rewrite_locs(value, filename, line_offset)
-        elif isinstance(value, list):
-            changes[f.name] = [
-                _rewrite_locs(item, filename, line_offset)
-                if isinstance(item, ast.Node)
-                else item
-                for item in value
-            ]
-    return node.replace(**changes)
 
 
 class _ReplImporter(ImportAnalyzer):
@@ -566,18 +538,7 @@ class ReplSession:
         new_stmts = funcdef.body.body[self.n_done :]
 
         frame = self.frame
-        old_frameinfo = frame.frameinfo
-        old_locals = {name: copy.copy(lv) for name, lv in frame.locals.items()}
-        frame.frameinfo = funcdef.frameinfo
-        for slot_name in funcdef.frameinfo._symbols:
-            if slot_name not in frame.locals:
-                frame.reset_local(slot_name)
-        try:
-            wam = frame.run_interactive(funcdef.body.replace(body=new_stmts))
-        except BaseException:
-            frame.frameinfo = old_frameinfo
-            frame.locals = old_locals
-            raise
+        wam = run_stmts_in_frame(frame, funcdef, new_stmts)
 
         # commit
         frame.funcdef = funcdef
@@ -605,19 +566,6 @@ class ReplSession:
 
     def _introspector(self) -> Introspector:
         return Introspector(self.vm, self.frame, self.modname)
-
-
-def is_complete(src: str) -> bool:
-    """
-    Tell whether `src` is a complete input, or whether the REPL should ask for more
-    lines (e.g. the body of a `for`). It's the same logic as the standard
-    `code.InteractiveConsole`: SPy syntax is Python syntax, so we ask Python.
-    """
-    try:
-        return codeop.compile_command(src, symbol="single") is not None
-    except (SyntaxError, ValueError, OverflowError):
-        # we let SPy report the real error
-        return True
 
 
 def run_command(
@@ -655,21 +603,6 @@ def run_command(
         print(f"unknown command `{cmd}`", file=out)
 
 
-def run_shell(line: str, *, out: IO[str]) -> None:
-    """
-    `!CMD`: run CMD in a shell, like in IPython, and print its output.
-    """
-    cmd = line[1:].strip()
-    if not cmd:
-        print("usage: !CMD", file=out)
-        return
-    res = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-    if res.stdout:
-        print(res.stdout, end="", file=out)
-    if res.stderr:
-        print(res.stderr, end="", file=out)
-
-
 def run_help(session: ReplSession, arg: str, *, out: IO[str]) -> None:
     """
     `?NAME` (or `NAME?`): print help about NAME. See ReplSession.inspect.
@@ -705,20 +638,6 @@ def _make_completer(session: ReplSession) -> Callable[[str, int], Optional[str]]
     return completer
 
 
-def _read_history_file(readline: Any, history_file: Path) -> None:
-    try:
-        readline.read_history_file(str(history_file))
-    except OSError:
-        pass  # no history yet
-
-
-def _write_history_file(readline: Any, history_file: Path) -> None:
-    try:
-        readline.write_history_file(str(history_file))
-    except OSError:
-        pass  # e.g. a read-only home directory: history is best-effort
-
-
 def run_repl(
     session: ReplSession,
     *,
@@ -738,30 +657,7 @@ def run_repl(
         out = sys.stdout
     readline_mod: Any = None
     if read_line is None:
-        try:
-            import readline  # enables line editing/history in input()
-        except ImportError:
-            pass
-        else:
-            readline_mod = readline
-            # cap the history, so that the file does not grow without bounds
-            readline_mod.set_history_length(1000)
-            if history_file is not None:
-                _read_history_file(readline_mod, history_file)
-            # '.' must NOT be a word delimiter: `math.sq` is completed as a whole
-            readline_mod.set_completer_delims(" \t\n()[]{}'\",:;")
-            readline_mod.set_completer(_make_completer(session))
-            # readline_mod.backend was introduced in Python 3.13
-            backend = getattr(readline_mod, "backend", None)
-            is_libedit = (
-                backend == "editline"
-                if backend is not None
-                else "libedit" in (readline_mod.__doc__ or "")
-            )
-            if is_libedit:
-                readline_mod.parse_and_bind("bind ^I rl_complete")
-            else:
-                readline_mod.parse_and_bind("tab: complete")
+        readline_mod = setup_readline(_make_completer(session), history_file)
         read_line = input
 
     if session.main_error is not None:
@@ -843,4 +739,4 @@ def run_repl(
                     print(res, file=out)
     finally:
         if readline_mod is not None and history_file is not None:
-            _write_history_file(readline_mod, history_file)
+            write_history_file(readline_mod, history_file)

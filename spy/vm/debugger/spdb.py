@@ -5,6 +5,7 @@ The SPy debugger ("spy pdb")
 import cmd
 import pdb
 import sys
+from pathlib import Path
 from typing import IO, TYPE_CHECKING, Annotated, Any, Literal, Optional
 
 from spy import ast
@@ -18,10 +19,12 @@ from spy.parser import Parser
 from spy.textbuilder import ColorFormatter
 from spy.util import record_src_in_linecache
 from spy.vm.astframe import AbstractFrame, ASTFrame
-from spy.vm.b import BUILTINS
+from spy.vm.b import BUILTINS, B
 from spy.vm.classframe import ClassFrame
+from spy.vm.debugger.interactive import FrameInputs, is_complete
 from spy.vm.debugger.introspect import Introspector, is_help_request
 from spy.vm.debugger.longlist import print_longlist
+from spy.vm.debugger.terminal import readline_session, run_shell
 from spy.vm.exc import TBEntry, W_Traceback
 from spy.vm.modframe import ModFrame
 from spy.vm.modules.operator import OP
@@ -32,6 +35,11 @@ if TYPE_CHECKING:
     from spy.vm.vm import SPyVM
 
 FILE = Optional[IO[str]]
+
+# Default history file of `spdb`.
+HISTORY_FILE = Path.home() / ".spdb_history"
+
+CONT_PROMPT = "... "
 
 
 def readline_line_buffer() -> str:
@@ -89,10 +97,16 @@ class SPdb(cmd.Cmd):
         stdin: FILE = None,
         stdout: FILE = None,
         use_colors: bool = True,
+        history_file: Optional[Path] = HISTORY_FILE,
     ) -> None:
         super().__init__(stdin=stdin, stdout=stdout)
         if stdin is not None:
             self.use_rawinput = False
+        # readline is set up by cmdloop(), see below
+        self.completekey = None  # type: ignore[assignment]
+        self.history_file = history_file
+        # statements typed while a frame was selected, by index of frame
+        self.frame_inputs: dict[int, FrameInputs] = {}
         self.use_colors = use_colors
         self.vm = vm
         self.w_tb = w_tb
@@ -134,8 +148,18 @@ class SPdb(cmd.Cmd):
     def error(self, msg: str) -> None:
         print("***", msg, file=self.stdout)
 
-    def default(self, arg: str) -> None:
-        return self.do_print(arg)
+    def cmdloop(self, intro: Optional[str] = None) -> None:  # type: ignore[override]
+        # cmd.Cmd sets up readline itself, but only for a `tab: complete` binding
+        # which does not work with libedit, and it knows nothing about the history
+        # file nor about restoring the readline state of whoever called us (e.g. the
+        # REPL, if breakpoint() is called by code run in it).
+        if not self.use_rawinput:
+            return super().cmdloop(intro)
+        with readline_session(self.complete, self.history_file):
+            return super().cmdloop(intro)
+
+    def default(self, line: str) -> None:
+        self.run_input(line)
 
     def do_quit(self, arg: str) -> None:
         raise SPyError("W_SPdbQuit", "")
@@ -232,34 +256,116 @@ class SPdb(cmd.Cmd):
     do_ll = do_longlist
 
     def do_print(self, arg: str) -> None:
+        self.run_input(arg, only_expr=True)
+
+    do_p = do_print
+
+    # === evaluating expressions and running statements ===
+
+    def read_continuation(self) -> Optional[str]:
+        """
+        Read one more line of a multi-line input. Return None at EOF.
+        """
+        if self.use_rawinput:
+            return input(CONT_PROMPT)
+        assert self.stdin is not None
+        self.stdout.write(CONT_PROMPT)
+        self.stdout.flush()
+        line = self.stdin.readline()
+        if not line:
+            return None
+        return line.rstrip("\r\n")
+
+    def read_input(self, first_line: str) -> str:
+        """
+        Complete `first_line` with the following lines, like the REPL does: a block
+        ends with an empty line.
+        """
+        buf = [first_line]
+        src = first_line
+        while not is_complete(src):
+            try:
+                line = self.read_continuation()
+            except EOFError:
+                line = None
+            if line is None:
+                break
+            buf.append(line)
+            src = "\n".join(buf)
+        return src
+
+    def parse_single_expr(self, src: str) -> Optional[ast.Expr]:
+        """
+        The expression, if `src` is a single expression statement.
+        """
         try:
-            # eval "arg" in the current frame
-            filename = record_src_in_linecache(arg, name="spdb-eval")
-            parser = Parser(arg, filename)
-            stmt = parser.parse_single_stmt()
-            if not isinstance(stmt, ast.StmtExpr):
-                clsname = stmt.__class__.__name__
-                raise SPyError.simple(
-                    "W_WIP",
-                    f"not supported by SPdb: {clsname}",
-                    "this is not supported",
-                    stmt.loc,
-                )
+            filename = record_src_in_linecache(src, name="spdb-eval")
+            stmt = Parser(src, filename).parse_single_stmt()
+        except SPyError:
+            return None  # several statements, or a syntax error reported later
+        if isinstance(stmt, ast.StmtExpr):
+            return stmt.value
+        return None
 
-            f = self.get_curframe()
-            # the parser produces a "parsed"-stage expression, but the frame can only
-            # evaluate astcompiled nodes: run the astcompile pass on the fly, resolving
-            # names against the scope which is/was active in th frame
-            expr = astcompile_interactive(stmt.value, f.scope)
-            wam = f.spyframe.eval_expr(expr)
-            print_wam(self.vm, wam, file=self.stdout, use_colors=self.use_colors)
+    def get_frame_inputs(self) -> FrameInputs:
+        f = self.get_curframe()
+        spyframe = f.spyframe
+        if f.kind != "astframe" or not isinstance(spyframe, ASTFrame):
+            raise SPyError(
+                "W_WIP",
+                f"spdb: cannot run statements in a frame of kind `{f.kind}`",
+            )
+        if self.curindex not in self.frame_inputs:
+            self.frame_inputs[self.curindex] = FrameInputs(spyframe, f.fqn.modname)
+        return self.frame_inputs[self.curindex]
 
+    def run_input(self, src: str, *, only_expr: bool = False) -> None:
+        """
+        Evaluate an expression and print its value, or run statements in the
+        selected frame. `print` (`p`) only accepts an expression.
+        """
+        try:
+            self._run_input(src, only_expr=only_expr)
         except SPyError as e:
             etype = e.etype[2:]
             message = e.w_exc.message
             self.error(f"{etype}: {message}")
+        except KeyboardInterrupt:
+            print("\nKeyboardInterrupt", file=self.stdout)
 
-    do_p = do_print
+    def _run_input(self, src: str, *, only_expr: bool) -> None:
+        f = self.get_curframe()
+        expr = self.parse_single_expr(src)
+        if only_expr and expr is None:
+            raise SPyError.simple(
+                "W_WIP",
+                "`print` only evaluates expressions",
+                "this is not an expression",
+                Loc.here(),
+            )
+        inputs = self.frame_inputs.get(self.curindex)
+        if expr is not None and (inputs is None or not inputs.inputs):
+            # no statement was typed in this frame: no need to compile again
+            # the function, we can evaluate the expression in the existing frame
+            # (the parser produces a "parsed"-stage expression, but the frame can
+            # only evaluate astcompiled nodes: run the astcompile pass on the fly,
+            # resolving names against the scope which is/was active in the frame)
+            expr = astcompile_interactive(expr, f.scope)
+            wam = f.spyframe.eval_expr(expr)
+            print_wam(self.vm, wam, file=self.stdout, use_colors=self.use_colors)
+            return
+
+        if expr is None:
+            src = self.read_input(src)
+            if not src.strip():
+                return
+        inputs = self.get_frame_inputs()
+        res = inputs.run(src, commit=expr is None)
+        if expr is not None:
+            assert res is not None
+            print_wam(self.vm, res, file=self.stdout, use_colors=self.use_colors)
+        elif res is not None and res.w_val is not B.w_None:
+            print_wam(self.vm, res, file=self.stdout, use_colors=self.use_colors)
 
     # === tab completion and ? help ===
     #
@@ -275,11 +381,21 @@ class SPdb(cmd.Cmd):
         # `?` into `help`. We don't define a `do_inspect` command, so that it does not
         # hide a variable called `inspect`.
         stripped = line.strip()
+        if stripped.startswith("!"):
+            # same reason as for `?`: no `do_shell`, which would hide a variable
+            self.run_shell(stripped)
+            return False
         if stripped.startswith("?") or is_help_request(stripped):
             name = stripped.lstrip("?").rstrip("?").strip()
             self.print_help(name)
             return False
         return super().onecmd(line)
+
+    def run_shell(self, line: str) -> None:
+        try:
+            run_shell(line, out=self.stdout)
+        except KeyboardInterrupt:
+            print("\nKeyboardInterrupt", file=self.stdout)
 
     def print_help(self, name: str) -> None:
         if not name:
