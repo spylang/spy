@@ -17,8 +17,15 @@ dependencies = [
     "ziglang==0.13.0; sys_platform != 'emscripten'",
 ]
 
+[project.optional-dependencies]
+jupyter = [
+    "ipykernel>=6.29",
+]
+
 [dependency-groups]
 dev = [
+    "ipykernel>=6.29",
+    "jupyter_client>=8.6",
     "pdbpp>=0.11.7",
     "pytest==9.1.1",
     "pytest-xdist==3.8.0",
@@ -80,6 +87,11 @@ include = ["spy*", "stdlib"]
 # https://setuptools.pypa.io/en/latest/userguide/datafiles.html#interplay-between-these-keywords
 [tool.setuptools.package-data]
 stdlib = ["*.spy"]
+
+# install the Jupyter kernel spec, so that `jupyter kernelspec list` shows "SPy"
+# as soon as spylang is installed in the same environment
+[tool.setuptools.data-files]
+"share/jupyter/kernels/spy" = ["spy/kernel/kernelspec/kernel.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["spy"]
