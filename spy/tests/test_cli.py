@@ -514,3 +514,24 @@ class TestMain:
         assert res.exit_code == 0
         output = decolorize(res.output)
         assert output.split() == [str(f), "aaa", "bbb", "ccc", "--timeit"]
+
+    @pytest.mark.parametrize(
+        "command", ["format", "cleanup", "pyparse", "install-kernel"]
+    )
+    def test_no_vm_options_for_commands_without_vm(self, command):
+        res = self.runner.invoke(app, [command, "--help"])
+        assert res.exit_code == 0
+        output = decolorize(res.output)
+        for opt in ["--pdb", "--spdb", "--error-mode", "--no-spyc", "--no-spy-toml"]:
+            assert opt not in output
+
+    @pytest.mark.parametrize(
+        "command",
+        ["execute", "build", "repl", "parse", "astcompile", "redshift", "scopes"],
+    )
+    def test_vm_options_for_commands_with_vm(self, command):
+        res = self.runner.invoke(app, [command, "--help"])
+        assert res.exit_code == 0
+        output = decolorize(res.output)
+        for opt in ["--pdb", "--spdb", "--error-mode", "--no-spyc", "--no-spy-toml"]:
+            assert opt in output

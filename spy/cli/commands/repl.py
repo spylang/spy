@@ -6,12 +6,12 @@ import click
 from typer import Argument, Option
 
 from spy.cli._runners import init_vm
-from spy.cli.commands.shared_args import Base_Args, filename_optional_callback
+from spy.cli.commands.shared_args import VM_Args, filename_optional_callback
 from spy.repl import ReplSession, run_repl
 
 
 @dataclass
-class Repl_Args(Base_Args):
+class Repl_Args(VM_Args):
     filename: Annotated[
         Optional[Path],
         Argument(
