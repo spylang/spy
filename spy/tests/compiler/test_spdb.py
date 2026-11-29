@@ -325,6 +325,102 @@ class TestSPdb(CompilerTest):
         mod = self.compile(src)
         mod.foo(42, session)
 
+    def test_command_help(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> int:
+            spdb_interact(session)
+            return 42
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:5
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) help
+        Commands (each one also works with a % prefix, e.g. %list):
+
+          c, cont, continue      Leave the debugger and continue the execution.
+          q, quit                Quit the debugger and abort the program.
+          w, bt, where           Print the stack trace (most recent frame last).
+          u, up [COUNT]          Select an older frame, COUNT levels up (default: one).
+          d, down [COUNT]        Select a newer frame, COUNT levels down (default: one).
+          l, ll, list, longlist  Show the whole source of the selected function.
+          p, print EXPR          Evaluate EXPR in the selected frame, show its value and type.
+          h, help [COMMAND]      List the commands, or describe COMMAND.
+
+        Anything else is SPy code, run in the selected frame: an expression shows its
+        value; statements (also several lines, ended by an empty line) can assign local
+        variables. A command hides a variable of the same name (`c`, `d`...): read the
+        variable with `p NAME`, or use the % prefix to be sure to get the command.
+
+          ?NAME, NAME?   describe a variable, a function or a module
+          !COMMAND       run COMMAND in a shell
+          Tab            complete a command, a name or an attribute (math.sq)
+          Ctrl-D         same as continue
+
+        Type `help COMMAND` for the details of one command.
+        (spdb) help longlist
+        longlist
+        Aliases: l, ll, list
+        With prefix: %longlist, %l, %ll, %list
+
+        Show the whole source of the selected function.
+        (spdb) %help ll
+        longlist
+        Aliases: l, ll, list
+        With prefix: %longlist, %l, %ll, %list
+
+        Show the whole source of the selected function.
+        (spdb) help up
+        up [COUNT]
+        Aliases: u
+        With prefix: %up, %u
+
+        Select an older frame, COUNT levels up (default: one).
+        (spdb) help quit
+        quit
+        Aliases: q
+        With prefix: %quit, %q
+
+        Quit the debugger and abort the program.
+        (spdb) help nosuch
+        *** No command `nosuch`. Type `help` for the list of commands, or `?nosuch` to describe a variable.
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        mod.foo(session)
+
+    def test_percent_prefix(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(c: i32, session: str) -> i32:
+            spdb_interact(session)
+            return c
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:5
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) %where
+        *  [0] test::foo at {self.filename}:5
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) %up
+        *** Oldest frame
+        (spdb) %nosuch
+        *** Unknown command `%nosuch`. Type `help` for the list of commands.
+        (spdb) p c
+        type: i32
+        7
+        (spdb) %c
+        """
+        mod = self.compile(src)
+        assert mod.foo(7, session) == 7
+
     def test_complete(self):
         src = """
         from _test import spdb_complete

@@ -3,10 +3,11 @@ The SPy debugger ("spy pdb")
 """
 
 import cmd
+import inspect
 import pdb
 import sys
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Annotated, Any, Literal, Optional
+from typing import IO, TYPE_CHECKING, Annotated, Any, Callable, Literal, Optional
 
 from spy import ast
 from spy.analyze.sym import Scope
@@ -161,25 +162,34 @@ class SPdb(cmd.Cmd):
     def default(self, line: str) -> None:
         self.run_input(line)
 
-    def do_quit(self, arg: str) -> None:
-        raise SPyError("W_SPdbQuit", "")
-
-    do_q = do_quit
-
     def do_EOF(self, arg: str) -> bool:
+        # Ctrl-D: same as `continue`. Not listed by `help`, see `command_groups`.
         print("", file=self.stdout)
         return True
 
     def do_continue(self, arg: str) -> bool:
+        """continue
+
+        Leave the debugger and continue the execution.
+        """
         return True
 
     do_c = do_continue
     do_cont = do_continue
 
-    def do_where(self, arg: str) -> None:
-        """w(here)
+    def do_quit(self, arg: str) -> None:
+        """quit
 
-        Print a stack trace, with the most recent frame at the bottom.
+        Quit the debugger and abort the program.
+        """
+        raise SPyError("W_SPdbQuit", "")
+
+    do_q = do_quit
+
+    def do_where(self, arg: str) -> None:
+        """where
+
+        Print the stack trace (most recent frame last).
         """
         errfmt = ErrorFormatter(use_colors=self.use_colors)
         for i, f in enumerate(self.w_tb.entries):
@@ -190,10 +200,9 @@ class SPdb(cmd.Cmd):
     do_bt = do_where
 
     def do_up(self, arg: str) -> None:
-        """u(p) [count]
+        """up [COUNT]
 
-        Move the current frame count (default one) levels up in the
-        stack trace (to an older frame).
+        Select an older frame, COUNT levels up (default: one).
         """
         if self.curindex == 0:
             self.error("Oldest frame")
@@ -212,10 +221,9 @@ class SPdb(cmd.Cmd):
     do_u = do_up
 
     def do_down(self, arg: str) -> None:
-        """d(own) [count]
+        """down [COUNT]
 
-        Move the current frame count (default one) levels down in the
-        stack trace (to a newer frame).
+        Select a newer frame, COUNT levels down (default: one).
         """
         if self.curindex + 1 == len(self.w_tb.entries):
             self.error("Newest frame")
@@ -234,9 +242,9 @@ class SPdb(cmd.Cmd):
     do_d = do_down
 
     def do_longlist(self, arg: str) -> None:
-        """l | ll | list | longlist
+        """longlist
 
-        List the whole source code for the current function or frame.
+        Show the whole source of the selected function.
         """
         f = self.get_curframe()
         if f.kind in ("astframe", "dopplerframe"):
@@ -256,9 +264,135 @@ class SPdb(cmd.Cmd):
     do_ll = do_longlist
 
     def do_print(self, arg: str) -> None:
+        """print EXPR
+
+        Evaluate EXPR in the selected frame, show its value and type.
+
+        Unlike a bare expression, it never runs statements, and it
+        reads a variable even if its name is also a command (`p c`).
+        """
         self.run_input(arg, only_expr=True)
 
     do_p = do_print
+
+    # === help and `%command` ===
+    #
+    # `help` is generated from the `do_*` methods: all the names bound to the same
+    # function are aliases of one command (`do_l = do_longlist`), and each command
+    # is also available with a `%` prefix (`%list`), which can never be mistaken for
+    # a variable.
+
+    def command_groups(self) -> list[tuple[str, list[str], Callable[..., Any]]]:
+        """
+        The commands as (canonical name, aliases, function), in definition order.
+        The aliases are sorted from the shortest to the longest.
+        """
+        by_func: dict[Callable[..., Any], list[str]] = {}
+        for attr in self.get_names():
+            if attr.startswith("do_") and attr != "do_EOF":
+                func = getattr(type(self), attr)
+                by_func.setdefault(func, []).append(attr[3:])
+        groups = []
+        for func, names in by_func.items():
+            canonical = func.__name__[3:]
+            aliases = sorted(
+                (n for n in names if n != canonical), key=lambda n: (len(n), n)
+            )
+            groups.append((canonical, aliases, func))
+        groups.sort(key=lambda g: g[2].__code__.co_firstlineno)
+        return groups
+
+    @staticmethod
+    def doc_parts(func: Callable[..., Any]) -> tuple[str, str, str]:
+        """
+        Split the docstring of a command in (usage, summary, whole description).
+        """
+        doc = inspect.cleandoc(func.__doc__ or "")
+        usage, _, description = doc.partition("\n\n")
+        summary = description.strip().split("\n")[0] if description else ""
+        return usage.strip(), summary, description.strip()
+
+    def find_command(
+        self, name: str
+    ) -> Optional[tuple[str, list[str], Callable[..., Any]]]:
+        name = name.lstrip("%")
+        for group in self.command_groups():
+            if name == group[0] or name in group[1]:
+                return group
+        return None
+
+    def do_help(self, arg: str) -> None:
+        """help [COMMAND]
+
+        List the commands, or describe COMMAND.
+        """
+        arg = arg.strip()
+        if arg:
+            self.print_command_help(arg)
+            return
+        out = self.stdout
+        print("Commands (each one also works with a % prefix, e.g. %list):", file=out)
+        print("", file=out)
+        rows = []
+        for canonical, aliases, func in self.command_groups():
+            usage, summary, _ = self.doc_parts(func)
+            args = (
+                usage[len(canonical) :].strip() if usage.startswith(canonical) else ""
+            )
+            label = ", ".join([*aliases, canonical])
+            rows.append((f"{label} {args}".strip(), summary))
+        width = max(len(label) for label, _ in rows)
+        for label, summary in rows:
+            print(f"  {label:<{width}}  {summary}", file=out)
+        print(
+            """
+Anything else is SPy code, run in the selected frame: an expression shows its
+value; statements (also several lines, ended by an empty line) can assign local
+variables. A command hides a variable of the same name (`c`, `d`...): read the
+variable with `p NAME`, or use the % prefix to be sure to get the command.
+
+  ?NAME, NAME?   describe a variable, a function or a module
+  !COMMAND       run COMMAND in a shell
+  Tab            complete a command, a name or an attribute (math.sq)
+  Ctrl-D         same as continue
+
+Type `help COMMAND` for the details of one command.""",
+            file=out,
+        )
+
+    do_h = do_help
+
+    def print_command_help(self, name: str) -> None:
+        group = self.find_command(name)
+        if group is None:
+            self.error(
+                f"No command `{name.lstrip('%')}`. Type `help` for the list of "
+                f"commands, or `?{name.lstrip('%')}` to describe a variable."
+            )
+            return
+        canonical, aliases, func = group
+        usage, _, description = self.doc_parts(func)
+        out = self.stdout
+        print(usage, file=out)
+        if aliases:
+            print(f"Aliases: {', '.join(aliases)}", file=out)
+        prefixed = ", ".join(f"%{n}" for n in [canonical, *aliases])
+        print(f"With prefix: {prefixed}", file=out)
+        print("", file=out)
+        print(description, file=out)
+
+    def run_command(self, text: str) -> bool:
+        """
+        Run a command typed with the % prefix (`text` is what follows the %).
+        """
+        name, _, arg = text.strip().partition(" ")
+        func = getattr(type(self), "do_" + name, None) if name.isidentifier() else None
+        if func is None or name == "EOF":
+            self.error(
+                f"Unknown command `%{name}`. Type `help` for the list of commands."
+            )
+            return False
+        return bool(func(self, arg.strip()))
 
     # === evaluating expressions and running statements ===
 
@@ -381,6 +515,8 @@ class SPdb(cmd.Cmd):
         # `?` into `help`. We don't define a `do_inspect` command, so that it does not
         # hide a variable called `inspect`.
         stripped = line.strip()
+        if stripped.startswith("%"):
+            return self.run_command(stripped[1:])
         if stripped.startswith("!"):
             # same reason as for `?`: no `do_shell`, which would hide a variable
             self.run_shell(stripped)
@@ -418,7 +554,7 @@ class SPdb(cmd.Cmd):
                 # readline must never die because of a completion error
                 names = []
             line = readline_line_buffer()
-            if line.lstrip() == text:  # we are completing the first word
+            if line.lstrip() in (text, "%" + text):  # completing the first word
                 cmds = {
                     n[3:]
                     for n in self.get_names()

@@ -327,3 +327,39 @@ class TestJupyterKernel:
             {"code": "nosuch", "cursor_pos": 6, "detail_level": 0},
         )
         assert rep["found"] is False
+
+
+@pytest.mark.skipif(not HAS_JUPYTER, reason="needs jupyter_client")
+class TestInstallKernel:
+    def test_install_in_prefix(self, tmp_path):
+        from typer.testing import CliRunner
+
+        from spy.cli import app
+
+        res = CliRunner().invoke(app, ["install-kernel", "--prefix", str(tmp_path)])
+        assert res.exit_code == 0, res.output
+        spec = json.loads(
+            (tmp_path / "share/jupyter/kernels/spy/kernel.json").read_text()
+        )
+        # unlike the spec shipped in the wheel, argv holds the absolute path of
+        # the interpreter which runs `spy`
+        assert spec["argv"] == [
+            sys.executable,
+            "-m",
+            "spy.kernel",
+            "-f",
+            "{connection_file}",
+        ]
+        assert spec["display_name"] == "SPy"
+        assert spec["language"] == "spy"
+
+    def test_options_are_exclusive(self, tmp_path):
+        from typer.testing import CliRunner
+
+        from spy.cli import app
+
+        res = CliRunner().invoke(
+            app, ["install-kernel", "--system", "--prefix", str(tmp_path)]
+        )
+        assert res.exit_code != 0
+        assert "mutually exclusive" in res.output
