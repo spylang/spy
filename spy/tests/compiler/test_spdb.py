@@ -49,6 +49,29 @@ def w_spdb_complete(vm: "SPyVM", w_prefix: W_Str) -> W_Str:
     return vm.wrap(" ".join(names))  # type: ignore
 
 
+@TESTMOD.builtin_func
+def w_spdb_readline_complete(vm: "SPyVM", w_prefix: W_Str) -> W_Str:
+    """
+    Return the completions of `prefix` as seen by SPdb.complete (the readline
+    completer, which also completes the `%commands`), separated by spaces.
+    """
+    pyframe = sys._getframe().f_back.f_back  # type: ignore
+    assert pyframe is not None
+    w_tb = W_Traceback.from_py_frame(pyframe)
+    spdb = SPdb(vm, w_tb, stdout=StringIO(), use_colors=False)
+    spdb.select_frame(len(w_tb.entries) - 1)
+    prefix = vm.unwrap_str(w_prefix)
+    matches = []
+    state = 0
+    while True:
+        m = spdb.complete(prefix, state)
+        if m is None:
+            break
+        matches.append(m)
+        state += 1
+    return vm.wrap(" ".join(matches))  # type: ignore
+
+
 def spdb_expect(
     vm: "SPyVM", w_tb: W_Traceback, session: str, *, post_mortem: bool
 ) -> None:
@@ -159,6 +182,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) continue
         """
         mod = self.compile(src)
@@ -183,6 +207,7 @@ class TestSPdb(CompilerTest):
            [2] test::baz at {self.filename}:11
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) where
            [0] test::foo at {self.filename}:5
             |     bar(session)
@@ -244,6 +269,7 @@ class TestSPdb(CompilerTest):
            [1] test::bar at {self.filename}:8
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) l
            7     def bar(session: str) -> int:
            8  ->     spdb_interact(session)
@@ -275,6 +301,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:6
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) print x
         type: i32
         41
@@ -307,6 +334,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:9
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) ?x
         type: i32
         (spdb) x?
@@ -338,6 +366,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) help
         Commands (each one also works with a % prefix, e.g. %list):
 
@@ -405,6 +434,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) %where
         *  [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
@@ -434,6 +464,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) c
         type: i32
         7
@@ -473,6 +504,23 @@ class TestSPdb(CompilerTest):
         mod = self.compile(src)
         assert mod.foo(1, 2) == "abc abd|math.sqrt|square|"
 
+    def test_complete_percent_commands(self):
+        src = """
+        from _test import spdb_readline_complete
+
+        def foo() -> None:
+            assert spdb_readline_complete("%c") == "%c %cont %continue"
+            assert spdb_readline_complete("%h") == "%h %help"
+            assert spdb_readline_complete("%l") == "%l %list %ll %longlist"
+            assert spdb_readline_complete("%w") == "%w %where"
+            assert "%bt" in spdb_readline_complete("%b").split()
+            assert spdb_readline_complete("%nosuch") == ""
+            # plain names are still completed as before
+            assert "print" in spdb_readline_complete("pri").split()
+        """
+        mod = self.compile(src)
+        mod.foo()
+
     def test_name_lookup(self):
         src = """
         from _test import spdb_interact
@@ -485,6 +533,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) x
         type: i32
         42
@@ -510,6 +559,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:8
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) X    # outer direct
         type: i32
         10
@@ -543,6 +593,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:7
             |         spdb_interact(session1)
             |         |_____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) x
         type: i32
         20
@@ -553,6 +604,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:9
             |     spdb_interact(session2)
             |     |_____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) x
         type: i32
         10
@@ -574,6 +626,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) .xxx
         *** ParseError: invalid syntax
         (spdb) continue
@@ -593,6 +646,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:4
             |     raise ValueError("hello")
             |     |_______________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) longlist
            2     def foo() -> None:
            3         x = 1
@@ -624,6 +678,7 @@ class TestSPdb(CompilerTest):
            [0] [redshift] test::foo at {self.filename}:7
             |     x = inc("hello")
             |         |__________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) longlist
            6     def foo() -> None:
            7  ->     x = inc("hello")
@@ -648,6 +703,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:6
             |         raise ValueError("hello")
             |         |_______________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) x
         type: str
         'inner'
@@ -678,6 +734,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:10
             |         spdb_interact(session)
             |         |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) k
         type: i32
         42
@@ -698,6 +755,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) !echo hello
         hello
         (spdb) !
@@ -721,6 +779,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:6
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) y = 100
         (spdb) y
         type: i32
@@ -752,6 +811,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:6
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) total = 0
         (spdb) for i in range(4):
         ...     total = total + i
@@ -779,6 +839,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:6
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) n = 6
         (spdb) n = unknown_name
         *** NameError: name `unknown_name` is not defined
@@ -808,6 +869,7 @@ class TestSPdb(CompilerTest):
            [1] test::bar at {self.filename}:10
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) b = 20
         (spdb) up
            [0] test::foo at {self.filename}:6
@@ -842,6 +904,7 @@ class TestSPdb(CompilerTest):
            [0] test::foo at {self.filename}:5
             |     spdb_interact(session)
             |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) print x = 3
         *** WIP: `print` only evaluates expressions
         (spdb) continue
@@ -871,6 +934,7 @@ class TestSPdb(CompilerTest):
            [1] test::Point::shifted at {self.filename}:10
             |         spdb_interact(session)
             |         |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) dx = dx + 100
         (spdb) dx
         type: i32

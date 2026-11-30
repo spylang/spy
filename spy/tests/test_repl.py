@@ -13,6 +13,8 @@ from spy.cli import app
 from spy.errors import SPyError
 from spy.repl import (
     DEFAULT_PRELUDE,
+    MAIN_INTRO,
+    MODULE_INTRO,
     ReplSession,
     _make_completer,
     is_complete,
@@ -211,7 +213,7 @@ class TestRunRepl:
             "99",  # never executed
         ]
         out, prompts = run_lines(s, lines)
-        assert out.startswith("4\n5\n")
+        assert out.startswith(MAIN_INTRO + "\n4\n5\n")
         assert "NameError: name `z` is not defined" in out
         assert "\nKeyboardInterrupt\n" in out
         assert out.rstrip().endswith("2")
@@ -250,7 +252,7 @@ class TestRunRepl:
 
         monkeypatch.setattr(s, "run", run)
         out, _ = run_lines(s, ["1 + 1", "bug", "2 + 2", "exit"])
-        assert out.startswith("2\n")
+        assert out.startswith(MAIN_INTRO + "\n2\n")
         assert "Traceback (most recent call last)" in out
         assert "RecursionError: maximum recursion depth exceeded" in out
         assert out.rstrip().endswith("4")
@@ -267,7 +269,7 @@ class TestRunRepl:
         s = make_session()
         out, _ = run_lines(s, ["x = 1  # why?", "x", "1 + 1?", "square?", "exit"])
         # `x = 1  # why?` ends with `?` but is executed as normal code
-        assert out.startswith("1\n")
+        assert out.startswith(MAIN_INTRO + "\n1\n")
         # `1 + 1?` is not a name either: SPy reports the syntax error
         assert "ParseError" in out
         # `square?` is still a help request
@@ -315,7 +317,7 @@ class TestRunRepl:
         s = make_session()
         out = StringIO()
         run_repl(s, out=out, use_colors=False, history_file=hf)
-        assert out.getvalue() == "2\n"
+        assert out.getvalue() == MAIN_INTRO + "\n2\n"
         # the history was saved to the file, and can be read back
         readline.clear_history()
         readline.read_history_file(str(hf))
@@ -485,7 +487,7 @@ class TestReset:
             "f()",
         ]
         out, prompts = run_lines(s, lines)
-        assert out.startswith("7\n")
+        assert out.startswith(MAIN_INTRO + "\n7\n")
         assert prompts == (
             [">>> "] * 2 + ["module>>> ", "... ", "... ", "module>>> "] + [">>> "] * 2
         )
@@ -615,6 +617,67 @@ class TestExecuteMode:
         assert exc.value.etype == "W_NameError"
 
 
+class TestHelpAndIntro:
+    def test_intro_module_scope(self):
+        s = bare_session(module_scope=True)
+        out, _ = run_lines(s, ["exit"])
+        assert out == MODULE_INTRO + "\n"
+
+    def test_intro_main_scope(self, make_session):
+        s = make_session()
+        out, _ = run_lines(s, ["exit"])
+        assert out == MAIN_INTRO + "\n"
+
+    def test_help_command(self):
+        s = bare_session(module_scope=True)
+        out, _ = run_lines(s, ["%help", "exit"])
+        # the full help explains the two scopes and the prompts, then lists the
+        # commands and the shortcuts
+        assert "module>>>" in out
+        assert ">>>" in out
+        assert "prelude" in out
+        assert "%main" in out
+        assert "%load FILE" in out
+        assert "%reset" in out
+        assert "%help [COMMAND]" in out
+        assert "?NAME" in out
+        assert "!COMMAND" in out
+
+    def test_help_one_command(self):
+        s = bare_session(module_scope=True)
+        out, _ = run_lines(
+            s, ["%help %load", "%help load", "%help %frobnicate", "exit"]
+        )
+        assert "%load FILE\n\ncheck FILE and append its content to the prelude" in out
+        assert out.count("%load FILE\n\n") == 2  # `%load` and `load` both work
+        assert "unknown command `%frobnicate`" in out
+
+    def test_help_works_in_main_scope(self, make_session):
+        s = make_session()
+        out, _ = run_lines(s, ["%help", "1 + 1"])
+        assert "%main" in out
+        assert out.rstrip().endswith("2")
+
+    def test_bare_help(self, make_session):
+        # `help` (without %) shows the same help, instead of a NameError
+        s = make_session()
+        out, _ = run_lines(s, ["help", "help %reset", "exit"])
+        assert "%main" in out
+        assert "NameError" not in out
+        assert "forget everything and restart in module scope" in out
+
+    def test_help_variable_wins(self, make_session):
+        # as in spdb, a variable wins over the `help` shortcut
+        s = make_session()
+        out, _ = run_lines(s, ["help = 3", "help", "exit"])
+        assert out == MAIN_INTRO + "\n3\n"
+
+    def test_unknown_command_points_to_help(self):
+        s = bare_session(module_scope=True)
+        out, _ = run_lines(s, ["%frobnicate", "exit"])
+        assert "unknown command `%frobnicate`: type `%help` for the list" in out
+
+
 class TestCompleteAndInspect:
     def test_complete_and_inspect(self, make_session, capsys):
         s = make_session(
@@ -675,6 +738,23 @@ class TestCompleteAndInspect:
         assert completer("squa", 1) is None
         assert completer("nosuch.", 0) is None  # errors are swallowed
 
+    def test_complete_percent_commands(self, make_session):
+        s = make_session()
+        completer = _make_completer(s)
+        # a word starting with % is completed as a REPL command
+        assert [completer("%", i) for i in range(4)] == [
+            "%main",
+            "%load",
+            "%reset",
+            "%help",
+        ]
+        assert completer("%", 4) is None
+        assert completer("%l", 0) == "%load"
+        assert completer("%l", 1) is None
+        assert completer("%m", 0) == "%main"
+        # plain names are still completed as before
+        assert completer("pri", 0) == "print"
+
     def test_complete_edge_cases(self, make_session, monkeypatch):
         s = make_session()
         # nothing before the dot: no completions, and no crash
@@ -729,7 +809,8 @@ class TestCli:
         lines = res.stdout.splitlines()
         assert lines[0] == str(f)
         assert lines[1] == "hello"
-        assert lines[2] == ">>> 2"  # the repr of `n`, after the prompt
+        assert lines[2] == MAIN_INTRO
+        assert lines[3] == ">>> 2"  # the repr of `n`, after the prompt
 
     def test_repl_usage_errors(self, tmp_path):
         res = CliRunner().invoke(app, ["repl", "-x"], input="")

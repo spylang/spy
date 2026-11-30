@@ -129,6 +129,25 @@ MODULE_PROMPT = "module>>> "
 MAIN_PROMPT = ">>> "
 CONT_PROMPT = "... "
 
+# One-line introductions, printed when the session starts
+MODULE_INTRO = (
+    "Module scope (`module>>>`): declarations only, nothing runs yet. "
+    "`%main` switches to main scope, `%help` for more."
+)
+MAIN_INTRO = (
+    "Main scope (`>>>`): statements run immediately. "
+    "`%reset` restarts in module scope, `%help` for more."
+)
+
+# The commands of the REPL, as (name, args, description):
+# the single source of truth for run_command, `%help` and tab completion.
+REPL_COMMANDS: list[tuple[str, str, str]] = [
+    ("%main", "", "freeze the prelude and switch to main scope (`>>>`)"),
+    ("%load", "FILE", "check FILE and append its content to the prelude"),
+    ("%reset", "", "forget everything and restart in module scope"),
+    ("%help", "[COMMAND]", "show the help, or the help of one command"),
+]
+
 
 class _ReplImporter(ImportAnalyzer):
     """
@@ -629,6 +648,14 @@ class ReplSession:
     def _introspector(self) -> Introspector:
         return Introspector(self.vm, self.frame, self.modname)
 
+    def is_variable(self, name: str) -> bool:
+        """
+        Whether `name` is a local of the live frame or a global of the session
+        module (builtins don't count). Like in spdb, a variable wins over a
+        command/shortcut of the same name.
+        """
+        return self._introspector().is_variable(name)
+
 
 def run_command(
     session: ReplSession,
@@ -642,7 +669,9 @@ def run_command(
     """
     parts = line.split()
     cmd, args = parts[0], parts[1:]
-    if cmd in ("%main", "%load") and session.mode == "main":
+    if cmd == "%help":
+        run_repl_help(" ".join(args), out=out)
+    elif cmd in ("%main", "%load") and session.mode == "main":
         print(f"`{cmd}` is only available in module scope", file=out)
     elif cmd == "%main":
         try:
@@ -662,7 +691,60 @@ def run_command(
     elif cmd == "%reset":
         session.reset()
     else:
-        print(f"unknown command `{cmd}`", file=out)
+        print(f"unknown command `{cmd}`: type `%help` for the list", file=out)
+
+
+def run_repl_help(arg: str, *, out: IO[str]) -> None:
+    """
+    `%help [COMMAND]`: describe the REPL, or one command.
+    """
+    arg = arg.strip().lstrip("%")
+    if arg:
+        for name, args, descr in REPL_COMMANDS:
+            if name[1:] == arg:
+                print(f"{name} {args}".strip(), file=out)
+                print(file=out)
+                print(descr, file=out)
+                return
+        print(f"unknown command `%{arg}`: type `%help` for the list", file=out)
+        return
+    print(
+        """\
+The REPL has two scopes, because a SPy module has two very different kinds of
+scope:
+
+  module>>>  module scope: imports, `def`, `class` and global assignments.
+             Nothing is executed here: each input is checked, then appended to
+             the *prelude*, the module-scope source of the session. `%main`
+             freezes the prelude (imported once, like a normal module) and
+             switches to main scope.
+
+  >>>        main scope: statements and expressions, executed immediately in
+             the live frame of the *repl main*, an empty function living in
+             the module of the prelude. The variables you create are locals of
+             the repl main and stay alive for the whole session.
+
+Commands (a line starting with `%`):""",
+        file=out,
+    )
+    width = max(len(f"{name} {args}".strip()) for name, args, _ in REPL_COMMANDS)
+    for name, args, descr in REPL_COMMANDS:
+        label = f"{name} {args}".strip()
+        print(f"  {label:<{width}}  {descr}", file=out)
+    print(
+        """
+Shortcuts, in both scopes:
+
+  ?NAME or NAME?   describe a name (signature, type, docstring)
+  !COMMAND         run COMMAND in a shell
+  Tab              complete a name, an attribute chain (math.sq) or a %command
+  exit, quit       leave the REPL (Ctrl-D also works)
+
+With `ispy -x FILE` (or `spy -i FILE`), the session starts in main scope, in the
+live frame of `main` of FILE, after running it: the local variables of `main`
+are available at the prompt.""",
+        file=out,
+    )
 
 
 def run_help(session: ReplSession, arg: str, *, out: IO[str]) -> None:
@@ -689,7 +771,12 @@ def _make_completer(session: ReplSession) -> Callable[[str, int], Optional[str]]
         nonlocal matches
         if state == 0:
             try:
-                matches = session.complete(text)
+                if text.startswith("%"):
+                    matches = [
+                        name for name, _, _ in REPL_COMMANDS if name.startswith(text)
+                    ]
+                else:
+                    matches = session.complete(text)
             except Exception:
                 # readline must never die because of a completion error
                 matches = []
@@ -727,6 +814,12 @@ def run_repl(
         # in its frame
         print(session.main_error.format(use_colors=use_colors), file=out)
 
+    # one line saying where we are and what can be done, pointing to `%help`
+    if session.mode == "module":
+        print(MODULE_INTRO, file=out)
+    else:
+        print(MAIN_INTRO, file=out)
+
     buf: list[str] = []
     try:
         while True:
@@ -749,8 +842,18 @@ def run_repl(
             if readline_mod is not None and line.strip():
                 readline_mod.add_history(line)
 
-            if not buf and line.strip() in EXIT_COMMANDS:
+            stripped = line.strip()
+            if not buf and stripped in EXIT_COMMANDS:
                 return
+            if (
+                not buf
+                and (stripped == "help" or stripped.startswith("help %"))
+                and not session.is_variable("help")
+            ):
+                # `help` shows the help of the REPL, unless a variable of the
+                # same name hides it (as in spdb, a variable wins)
+                run_repl_help(stripped[4:].strip(), out=out)
+                continue
             if not buf and line.startswith("?"):
                 run_help(session, line[1:], out=out)
                 continue

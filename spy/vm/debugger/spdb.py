@@ -42,6 +42,12 @@ HISTORY_FILE = Path.home() / ".spdb_history"
 
 CONT_PROMPT = "... "
 
+# One-line introduction, printed when entering the debugger
+INTRO = (
+    "Stopped in the innermost frame (shown above): "
+    "type `%help` for the list of commands, `continue` to resume."
+)
+
 
 def readline_line_buffer() -> str:
     try:
@@ -118,12 +124,14 @@ class SPdb(cmd.Cmd):
         print("--- entering applevel debugger ---", file=self.stdout)
         last = len(self.w_tb.entries) - 1
         self.select_frame(last)
+        print(INTRO, file=self.stdout)
         self.cmdloop()
 
     def post_mortem(self) -> None:
         print("--- entering applevel debugger (post-mortem) ---", file=self.stdout)
         last = len(self.w_tb.entries) - 1
         self.select_frame(last)
+        print(INTRO, file=self.stdout)
         try:
             self.cmdloop()
         except SPyError as e:
@@ -569,6 +577,18 @@ Type `help COMMAND` for the details of one command.""",
         except SPyError as e:
             self.error(f"{e.etype[2:]}: {e.w_exc.message}")
 
+    def complete_commands(self, text: str) -> list[str]:
+        """
+        Complete a `%command`: all the command names (canonical and aliases)
+        with the `%` prefix, e.g. `%c` -> %c, %cont, %continue.
+        """
+        return sorted(
+            f"%{name}"
+            for canonical, aliases, _ in self.command_groups()
+            for name in (canonical, *aliases)
+            if f"%{name}".startswith(text)
+        )
+
     def complete(self, text: str, state: int) -> Optional[str]:  # type: ignore[override]
         """
         Called by readline: complete the commands (at the beginning of the line) and
@@ -576,18 +596,23 @@ Type `help COMMAND` for the details of one command.""",
         """
         if state == 0:
             try:
-                names = self.introspector().complete(text)
+                if text.startswith("%"):
+                    names = self.complete_commands(text)
+                else:
+                    names = self.introspector().complete(text)
+                    line = readline_line_buffer()
+                    if line.lstrip() in (text, "%" + text):  # completing the first word
+                        cmds = {
+                            n[3:]
+                            for n in self.get_names()
+                            if n.startswith("do_") and n != "do_EOF"
+                        }
+                        names = sorted(
+                            set(names) | {c for c in cmds if c.startswith(text)}
+                        )
             except Exception:
                 # readline must never die because of a completion error
                 names = []
-            line = readline_line_buffer()
-            if line.lstrip() in (text, "%" + text):  # completing the first word
-                cmds = {
-                    n[3:]
-                    for n in self.get_names()
-                    if n.startswith("do_") and n != "do_EOF"
-                }
-                names = sorted(set(names) | {c for c in cmds if c.startswith(text)})
             self.completion_matches = names
         if 0 <= state < len(self.completion_matches):
             return self.completion_matches[state]
