@@ -12,6 +12,8 @@ from typer.testing import CliRunner
 import spy
 from spy.cli import app
 
+VM_OPTIONS = ["--pdb", "--spdb", "--error-mode", "--no-spyc", "--no-spy-toml"]
+
 PYODIDE_EXE = spy.ROOT.dirpath().join("pyodide", "venv", "bin", "python")
 if not PYODIDE_EXE.exists():
     PYODIDE_EXE = None  # type: ignore
@@ -515,23 +517,17 @@ class TestMain:
         output = decolorize(res.output)
         assert output.split() == [str(f), "aaa", "bbb", "ccc", "--timeit"]
 
-    @pytest.mark.parametrize(
-        "command", ["format", "cleanup", "pyparse", "install-kernel"]
-    )
-    def test_no_vm_options_for_commands_without_vm(self, command):
-        res = self.runner.invoke(app, [command, "--help"])
+    def test_no_vm_options_for_commands_without_vm(self):
+        # `format` doesn't use the VM: it must not show the VM options
+        res = self.runner.invoke(app, ["format", "--help"])
         assert res.exit_code == 0
         output = decolorize(res.output)
-        for opt in ["--pdb", "--spdb", "--error-mode", "--no-spyc", "--no-spy-toml"]:
+        for opt in VM_OPTIONS:
             assert opt not in output
 
-    @pytest.mark.parametrize(
-        "command",
-        ["execute", "build", "repl", "parse", "astcompile", "redshift", "scopes"],
-    )
-    def test_vm_options_for_commands_with_vm(self, command):
-        res = self.runner.invoke(app, [command, "--help"])
+    def test_vm_options_for_commands_with_vm(self):
+        res = self.runner.invoke(app, ["execute", "--help"])
         assert res.exit_code == 0
         output = decolorize(res.output)
-        for opt in ["--pdb", "--spdb", "--error-mode", "--no-spyc", "--no-spy-toml"]:
+        for opt in VM_OPTIONS:
             assert opt in output

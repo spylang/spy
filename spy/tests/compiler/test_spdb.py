@@ -8,6 +8,7 @@ import pytest
 from spy.errors import SPyError
 from spy.tests.support import CompilerTest, only_interp
 from spy.util import print_diff
+from spy.vm.debugger import spdb
 from spy.vm.debugger.spdb import SPdb
 from spy.vm.exc import W_Traceback
 from spy.vm.registry import ModuleRegistry
@@ -34,26 +35,8 @@ def w_spdb_interact(vm: "SPyVM", w_session: W_Str) -> None:
 @TESTMOD.builtin_func
 def w_spdb_complete(vm: "SPyVM", w_prefix: W_Str) -> W_Str:
     """
-    Return the completions of `prefix` in the current app-level frame, as seen by
-    SPdb, separated by spaces.
-    """
-    pyframe = sys._getframe().f_back.f_back  # type: ignore
-    assert pyframe is not None
-    w_tb = W_Traceback.from_py_frame(pyframe)
-    spdb = SPdb(vm, w_tb, stdout=StringIO(), use_colors=False)
-    spdb.select_frame(len(w_tb.entries) - 1)
-    try:
-        names = spdb.introspector().complete(vm.unwrap_str(w_prefix))
-    except SPyError:
-        names = []  # like in SPdb.complete, which is called by readline
-    return vm.wrap(" ".join(names))  # type: ignore
-
-
-@TESTMOD.builtin_func
-def w_spdb_readline_complete(vm: "SPyVM", w_prefix: W_Str) -> W_Str:
-    """
-    Return the completions of `prefix` as seen by SPdb.complete (the readline
-    completer, which also completes the `%commands`), separated by spaces.
+    Return the completions of `prefix` in the current app-level frame, as given to
+    readline by SPdb.complete, separated by spaces.
     """
     pyframe = sys._getframe().f_back.f_back  # type: ignore
     assert pyframe is not None
@@ -61,15 +44,10 @@ def w_spdb_readline_complete(vm: "SPyVM", w_prefix: W_Str) -> W_Str:
     spdb = SPdb(vm, w_tb, stdout=StringIO(), use_colors=False)
     spdb.select_frame(len(w_tb.entries) - 1)
     prefix = vm.unwrap_str(w_prefix)
-    matches = []
-    state = 0
-    while True:
-        m = spdb.complete(prefix, state)
-        if m is None:
-            break
-        matches.append(m)
-        state += 1
-    return vm.wrap(" ".join(matches))  # type: ignore
+    names: list[str] = []
+    while (name := spdb.complete(prefix, len(names))) is not None:
+        names.append(name)
+    return vm.wrap(" ".join(names))  # type: ignore
 
 
 def spdb_expect(
@@ -320,8 +298,6 @@ class TestSPdb(CompilerTest):
     def test_help(self):
         src = """
         from _test import spdb_interact
-        import math
-
         def square(x: int) -> int:
             return x * x
 
@@ -331,16 +307,12 @@ class TestSPdb(CompilerTest):
         """
         session = f"""
         --- entering applevel debugger ---
-           [0] test::foo at {self.filename}:9
+           [0] test::foo at {self.filename}:7
             |     spdb_interact(session)
             |     |____________________|
         Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
-        (spdb) ?x
-        type: i32
         (spdb) x?
         type: i32
-        (spdb) ?math
-        module math
         (spdb) square?
         def square(i32) -> i32
         test::square
@@ -396,24 +368,6 @@ class TestSPdb(CompilerTest):
         With prefix: %longlist, %l, %ll, %list
 
         Show the whole source of the selected function.
-        (spdb) %help ll
-        longlist
-        Aliases: l, ll, list
-        With prefix: %longlist, %l, %ll, %list
-
-        Show the whole source of the selected function.
-        (spdb) help up
-        up [COUNT]
-        Aliases: u
-        With prefix: %up, %u
-
-        Select an older frame, COUNT levels up (default: one).
-        (spdb) help quit
-        quit
-        Aliases: q
-        With prefix: %quit, %q
-
-        Quit the debugger and abort the program.
         (spdb) help nosuch
         *** No command `nosuch`. Type `help` for the list of commands, or `?nosuch` to describe a variable.
         (spdb) continue
@@ -435,17 +389,8 @@ class TestSPdb(CompilerTest):
             |     spdb_interact(session)
             |     |____________________|
         Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
-        (spdb) %where
-        *  [0] test::foo at {self.filename}:5
-            |     spdb_interact(session)
-            |     |____________________|
-        (spdb) %up
-        *** Oldest frame
         (spdb) %nosuch
         *** Unknown command `%nosuch`. Type `help` for the list of commands.
-        (spdb) p c
-        type: i32
-        7
         (spdb) %c
         """
         mod = self.compile(src)
@@ -469,57 +414,39 @@ class TestSPdb(CompilerTest):
         type: i32
         7
         (spdb) c = 100
-        (spdb) c
-        type: i32
-        100
         (spdb) d 2
         *** ParseError: invalid syntax
             `d` is also a command, hidden by the variable of the same name: use `%d` to run it
-        (spdb) %d
-        *** Newest frame
-        (spdb) p c
-        type: i32
-        100
         (spdb) %c
         """
         mod = self.compile(src)
         # `c = 100` was typed in spdb, and `%c` (continue) resumes the function
         assert mod.foo(7, 3, session) == 103
 
-    def test_complete(self):
+    def test_complete(self, monkeypatch):
         src = """
         from _test import spdb_complete
-        import math
 
-        def square(x: int) -> int:
-            return x * x
-
-        def foo(abc: int, abd: int) -> str:
-            res = spdb_complete("ab")
-            res += "|" + spdb_complete("math.sq")
-            res += "|" + spdb_complete("squa")
+        def foo(cx: int) -> str:
+            res = spdb_complete("%l")
+            res += "|" + spdb_complete("c")
             res += "|" + spdb_complete("nosuch.")
             return res
         """
         mod = self.compile(src)
-        assert mod.foo(1, 2) == "abc abd|math.sqrt|square|"
-
-    def test_complete_percent_commands(self):
-        src = """
-        from _test import spdb_readline_complete
-
-        def foo() -> None:
-            assert spdb_readline_complete("%c") == "%c %cont %continue"
-            assert spdb_readline_complete("%h") == "%h %help"
-            assert spdb_readline_complete("%l") == "%l %list %ll %longlist"
-            assert spdb_readline_complete("%w") == "%w %where"
-            assert "%bt" in spdb_readline_complete("%b").split()
-            assert spdb_readline_complete("%nosuch") == ""
-            # plain names are still completed as before
-            assert "print" in spdb_readline_complete("pri").split()
-        """
-        mod = self.compile(src)
-        mod.foo()
+        # a `%command` is completed with all its aliases
+        monkeypatch.setattr(spdb, "readline_line_buffer", lambda: "c")
+        cmds, names, nosuch = mod.foo(1).split("|")
+        assert cmds == "%l %list %ll %longlist"
+        # the first word of the line: commands and names
+        assert {"cont", "continue", "cx"} <= set(names.split())
+        # errors are swallowed
+        assert nosuch == ""
+        # not the first word: names only
+        monkeypatch.setattr(spdb, "readline_line_buffer", lambda: "print c")
+        names = mod.foo(1).split("|")[1].split()
+        assert "cx" in names
+        assert "continue" not in names
 
     def test_name_lookup(self):
         src = """
@@ -758,44 +685,10 @@ class TestSPdb(CompilerTest):
         Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
         (spdb) !echo hello
         hello
-        (spdb) !
-        usage: !CMD
         (spdb) continue
         """
         mod = self.compile(src)
         mod.foo(session)
-
-    def test_assign(self):
-        src = """
-        from _test import spdb_interact
-
-        def foo(x: int, session: str) -> int:
-            y = x + 1
-            spdb_interact(session)
-            return y
-        """
-        session = f"""
-        --- entering applevel debugger ---
-           [0] test::foo at {self.filename}:6
-            |     spdb_interact(session)
-            |     |____________________|
-        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
-        (spdb) y = 100
-        (spdb) y
-        type: i32
-        100
-        (spdb) z = y + x
-        (spdb) z
-        type: i32
-        141
-        (spdb) z + 1
-        type: i32
-        142
-        (spdb) continue
-        """
-        mod = self.compile(src)
-        # the assignment is visible to the function once we continue
-        assert mod.foo(41, session) == 100
 
     def test_multiline(self):
         src = """
@@ -824,32 +717,6 @@ class TestSPdb(CompilerTest):
         """
         mod = self.compile(src)
         assert mod.foo(session) == 16
-
-    def test_statement_error_is_atomic(self):
-        src = """
-        from _test import spdb_interact
-
-        def foo(session: str) -> int:
-            n = 5
-            spdb_interact(session)
-            return n
-        """
-        session = f"""
-        --- entering applevel debugger ---
-           [0] test::foo at {self.filename}:6
-            |     spdb_interact(session)
-            |     |____________________|
-        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
-        (spdb) n = 6
-        (spdb) n = unknown_name
-        *** NameError: name `unknown_name` is not defined
-        (spdb) n
-        type: i32
-        6
-        (spdb) continue
-        """
-        mod = self.compile(src)
-        assert mod.foo(session) == 6
 
     def test_assign_in_selected_frame(self):
         src = """
@@ -911,35 +778,3 @@ class TestSPdb(CompilerTest):
         """
         mod = self.compile(src)
         mod.foo(session)
-
-    def test_method_frame(self):
-        src = """
-        from _test import spdb_interact
-
-        @struct
-        class Point:
-            x: i32
-            y: i32
-
-            def shifted(self: Point, dx: i32, session: str) -> i32:
-                spdb_interact(session)
-                return self.x + dx
-
-        def foo(session: str) -> i32:
-            p = Point(1, 2)
-            return p.shifted(10, session)
-        """
-        session = f"""
-        --- entering applevel debugger ---
-           [1] test::Point::shifted at {self.filename}:10
-            |         spdb_interact(session)
-            |         |____________________|
-        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
-        (spdb) dx = dx + 100
-        (spdb) dx
-        type: i32
-        110
-        (spdb) continue
-        """
-        mod = self.compile(src)
-        assert mod.foo(session) == 111

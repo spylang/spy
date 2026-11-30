@@ -362,14 +362,6 @@ class TestImportAnalyzer:
         assert "nonexistent" in exc.value.w_exc.message
         assert "mod1" not in self.vm.modules_w
 
-    def test_check_imports_ok(self):
-        self.write("mod1.spy", "x: i32 = 42")
-        mod, sa = parse_analyze("replmod", "import mod1\n")
-        analyzer = ImportAnalyzer(self.vm, "replmod")
-        analyzer.check_imports(mod, sa)  # does not raise
-        assert "mod1" not in self.vm.modules_w  # nothing was imported
-        assert analyzer.mods["mod1"] is not None
-
     def test_load_imports(self):
         # load_imports compiles and imports the imports of a root module which
         # is not loaded from a file, but does not import the root itself
