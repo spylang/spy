@@ -60,6 +60,7 @@ hooks:
   - generate_reference.py
   - gen_example_pages.py
   - gen_interactive_help.py
+  - notebook_pages.py
 
 plugins:
   - mkdocs-typer2
@@ -78,6 +79,7 @@ nav:
     - howto/main_function.md
     - howto/generics.md
     - howto/ispy.md
+    - howto/jupyter.md
     - howto/spdb.md
   - Reference:
     - reference/python_builtins.md

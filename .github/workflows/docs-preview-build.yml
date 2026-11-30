@@ -17,6 +17,7 @@ on:
     paths:
       - 'docs/**'
       - 'spy/cli/**' # Rebuild cli docs when cli changes
+      - 'spy/kernel/**' # Re-execute the notebook pages when the kernel changes
       - '.github/workflows/docs**'
     types:
       - opened
@@ -39,6 +40,17 @@ jobs:
       - name: Install venv
         run: |
           uv sync --no-dev --group docs --locked
+
+      # libspy and the Jupyter kernel are needed to execute the notebook pages
+      # (see docs/notebook_pages.py)
+      - name: Build libspy
+        run: |
+          cd spy/libspy
+          uv run make
+
+      - name: Register the SPy Jupyter kernel
+        run: |
+          uv run spy install-kernel --sys-prefix
 
       - name: Build and mkdocs
         run: |

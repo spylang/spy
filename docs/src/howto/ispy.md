@@ -118,4 +118,5 @@ from __spy__ import COLOR, as_red, interp_list, interp_dict, interp_tuple
 
 SPy also ships a Jupyter kernel built on the same session machinery, with
 cells instead of prompts: see
-[Install the Jupyter kernel](../install.md#install-the-jupyter-kernel-optional).
+[Install the Jupyter kernel](../install.md#install-the-jupyter-kernel-optional)
+and [SPy in Jupyter notebooks](jupyter.md).

@@ -99,3 +99,37 @@ Once you're happy with your changes, add them to your git branch and push them t
 Finally, open a Pull Request on the [SPy GitHub page](https://github.com/spylang/spy).
 
 Once the pull request is open, a preview build of the documentation site with your changes will be generated automatically. Click on the generated link that appears in a comment on your PR, and give your documentation one final review to ensure everything still looks correct after it's been built in CI.
+
+## Pages written as notebooks
+
+Some pages, like [SPy in Jupyter notebooks](../howto/jupyter.md), are
+[MyST Markdown notebooks](https://jupytext.readthedocs.io/en/latest/formats-markdown.html#myst-markdown):
+plain `.md` files, versioned like any other page, whose code cells are executed
+when the docs are built. The page then shows the code and its real output, and
+a cell which raises an error makes the build fail.
+
+A page is a notebook when its front matter has a `jupytext` key and the
+`kernelspec` to run it with: copy the front matter of `howto/jupyter.md`. Cells
+are written as `{code-cell}` blocks:
+
+````markdown
+```{code-cell}
+%%module
+def square(x: i32) -> i32:
+    return x * x
+```
+````
+
+The markdown between the cells is ordinary page markdown, so admonitions, tabs
+and the other extensions work there. With the jupytext extension, JupyterLab
+can open the same file as a notebook.
+
+To build such pages locally, `libspy` must be built and the kernel registered
+in the docs environment (CI does the same):
+
+```bash
+(cd spy/libspy && uv run make)
+uv run spy install-kernel --sys-prefix
+```
+
+The pages are rendered by [`docs/notebook_pages.py`](https://github.com/spylang/spy/blob/main/docs/notebook_pages.py).
