@@ -59,6 +59,7 @@ markdown_extensions:
 hooks:
   - generate_reference.py
   - gen_example_pages.py
+  - gen_interactive_help.py
 
 plugins:
   - mkdocs-typer2
@@ -76,6 +77,8 @@ nav:
   - How-to guides:
     - howto/main_function.md
     - howto/generics.md
+    - howto/ispy.md
+    - howto/spdb.md
   - Reference:
     - reference/python_builtins.md
     - reference/spy_builtin_functions.md

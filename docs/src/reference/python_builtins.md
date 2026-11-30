@@ -17,7 +17,7 @@ The following built-in functions work similarly to their equivalents in CPython;
 
 ### __breakpoint()__
 
-:   Drops the user into an interactive SPy debugging session via `spdb`, a `pdb-like` debugging interface for SPy.
+:   Drops the user into an interactive SPy debugging session via `spdb`, a `pdb-like` debugging interface for SPy. See the [spdb how-to guide](../howto/spdb.md).
 
 ### __dict__\[keytype, valuetype\]() { data-toc-label='dict()' }
 :   In SPy, `dict` must always be fully typed and used as `dict[keytype, valuetype]`., The syntax `dict[keytype, valuetype]()` can be used to create a new empty dict of the given types. The simpler syntax `d: dict[keytype, valuetype] = {}` can also be used.
