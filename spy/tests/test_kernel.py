@@ -72,6 +72,57 @@ class TestExecute:
         assert res.result is None
         assert res.stream == [("stdout", "hello 42\n")]
 
+    def test_result_is_a_mime_bundle(self):
+        ks = make_session()
+        res = ks.execute("[1, 2, 3]")
+        assert res.result == "[1, 2, 3]"
+        assert res.data == {"text/plain": "[1, 2, 3]"}
+        assert ks.execute("x = 1").data == {}
+
+    def test_rich_display(self):
+        ks = make_session()
+        ks.execute(
+            "%%module\n"
+            "@struct\n"
+            "class Point:\n"
+            "    x: i32\n"
+            "    y: i32\n"
+            "\n"
+            "    def _repr_html_(self) -> str:\n"
+            '        return "<b>Point</b>"\n'
+            "\n"
+            "    def _repr_markdown_(self) -> str:\n"
+            '        return "**Point**"\n'
+        )
+        res = ks.execute("Point(1, 2)")
+        assert res.status == "ok"
+        assert res.data["text/html"] == "<b>Point</b>"
+        assert res.data["text/markdown"] == "**Point**"
+        # the plain repr is always there, for the frontends which cannot render
+        assert res.data["text/plain"] == res.result
+        assert "text/latex" not in res.data
+
+    def test_rich_display_ignores_wrong_signature_and_errors(self):
+        ks = make_session()
+        ks.execute(
+            "%%module\n"
+            "@struct\n"
+            "class Point:\n"
+            "    x: i32\n"
+            "\n"
+            "    def _repr_html_(self, a: i32) -> str:\n"
+            '        return "<b>no</b>"\n'
+            "\n"
+            "    def _repr_markdown_(self) -> str:\n"
+            "        return str(1 // 0)\n"
+            "\n"
+            "    def _repr_latex_(self) -> i32:\n"
+            "        return 1\n"
+        )
+        res = ks.execute("Point(1)")
+        assert res.status == "ok"
+        assert list(res.data) == ["text/plain"]
+
     def test_error(self):
         ks = make_session()
         res = ks.execute("undefined_name")

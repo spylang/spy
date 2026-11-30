@@ -7,9 +7,10 @@ mapping the Jupyter protocol onto the session:
   | kernel method  | session method                                             |
   | -------------- | ---------------------------------------------------------- |
   | do_execute     | execute (`%%module` cells go to module scope, any other    |
-  |                | cell runs in main scope; the repr of the cell result is    |
-  |                | sent as execute_result, print output as stream, errors as  |
-  |                | error)                                                     |
+  |                | cell runs in main scope; the cell result is sent as        |
+  |                | execute_result with its MIME bundle (the repr, plus the    |
+  |                | `_repr_html_`... formats), print output as stream, errors  |
+  |                | as error)                                                  |
   | do_is_complete | is_complete                                                |
   | do_complete    | complete                                                   |
   | do_inspect     | inspect                                                    |
@@ -87,7 +88,7 @@ class SPyKernel(Kernel):
                     self.iopub_socket,
                     "execute_result",
                     {
-                        "data": {"text/plain": res.result},
+                        "data": res.data,
                         "metadata": {},
                         "execution_count": self.execution_count,
                     },

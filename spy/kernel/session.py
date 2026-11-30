@@ -37,13 +37,17 @@ MODULE_CELL_MAGIC = "%%module"
 class ExecuteResult:
     """
     The outcome of executing one cell: `result` is the repr of the last
-    expression of the cell (None if there is nothing to display), `stream` is
+    expression of the cell (None if there is nothing to display), and `data` is
+    the same value as a MIME bundle (see ReplSession.run_rich), `stream` is
     the output captured while running (print writes to sys.stdout), `error`
     is the SPyError if the cell failed.
     """
 
     status: Literal["ok", "error"]
     result: Optional[str] = None
+    # the MIME bundle of the result: always has "text/plain" (the same as `result`)
+    # when there is a result, and the richer formats of the value, if it has any
+    data: dict[str, str] = dataclasses.field(default_factory=dict)
     stream: list[tuple[str, str]] = dataclasses.field(default_factory=list)
     error: Optional[SPyError] = None
 
@@ -93,7 +97,7 @@ class KernelSession:
                 self.session.enter_main()
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                result = self.session.run(code)
+                data = self.session.run_rich(code)
         except SPyError as e:
             return ExecuteResult(status="error", error=e)
         stream = []
@@ -101,7 +105,8 @@ class KernelSession:
             stream.append(("stdout", out.getvalue()))
         if err.getvalue():
             stream.append(("stderr", err.getvalue()))
-        return ExecuteResult(status="ok", result=result, stream=stream)
+        result = data["text/plain"] if data is not None else None
+        return ExecuteResult(status="ok", result=result, data=data or {}, stream=stream)
 
     def _execute_cell_magic(self, code: str) -> ExecuteResult:
         magic, _, body = code.partition("\n")
