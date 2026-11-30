@@ -1,7 +1,7 @@
 import pytest
 
 from spy.errors import SPyError
-from spy.tests.support import CompilerTest
+from spy.tests.support import CompilerTest, only_interp
 
 
 class TestList(CompilerTest):
@@ -822,3 +822,31 @@ class TestList(CompilerTest):
         assert mod.i32_contains(0) == False
         assert mod.str_contains("world") == True
         assert mod.str_contains("foo") == False
+
+    def test_repr_str(self):
+        mod = self.compile("""
+        def repr_empty() -> str:
+            lst = list[i32]()
+            return repr(lst)
+
+        def repr_ints() -> str:
+            return repr([1, 2, 3])
+
+        def repr_strs() -> str:
+            return repr(["a", "b"])
+
+        def str_ints() -> str:
+            return str([1, 2])
+        """)
+        assert mod.repr_empty() == "[]"
+        assert mod.repr_ints() == "[1, 2, 3]"
+        assert mod.repr_strs() == "['a', 'b']"
+        assert mod.str_ints() == "[1, 2]"
+
+    @only_interp  # list[list[i32]] cannot be redshifted yet (see list.index)
+    def test_repr_nested(self):
+        mod = self.compile("""
+        def repr_nested() -> str:
+            return repr([[1], [2, 3]])
+        """)
+        assert mod.repr_nested() == "[[1], [2, 3]]"

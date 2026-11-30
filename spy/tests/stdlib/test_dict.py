@@ -339,3 +339,47 @@ class TestDict(CompilerTest):
         """
         mod = self.compile(src)
         assert mod.test() == 2 * 3
+
+    def test_repr_str(self):
+        mod = self.compile("""
+        def repr_empty() -> str:
+            d = dict[i32, i32]()
+            return repr(d)
+
+        def repr_ints() -> str:
+            d = dict[i32, i32]()
+            d[1] = 10
+            d[2] = 20
+            return repr(d)
+
+        def repr_strs() -> str:
+            d = dict[str, str]()
+            d["a"] = "x"
+            return repr(d)
+
+        def repr_nested() -> str:
+            d = dict[i32, list[i32]]()
+            d[1] = [1, 2]
+            d[2] = []
+            return repr(d)
+
+        def repr_after_delete() -> str:
+            d = dict[i32, i32]()
+            d[1] = 10
+            d[2] = 20
+            d[3] = 30
+            d.__delitem__(1)
+            return repr(d)
+
+        def str_ints() -> str:
+            d = dict[i32, i32]()
+            d[1] = 10
+            return str(d)
+        """)
+        assert mod.repr_empty() == "{}"
+        assert mod.repr_ints() == "{1: 10, 2: 20}"
+        assert mod.repr_strs() == "{'a': 'x'}"
+        assert mod.repr_nested() == "{1: [1, 2], 2: []}"
+        # delete moves the last entry in place of the deleted one
+        assert mod.repr_after_delete() == "{3: 30, 2: 20}"
+        assert mod.str_ints() == "{1: 10}"
