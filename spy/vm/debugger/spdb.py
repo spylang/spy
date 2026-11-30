@@ -268,8 +268,7 @@ class SPdb(cmd.Cmd):
 
         Evaluate EXPR in the selected frame, show its value and type.
 
-        Unlike a bare expression, it never runs statements, and it
-        reads a variable even if its name is also a command (`p c`).
+        Unlike a bare expression, it never runs statements.
         """
         self.run_input(arg, only_expr=True)
 
@@ -348,8 +347,8 @@ class SPdb(cmd.Cmd):
             """
 Anything else is SPy code, run in the selected frame: an expression shows its
 value; statements (also several lines, ended by an empty line) can assign local
-variables. A command hides a variable of the same name (`c`, `d`...): read the
-variable with `p NAME`, or use the % prefix to be sure to get the command.
+variables. A variable hides a command of the same name (`c`, `d`...): type
+`c` to read the variable, and `%c` to run the command.
 
   ?NAME, NAME?   describe a variable, a function or a module
   !COMMAND       run COMMAND in a shell
@@ -453,10 +452,15 @@ Type `help COMMAND` for the details of one command.""",
             self.frame_inputs[self.curindex] = FrameInputs(spyframe, f.fqn.modname)
         return self.frame_inputs[self.curindex]
 
-    def run_input(self, src: str, *, only_expr: bool = False) -> None:
+    def run_input(
+        self, src: str, *, only_expr: bool = False, hidden_command: str = ""
+    ) -> None:
         """
         Evaluate an expression and print its value, or run statements in the
         selected frame. `print` (`p`) only accepts an expression.
+
+        `hidden_command` is the name of a command hidden by a variable: if `src`
+        fails, we remind the user how to run the command.
         """
         try:
             self._run_input(src, only_expr=only_expr)
@@ -464,6 +468,12 @@ Type `help COMMAND` for the details of one command.""",
             etype = e.etype[2:]
             message = e.w_exc.message
             self.error(f"{etype}: {message}")
+            if hidden_command:
+                print(
+                    f"    `{hidden_command}` is also a command, hidden by the "
+                    f"variable of the same name: use `%{hidden_command}` to run it",
+                    file=self.stdout,
+                )
         except KeyboardInterrupt:
             print("\nKeyboardInterrupt", file=self.stdout)
 
@@ -525,7 +535,24 @@ Type `help COMMAND` for the details of one command.""",
             name = stripped.lstrip("?").rstrip("?").strip()
             self.print_help(name)
             return False
+        # a variable wins over a command with the same name (`c`, `d`, `p`...): the
+        # command is still available with the % prefix
+        cmd_name = self.parseline(line)[0]
+        if (
+            cmd_name
+            and hasattr(type(self), "do_" + cmd_name)
+            and self.is_variable(cmd_name)
+        ):
+            self.run_input(line, hidden_command=cmd_name)
+            return False
         return super().onecmd(line)
+
+    def is_variable(self, name: str) -> bool:
+        try:
+            return self.introspector().is_variable(name)
+        except Exception:
+            # e.g. a frame in which we cannot run code: commands only
+            return False
 
     def run_shell(self, line: str) -> None:
         try:

@@ -352,8 +352,8 @@ class TestSPdb(CompilerTest):
 
         Anything else is SPy code, run in the selected frame: an expression shows its
         value; statements (also several lines, ended by an empty line) can assign local
-        variables. A command hides a variable of the same name (`c`, `d`...): read the
-        variable with `p NAME`, or use the % prefix to be sure to get the command.
+        variables. A variable hides a command of the same name (`c`, `d`...): type
+        `c` to read the variable, and `%c` to run the command.
 
           ?NAME, NAME?   describe a variable, a function or a module
           !COMMAND       run COMMAND in a shell
@@ -420,6 +420,40 @@ class TestSPdb(CompilerTest):
         """
         mod = self.compile(src)
         assert mod.foo(7, session) == 7
+
+    def test_variable_wins_over_command(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(c: i32, d: i32, session: str) -> i32:
+            spdb_interact(session)
+            return c + d
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:5
+            |     spdb_interact(session)
+            |     |____________________|
+        (spdb) c
+        type: i32
+        7
+        (spdb) c = 100
+        (spdb) c
+        type: i32
+        100
+        (spdb) d 2
+        *** ParseError: invalid syntax
+            `d` is also a command, hidden by the variable of the same name: use `%d` to run it
+        (spdb) %d
+        *** Newest frame
+        (spdb) p c
+        type: i32
+        100
+        (spdb) %c
+        """
+        mod = self.compile(src)
+        # `c = 100` was typed in spdb, and `%c` (continue) resumes the function
+        assert mod.foo(7, 3, session) == 103
 
     def test_complete(self):
         src = """

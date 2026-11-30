@@ -126,6 +126,23 @@ class Introspector:
             w_T = vm.dynamic_type(w_obj)
             return f"type: {w_T.fqn.human_name(vm)}"
 
+    def is_variable(self, name: str) -> bool:
+        """
+        Whether `name` is a local of the live frame or a global of the module,
+        i.e. a name that the user defined (builtins don't count). The debugger
+        uses it to let a variable win over a command with the same name.
+        """
+        frame = self.frame
+        if frame is not None:
+            for slot_name, lv in frame.locals.items():
+                if lv.w_val is None:
+                    continue
+                sym = frame.frameinfo.lookup_maybe(slot_name)
+                if sym is not None and sym.src_name == name:
+                    return True
+        w_mod = self.vm.modules_w.get(self.modname)
+        return w_mod is not None and w_mod.getattr_maybe(self.vm, name) is not None
+
     def _visible_names(self) -> set[str]:
         names: set[str] = set()
         frame = self.frame

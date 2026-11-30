@@ -86,6 +86,7 @@ from spy.vm.debugger.terminal import (
 from spy.vm.function import W_ASTFunc, W_BuiltinFunc, W_Func
 from spy.vm.module import W_Module
 from spy.vm.object import W_Object, W_Type
+from spy.vm.opspec import W_MetaArg
 from spy.vm.vm import SPyVM
 
 # Name of the function whose frame is used by the session. FILE is free to define its
@@ -108,6 +109,16 @@ HISTORY_FILE = Path.home() / ".ispy_history"
 # usable without ceremony. Literals (list, tuple, dict, ...) do not need an import:
 # the REPL loads the corresponding module implicitly for each input, like for normal
 # modules.
+# The methods which a type can define to be displayed in a richer way than by its
+# repr (see ReplSession.rich_reprs): {method name: MIME type}. They are the ones
+# of IPython, minus the binary formats.
+RICH_REPR_METHODS = {
+    "_repr_html_": "text/html",
+    "_repr_markdown_": "text/markdown",
+    "_repr_latex_": "text/latex",
+    "_repr_svg_": "image/svg+xml",
+}
+
 DEFAULT_PRELUDE = (
     "from __spy__ import COLOR, as_red, interp_list, interp_dict, interp_tuple\n"
 )
@@ -531,6 +542,58 @@ class ReplSession:
         the variables are restored to what they were before. Side effects on the
         objects are not undone (e.g. a list which was appended to).
         """
+        wam = self._run_wam(src)
+        if wam is None:
+            return None
+        return self._repr(wam)
+
+    def run_rich(self, src: str) -> Optional[dict[str, str]]:
+        """
+        Like `run`, but return a MIME bundle (the data of the Jupyter display
+        protocol) instead of a repr: `text/plain` is always the repr, and the
+        bundle has more formats if the type of the value defines the methods listed
+        in RICH_REPR_METHODS (see `rich_reprs`).
+        """
+        wam = self._run_wam(src)
+        if wam is None:
+            return None
+        data = {"text/plain": self._repr(wam)}
+        data.update(self.rich_reprs(wam))
+        return data
+
+    def _repr(self, wam: W_MetaArg) -> str:
+        wam_s = self.vm.repr_wam(wam, loc=Loc.here())
+        return self.vm.unwrap_str(wam_s.w_val)
+
+    def rich_reprs(self, wam: W_MetaArg) -> dict[str, str]:
+        """
+        The extra formats of a value, as {mime type: text}. As in IPython, a type
+        opts in by defining methods such as `def _repr_html_(self) -> str`, see
+        RICH_REPR_METHODS. A method with another signature is ignored, and so is
+        a method which raises: the value is still displayed by its repr.
+        """
+        vm = self.vm
+        w_T = vm.dynamic_type(wam.w_val)
+        data: dict[str, str] = {}
+        for name, mime in RICH_REPR_METHODS.items():
+            w_func = w_T.lookup(vm, name)
+            if not isinstance(w_func, W_Func):
+                continue
+            w_ft = w_func.w_functype
+            if len(w_ft.params) != 1 or w_ft.w_restype is not B.w_str:
+                continue
+            try:
+                w_res = vm.fast_call(w_func, [wam.w_val])
+            except SPyError:
+                continue
+            data[mime] = vm.unwrap_str(w_res)
+        return data
+
+    def _run_wam(self, src: str) -> Optional[W_MetaArg]:
+        """
+        Execute one main-scope input (see `run`), and return the value of its last
+        expression, or None if there is no such value or if it is None.
+        """
         assert self.mode == "main" and self.frame is not None
         mod = self.compile(self.inputs + [src])
         self._load_imports(mod)
@@ -547,8 +610,7 @@ class ReplSession:
 
         if wam is None or wam.w_val is B.w_None:
             return None
-        wam_s = self.vm.repr_wam(wam, loc=Loc.here())
-        return self.vm.unwrap_str(wam_s.w_val)
+        return wam
 
     # === tab completion and ? help ===
 

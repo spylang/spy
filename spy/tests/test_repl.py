@@ -112,6 +112,12 @@ class TestMainScope:
         s.run("w = [1, 2, 3]")
         assert s.run("len(w)") == "3"
 
+    def test_repr_of_list_dict_tuple(self, make_session):
+        s = make_session()
+        assert s.run("[1, 2, 3]") == "[1, 2, 3]"
+        assert s.run("{1: 10, 2: 20}") == "{1: 10, 2: 20}"
+        assert s.run("(1, 'a')") == "(1, 'a')"
+
     def test_errors_and_rollback(self, make_session):
         s = make_session()
         s.run("x = 1")
