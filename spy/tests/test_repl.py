@@ -1,4 +1,5 @@
 import builtins
+import re
 import readline
 import sys
 import textwrap
@@ -739,7 +740,10 @@ class TestCli:
         f.write_text(textwrap.dedent(PRELUDE))
         res = CliRunner().invoke(app, ["repl", str(f), "extra"], input="")
         assert res.exit_code != 0
-        assert "-x/--execute" in res.output
+        # in CI rich forces colors and highlights `-x` and `--execute`
+        # separately, so strip the ANSI escapes before looking for the text
+        output = re.sub(r"\x1b\[[0-9;]*m", "", res.output)
+        assert "-x/--execute" in output
 
     def test_repl_x_main_must_be_indented_with_4_spaces(self, tmp_path):
         f = tmp_path / "mymod.spy"
