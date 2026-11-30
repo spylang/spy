@@ -23,11 +23,13 @@ HAS_JUPYTER = (
 )
 class TestInstallKernel:
     """
-    `spy install-kernel`: register the "spy" kernelspec.
+    `spy self install-kernel`: register the "spy" kernelspec.
     """
 
     def test_install_in_prefix(self, tmp_path):
-        res = CliRunner().invoke(app, ["install-kernel", "--prefix", str(tmp_path)])
+        res = CliRunner().invoke(
+            app, ["self", "install-kernel", "--prefix", str(tmp_path)]
+        )
         assert res.exit_code == 0, res.output
         spec = json.loads(
             (tmp_path / "share/jupyter/kernels/spy/kernel.json").read_text()
@@ -39,7 +41,7 @@ class TestInstallKernel:
 
     def test_options_are_exclusive(self, tmp_path):
         res = CliRunner().invoke(
-            app, ["install-kernel", "--system", "--prefix", str(tmp_path)]
+            app, ["self", "install-kernel", "--system", "--prefix", str(tmp_path)]
         )
         assert res.exit_code != 0
         assert "mutually exclusive" in res.output

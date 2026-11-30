@@ -13,7 +13,7 @@ class Base_Args:
     """
     Base class of the arguments of every spy command. It has no option of its
     own: a command which does not use the VM (`format`, `cleanup`, `pyparse`,
-    `install-kernel`) inherits directly from it, so that it does not show
+    `self install-kernel`) inherits directly from it, so that it does not show
     options which would have no effect.
     """
 

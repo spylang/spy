@@ -78,7 +78,7 @@ jobs:
 
       - name: Register the SPy Jupyter kernel
         run: |
-          uv run spy install-kernel --sys-prefix
+          uv run spy self install-kernel --sys-prefix
 
       - name: Configure Git in docs repository
         working-directory: /tmp/spy-docs

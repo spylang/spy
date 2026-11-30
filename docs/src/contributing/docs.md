@@ -129,7 +129,7 @@ in the docs environment (CI does the same):
 
 ```bash
 (cd spy/libspy && uv run make)
-uv run spy install-kernel --sys-prefix
+uv run spy self install-kernel --sys-prefix
 ```
 
 The pages are rendered by [`docs/notebook_pages.py`](https://github.com/spylang/spy/blob/main/docs/notebook_pages.py).

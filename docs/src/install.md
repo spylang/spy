@@ -70,6 +70,19 @@ For the other installation methods (pip, Pixi) and the optional build
 dependencies, see the
 [development setup](contributing/index.md#development-setup).
 
+## Shell completion (optional)
+
+`spy` can complete commands, options and file names in your shell:
+
+```console
+$ spy self completion install   # writes the completion script into your shell config
+$ spy self completion show      # prints it instead, e.g. to source it manually
+```
+
+Both take an optional `--shell` (`bash`, `zsh`, `fish`, `powershell`, `pwsh`);
+without it, the current shell is detected. After `install`, restart your
+terminal (or source your shell config) to activate the completion.
+
 ## Install the Jupyter kernel (optional)
 
 SPy ships a [Jupyter](https://jupyter.org/) kernel, built on the same machinery
@@ -88,7 +101,7 @@ as SPy. To register a kernelspec whose `argv` holds the absolute path of the
 Python which runs `spy`, so that any Jupyter finds the right environment, run:
 
 ```console
-$ spy install-kernel
+$ spy self install-kernel
 Installed kernelspec `spy` in /home/me/.local/share/jupyter/kernels/spy
   argv[0] = /home/me/spy/.venv/bin/python
 ```
@@ -103,9 +116,9 @@ The resulting `kernel.json` is:
 }
 ```
 
-By default `spy install-kernel` installs for the current user and replaces an
-existing kernelspec of the same name. The options choose another place or
+By default `spy self install-kernel` installs for the current user and replaces
+an existing kernelspec of the same name. The options choose another place or
 name (only one of `--sys-prefix`, `--prefix` and `--system` can be given).
 
-See `spy install-kernel --help` and the [CLI reference](reference/cli.md) for
-the details.
+See `spy self install-kernel --help` and the [CLI reference](reference/cli.md)
+for the details.

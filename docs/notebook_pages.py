@@ -27,7 +27,7 @@ in `kernelspec` and replaces the markdown of the page by:
 
 The pages are executed on every build, so a notebook which raises an error
 makes the build fail: the code shown in the docs is always code which runs.
-This needs the SPy kernel to be registered (`spy install-kernel --sys-prefix`)
+This needs the SPy kernel to be registered (`spy self install-kernel --sys-prefix`)
 and libspy to be built (`make -C spy/libspy`).
 """
 
