@@ -17,34 +17,30 @@ HAS_JUPYTER = (
 )
 
 
-@pytest.mark.skipif(
+needs_jupyter_client = pytest.mark.skipif(
     importlib.util.find_spec("jupyter_client") is None,
     reason="needs jupyter_client",
 )
-class TestInstallKernel:
-    """
-    `spy self install-kernel`: register the "spy" kernelspec.
-    """
 
-    def test_install_in_prefix(self, tmp_path):
-        res = CliRunner().invoke(
-            app, ["self", "install-kernel", "--prefix", str(tmp_path)]
-        )
-        assert res.exit_code == 0, res.output
-        spec = json.loads(
-            (tmp_path / "share/jupyter/kernels/spy/kernel.json").read_text()
-        )
-        # unlike the spec shipped in the wheel, argv holds the absolute path of
-        # the interpreter which runs `spy`
-        assert spec["argv"][0] == sys.executable
-        assert spec["display_name"] == "SPy"
 
-    def test_options_are_exclusive(self, tmp_path):
-        res = CliRunner().invoke(
-            app, ["self", "install-kernel", "--system", "--prefix", str(tmp_path)]
-        )
-        assert res.exit_code != 0
-        assert "mutually exclusive" in res.output
+@needs_jupyter_client
+def test_install_kernel_in_prefix(tmp_path):
+    res = CliRunner().invoke(app, ["self", "install-kernel", "--prefix", str(tmp_path)])
+    assert res.exit_code == 0, res.output
+    spec = json.loads((tmp_path / "share/jupyter/kernels/spy/kernel.json").read_text())
+    # unlike the spec shipped in the wheel, argv holds the absolute path of
+    # the interpreter which runs `spy`
+    assert spec["argv"][0] == sys.executable
+    assert spec["display_name"] == "SPy"
+
+
+@needs_jupyter_client
+def test_install_kernel_options_are_exclusive(tmp_path):
+    res = CliRunner().invoke(
+        app, ["self", "install-kernel", "--system", "--prefix", str(tmp_path)]
+    )
+    assert res.exit_code != 0
+    assert "mutually exclusive" in res.output
 
 
 @pytest.mark.skipif(

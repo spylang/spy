@@ -5,8 +5,8 @@ from spy.repl import DEFAULT_PRELUDE
 from spy.tests.repl.support import ReplTest
 
 
-class TestModuleScope(ReplTest):
-    def test_workflow(self):
+class TestScopes(ReplTest):
+    def test_module_scope_workflow(self):
         s = self.bare_session(module_scope=True)
         assert s.mode == "module"
         assert s.filename == "<repl:prelude>"
@@ -30,9 +30,7 @@ class TestModuleScope(ReplTest):
         # names imported by the default prelude can be used without importing them
         assert s.run("as_red(42)") == "42"
 
-
-class TestMainScope(ReplTest):
-    def test_basics(self, capsys):
+    def test_main_scope_basics(self, capsys):
         s = self.make_session()
         assert s.run("1 + 2") == "3"
         assert s.run("print(42)") is None  # None is not displayed
@@ -50,7 +48,7 @@ class TestMainScope(ReplTest):
         s.run("x = 5")
         assert s.run("x") == "5"
 
-    def test_loops_and_lists(self):
+    def test_main_scope_loops_and_lists(self):
         s = self.make_session()
         # a `for` is compiled to more than one stmt: check that we execute them all
         s.run("total = 0\nfor i in range(4):\n    total += i")
@@ -59,7 +57,7 @@ class TestMainScope(ReplTest):
         s.run("w = [1, 2, 3]")
         assert s.run("len(w)") == "3"
 
-    def test_errors_and_rollback(self):
+    def test_main_scope_errors_and_rollback(self):
         s = self.make_session()
         s.run("x = 1")
         # a scoping error is reported before running anything
@@ -83,13 +81,7 @@ class TestMainScope(ReplTest):
         assert exc.value.etype == "W_ImportError"
         assert "rename" in exc.value.w_exc.message
 
-
-class TestTracebacks(ReplTest):
-    """
-    Tracebacks and error messages about the inputs show `<repl>`, not the FILE.
-    """
-
-    def test_file(self):
+    def test_traceback_file(self):
         s = self.make_session("def boom() -> None:\n    raise ValueError('boom')\n")
         with pytest.raises(SPyError) as exc:
             s.run("boom()")
@@ -101,7 +93,7 @@ class TestTracebacks(ReplTest):
         # the frame of boom() still points to the FILE
         assert f"  * mymod::boom at {s.filename}:" in out
 
-    def test_no_file(self):
+    def test_traceback_no_file(self):
         # the pseudo-file of the prelude must not clash with `<repl>`
         s = self.bare_session()
         with pytest.raises(SPyError) as exc:

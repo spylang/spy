@@ -17,12 +17,11 @@ def side_effect() -> i32:
 """
 
 
-class TestIsComplete:
-    def test_is_complete(self):
-        assert is_complete("x = 1")
-        assert not is_complete("for i in range(3):")
-        # not valid Python: SPy must be the one reporting the error
-        assert is_complete("x = = 1")
+def test_is_complete():
+    assert is_complete("x = 1")
+    assert not is_complete("for i in range(3):")
+    # not valid Python: SPy must be the one reporting the error
+    assert is_complete("x = = 1")
 
 
 class TestCompleteAndInspect(ReplTest):
