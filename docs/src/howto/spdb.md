@@ -77,7 +77,7 @@ typing `c` shows the variable. Every command and every alias also works with a
 Anything else is SPy code, run in the selected frame: an expression shows its
 value and type.
 
-The output of `help`, taken from spdb itself:
+The output of `help`:
 
 ```text
 --8<-- "docs/generated/spdb_help.txt"

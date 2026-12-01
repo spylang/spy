@@ -366,7 +366,7 @@ class TestSPdb(CompilerTest):
         longlist
         Aliases: l, ll, list
 
-        Show the whole source of the selected function.
+          Show the whole source of the selected function.
         (spdb) help nosuch
         *** No command `nosuch`. Type `help` for the list of commands, or `?nosuch` to describe a variable.
         (spdb) continue

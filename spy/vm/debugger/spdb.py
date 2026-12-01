@@ -6,6 +6,7 @@ import cmd
 import inspect
 import pdb
 import sys
+import textwrap
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Annotated, Any, Callable, Literal, Optional
 
@@ -384,7 +385,7 @@ Type `help COMMAND` for the details of one command.""",
         if aliases:
             print(f"Aliases: {', '.join(aliases)}", file=out)
         print("", file=out)
-        print(description, file=out)
+        print(textwrap.indent(description, "  "), file=out)
 
     def run_command(self, text: str) -> bool:
         """

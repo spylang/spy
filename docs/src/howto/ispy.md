@@ -94,7 +94,7 @@ attribute chains are evaluated, never calls. The arrow keys navigate the
 history of previous inputs, saved in `~/.ispy_history` between sessions.
 `exit`, `quit` (or Ctrl-D) leave the REPL.
 
-The output of `%help`, taken from the REPL itself:
+The output of `%help`:
 
 ```text
 --8<-- "docs/generated/ispy_help.txt"
