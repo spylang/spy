@@ -79,7 +79,7 @@ class TestCommands(ReplTest):
     def test_help_one_command(self):
         s = self.bare_session(module_scope=True)
         out, _ = self.run_lines(s, ["%help %load", "%help %frobnicate", "exit"])
-        assert "%load FILE\n\ncheck FILE and append its content to the prelude" in out
+        assert "%load FILE\n\n  check FILE and append its content to the prelude" in out
         assert "unknown command `%frobnicate`" in out
 
     def test_bare_help(self):

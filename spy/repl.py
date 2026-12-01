@@ -704,7 +704,7 @@ def run_repl_help(arg: str, *, out: IO[str]) -> None:
             if name[1:] == arg:
                 print(f"{name} {args}".strip(), file=out)
                 print(file=out)
-                print(descr, file=out)
+                print("  " + descr, file=out)
                 return
         print(f"unknown command `%{arg}`: type `%help` for the list", file=out)
         return

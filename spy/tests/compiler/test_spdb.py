@@ -365,7 +365,6 @@ class TestSPdb(CompilerTest):
         (spdb) help longlist
         longlist
         Aliases: l, ll, list
-        With prefix: %longlist, %l, %ll, %list
 
         Show the whole source of the selected function.
         (spdb) help nosuch

@@ -383,8 +383,6 @@ Type `help COMMAND` for the details of one command.""",
         print(usage, file=out)
         if aliases:
             print(f"Aliases: {', '.join(aliases)}", file=out)
-        prefixed = ", ".join(f"%{n}" for n in [canonical, *aliases])
-        print(f"With prefix: {prefixed}", file=out)
         print("", file=out)
         print(description, file=out)
 
