@@ -31,6 +31,9 @@ theme:
     - search.highlight
     - content.code.copy
 
+extra_css:
+  - assets/notebook.css
+
 markdown_extensions:
   - attr_list
   - pymdownx.highlight:
@@ -47,6 +50,7 @@ markdown_extensions:
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.snippets:
       base_path: ['..']
+      check_paths: true
   - pymdownx.inlinehilite
   - pymdownx.blocks.admonition
   - pymdownx.tabbed:

@@ -22,8 +22,10 @@ in `kernelspec` and replaces the markdown of the page by:
 
   - the markdown cells, unchanged: all the markdown extensions of the docs
     (admonitions, tabs, snippets...) keep working in them;
-  - the code cells, as fenced code blocks;
-  - the outputs of each code cell, as a `text` block just after it.
+  - the code cells, as fenced code blocks (class `nb-input`);
+  - the outputs of each code cell, as a `text` block (class `nb-output`) just
+    after it. The two classes are styled in src/assets/notebook.css, so that an
+    output is not mistaken for code the reader could type.
 
 The pages are executed on every build, so a notebook which raises an error
 makes the build fail: the code shown in the docs is always code which runs.
@@ -69,11 +71,11 @@ def _render(nb: Any) -> str:
         if cell.cell_type == "markdown":
             parts.append(cell.source + "\n")
         elif cell.cell_type == "code":
-            parts.append(_fence(cell.source, "python"))
+            parts.append(_fence(cell.source, "python {.nb-input}"))
             texts = [_output_text(out) for out in cell.outputs]
             output = "".join(t for t in texts if t)
             if output.strip():
-                parts.append(_fence(output, "text"))
+                parts.append(_fence(output, "text {.nb-output}"))
     return "\n".join(parts)
 
 

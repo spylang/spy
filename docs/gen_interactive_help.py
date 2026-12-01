@@ -97,6 +97,19 @@ def _generate() -> None:
     (GENERATED_DIR / "spdb_command_help.txt").write_text(spdb_command_help())
 
 
+def on_config(config, **kwargs):
+    """Make the snippets path independent of the current directory.
+
+    `pymdownx.snippets` resolves a relative `base_path` from the current
+    working directory, not from mkdocs.yml: `['..']` only worked when mkdocs
+    was run from docs/, and from the repo root (as in the CI) the snippets
+    silently came out empty.
+    """
+    snippets = config["mdx_configs"].setdefault("pymdownx.snippets", {})
+    snippets["base_path"] = [str(REPO_ROOT)]
+    return config
+
+
 def on_pre_build(config, **kwargs):
     """mkdocs hook entry point: regenerate the help texts before each build."""
     _generate()

@@ -40,13 +40,16 @@ Next, clone the repo to your machine:
   cd spy
   ```
 
-Create a virtual environment for your project, and install both the SPy dependencies
-and the docs-specific dependencies. Any package installer and virtual environment will work,
-but `uv` is preferred as it's the one tested in CI. Here are a couple of options:
+Create a virtual environment for your project, and install SPy and the docs-specific
+dependencies. Any package installer and virtual environment will work, but `uv` is
+preferred as it's the one tested in CI. Here are a couple of options:
 
 === "uv"
     ```bash
     uv sync --group docs --locked
+    uv run make -C spy/libspy
+    # the SPy kernel must be registered
+    uv run spy self install-kernel --sys-prefix
     ```
 === "pip"
     ```bash
@@ -54,6 +57,8 @@ but `uv` is preferred as it's the one tested in CI. Here are a couple of options
     source ./.venv/bin/activate # or similar for your flavor of shell
     python -m pip install pip --update
     python -m pip install . --group docs
+    make -C spy/libspy
+    spy self install-kernel --sys-prefix
     ```
 
 Build a copy of the docs locally, and start a live server to view the current state of the docs:
@@ -123,13 +128,5 @@ def square(x: i32) -> i32:
 The markdown between the cells is ordinary page markdown, so admonitions, tabs
 and the other extensions work there. With the jupytext extension, JupyterLab
 can open the same file as a notebook.
-
-To build such pages locally, `libspy` must be built and the kernel registered
-in the docs environment (CI does the same):
-
-```bash
-(cd spy/libspy && uv run make)
-uv run spy self install-kernel --sys-prefix
-```
 
 The pages are rendered by [`docs/notebook_pages.py`](https://github.com/spylang/spy/blob/main/docs/notebook_pages.py).
