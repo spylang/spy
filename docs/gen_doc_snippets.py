@@ -1,22 +1,24 @@
 """
-mkdocs hook: generate the help texts of ispy and spdb at build time.
+mkdocs hook: generate texts and code snippets of the docs at build time.
 
-The how-to pages include them with pymdownx.snippets, e.g.:
+The pages include them with pymdownx.snippets, e.g.:
 
     ```text
     --8<-- "docs/generated/ispy_help.txt"
     ```
 
-so that the documentation always shows the real help strings, taken
-programmatically from `spy.repl.run_repl_help` (`%help` in the REPL) and from
-`spy.vm.debugger.spdb.SPdb` (`help` in spdb), instead of a copy which could
-drift out of sync.
+so that the documentation always shows the real values, taken
+programmatically from the code (the help strings of ispy and spdb, the default
+prelude of ispy...), instead of a copy which could drift out of sync.
 
-Four files are written into docs/generated/ (gitignored, outside docs_dir so
+To add a snippet: write a function returning its text, and add it to SNIPPETS.
+
+The files are written into docs/generated/ (gitignored, outside docs_dir so
 they are not built as pages) on every build, before the pages are read:
 
   - ispy_help.txt:           the output of `%help`
   - ispy_command_help.txt:   the output of `%help COMMAND` for each command
+  - ispy_prelude.spy:        the default prelude of ispy (`DEFAULT_PRELUDE`)
   - spdb_help.txt:           the output of `help`
   - spdb_command_help.txt:   the output of `help COMMAND` for each command
 """
@@ -25,13 +27,13 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 DOCS_DIR = Path(__file__).resolve().parent  # .../docs
 REPO_ROOT = DOCS_DIR.parent  # .../
 GENERATED_DIR = DOCS_DIR / "generated"
 
-# The sources of the help strings: watch them in `mkdocs serve`, so that
+# The sources of the snippets: watch them in `mkdocs serve`, so that
 # editing them rebuilds the docs even though they live outside docs_dir.
 WATCHED_SOURCES = [
     REPO_ROOT / "spy" / "repl.py",
@@ -58,6 +60,13 @@ def ispy_command_help() -> str:
         run_repl_help(name.lstrip("%"), out=out)
         parts.append(out.getvalue().rstrip("\n"))
     return "\n\n".join(parts) + "\n"
+
+
+def ispy_prelude() -> str:
+    """The default prelude of ispy: the module-scope source of a new session."""
+    from spy.repl import DEFAULT_PRELUDE
+
+    return DEFAULT_PRELUDE
 
 
 def _bare_spdb() -> Any:
@@ -89,12 +98,20 @@ def spdb_command_help() -> str:
     return "\n\n".join(parts) + "\n"
 
 
+# file name in docs/generated/ -> function returning its content
+SNIPPETS: dict[str, Callable[[], str]] = {
+    "ispy_help.txt": ispy_help,
+    "ispy_command_help.txt": ispy_command_help,
+    "ispy_prelude.spy": ispy_prelude,
+    "spdb_help.txt": spdb_help,
+    "spdb_command_help.txt": spdb_command_help,
+}
+
+
 def _generate() -> None:
     GENERATED_DIR.mkdir(exist_ok=True)
-    (GENERATED_DIR / "ispy_help.txt").write_text(ispy_help())
-    (GENERATED_DIR / "ispy_command_help.txt").write_text(ispy_command_help())
-    (GENERATED_DIR / "spdb_help.txt").write_text(spdb_help())
-    (GENERATED_DIR / "spdb_command_help.txt").write_text(spdb_command_help())
+    for name, func in SNIPPETS.items():
+        (GENERATED_DIR / name).write_text(func())
 
 
 def on_config(config, **kwargs):
@@ -111,7 +128,7 @@ def on_config(config, **kwargs):
 
 
 def on_pre_build(config, **kwargs):
-    """mkdocs hook entry point: regenerate the help texts before each build."""
+    """mkdocs hook entry point: regenerate the snippets before each build."""
     _generate()
 
 
@@ -122,7 +139,7 @@ def on_serve(server, config, builder, **kwargs):
 
 
 if __name__ == "__main__":
-    # Handy for manual testing: `python docs/gen_interactive_help.py`.
+    # Handy for manual testing: `python docs/gen_doc_snippets.py`.
     _generate()
-    for path in sorted(GENERATED_DIR.glob("*.txt")):
+    for path in sorted(GENERATED_DIR.glob("*")):
         print(f"wrote {path}")

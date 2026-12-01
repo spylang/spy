@@ -63,7 +63,7 @@ markdown_extensions:
 hooks:
   - generate_reference.py
   - gen_example_pages.py
-  - gen_interactive_help.py
+  - gen_doc_snippets.py
   - notebook_pages.py
 
 plugins:

@@ -23,6 +23,13 @@ The example pages under `examples/` are generated from the `.spy` files in the
 `examples/` directory at the root of the repository: edit those files, not the
 generated pages.
 
+Some texts and snippets are generated from the code at build time, to avoid
+copy/pasting them (the help strings of `ispy` and `spdb`, the default prelude of
+`ispy`...). They are written into `docs/generated/` by
+[`docs/gen_doc_snippets.py`](https://github.com/spylang/spy/blob/main/docs/gen_doc_snippets.py)
+and included in the pages with `--8<-- "docs/generated/NAME"`. To add one, write
+a function returning its text and register it in `SNIPPETS` in that script.
+
 ## Setup and workflow
 
 To set up your machine to build and contribute to SPy, see [Contributing to SPy](index.md).

@@ -108,10 +108,11 @@ The output of `%help COMMAND` for each command:
 
 ## The default prelude
 
-Every session starts with a few imports that SPy code commonly needs:
+Every session starts with a few imports that SPy code commonly needs, taken
+from the REPL itself:
 
 ```python
-from __spy__ import COLOR, as_red, interp_list, interp_dict, interp_tuple
+--8<-- "docs/generated/ispy_prelude.spy"
 ```
 
 ## SPy in Jupyter
