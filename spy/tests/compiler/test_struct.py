@@ -139,6 +139,27 @@ class TestStructOnStack(CompilerTest):
         mod = self.compile(src)
         assert mod.foo() == 54
 
+    def test_blue_fields(self):
+        src = """
+        from __spy__ import COLOR
+
+        @struct
+        class Point:
+            x: int
+            y: int
+
+        def color_of_struct() -> str:
+            p = Point(1, 2)
+            return COLOR(p)
+
+        def color_of_field() -> str:
+            p = Point(1, 2)
+            return COLOR(p.x)
+        """
+        mod = self.compile(src)
+        assert mod.color_of_struct() == "blue"
+        assert mod.color_of_field() == "blue"
+
     def test_str_field(self):
         mod = self.compile("""
         @struct
