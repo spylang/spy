@@ -788,17 +788,13 @@ class AbstractFrame:
         self.check_is_unroll_builtin(node)
         wam_items = self.eval_expr(node.iter)
         w_items = wam_items.w_val
-        if isinstance(w_items, W_UnrollIterator):
-            assert isinstance(node.iter, ast.Call)
-            wam_seq = self.eval_expr(node.iter.args[0])
-            items_w = [
-                self.vm.fast_call(w_getter, [wam_seq.w_val])
-                for w_getter in w_items.getters_w
-            ]
-        else:
-            # XXX KILL ME
-            assert isinstance(w_items, W_InterpTuple)
-            items_w = w_items.items_w
+        assert isinstance(w_items, W_UnrollIterator)
+        assert isinstance(node.iter, ast.Call)
+        wam_seq = self.eval_expr(node.iter.args[0])
+        items_w = [
+            self.vm.fast_call(w_getter, [wam_seq.w_val])
+            for w_getter in w_items.getters_w
+        ]
         target_slot = node.target_sym.slot_name
         outer_locals = self.locals
         for w_item in items_w:

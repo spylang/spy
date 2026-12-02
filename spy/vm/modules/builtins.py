@@ -21,7 +21,7 @@ from spy.vm.modules.__spy__.interp_list import (
     make_str_interp_list,
     w_str_interp_list_type,
 )
-from spy.vm.modules.__spy__.interp_tuple import W_InterpTuple
+from spy.vm.modules.__spy__.unroll_iterator import W_UnrollIterator
 from spy.vm.modules.operator import OP
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
@@ -317,12 +317,23 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
 
     loc = wam_iterable.loc
 
+    # unroll protocol: first we try __unroll__
     if wam_iterable.w_static_T.lookup_blue_func(vm, "__unroll__"):
         wam_it = vm.call_method_wam(wam_iterable, "__unroll__", loc=loc)
+        if not isinstance(wam_it.w_val, W_UnrollIterator):
+            got = wam_it.w_static_T.fqn.human_name(vm)
+            err = SPyError(
+                "W_TypeError", "`__unroll__` must return an `unroll_iterator`"
+            )
+            err.add("error", f"got `{got}`", loc)
+            raise err
         return W_OpSpec.const(wam_it.w_val)
 
-    items_w = vm.unpack_iterable_w(wam_iterable.w_val, loc=loc)
-    return W_OpSpec.const(W_InterpTuple(items_w))
+    # else we try a normal iteration on the blue val
+    w_it = W_UnrollIterator.w_from_items(
+        vm, wam_iterable.w_static_T, wam_iterable.w_val
+    )
+    return W_OpSpec.const(w_it)
 
 
 @BUILTINS.builtin_func(color="blue", kind="metafunc")

@@ -198,3 +198,23 @@ class TestUnroll(CompilerTest):
         """
         mod = self.compile(src)
         assert mod.foo() == [0, 1, 2, 3, 4]
+
+    def test_custom_unroll_wrong_result(self):
+        src = """
+        @struct
+        class MyRange:
+            n: i32
+
+            @blue
+            def __unroll__(self):
+                return 42
+
+        def foo() -> None:
+            for i in unroll(MyRange(5)):
+                pass
+        """
+        errors = expect_errors(
+            "`__unroll__` must return an `unroll_iterator`",
+            ("got `i32`", "MyRange(5)"),
+        )
+        self.compile_raises(src, "foo", errors)
