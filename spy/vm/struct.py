@@ -376,6 +376,11 @@ class W_StructField(W_Object):
         assert isinstance(w_structtype, W_StructType)
 
         name = w_field.name
+        if wam_struct.is_blue():
+            w_struct = wam_struct.w_val
+            assert isinstance(w_struct, W_Struct)
+            return W_OpSpec.const(w_struct.values_w[name])
+
         T = Annotated[W_Object, w_field.w_T]
         STRUCT = Annotated[W_Struct, w_structtype]
         irtag = IRTag("struct.getfield", name=name)
