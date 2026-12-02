@@ -438,9 +438,40 @@ class ReplSession:
         assert self.mode == "module"
         checked = self._module_src(src)
         parsed, sa = self._scope_analyze(checked)
+        self._check_no_duplicate_decls(parsed)
         importer = ImportAnalyzer(self.vm, self.modname, use_spyc=self.use_spyc)
         importer.check_imports(parsed, sa)
         self.prelude = checked
+
+    def _check_no_duplicate_decls(self, parsed: ast.Module) -> None:
+        """
+        Raise W_ScopeError if two module-level declarations have the same name.
+
+        ScopeAnalyzer treats a `def` as an implicit declaration, so it allows
+        re-declaring a name. Check it here, so that the prelude is not poisoned
+        by an input which can never be imported.
+        """
+        seen: dict[str, Loc] = {}
+        for decl in parsed.decls:
+            if isinstance(decl, ast.GlobalFuncDef):
+                name, loc = decl.funcdef.name, decl.funcdef.prototype_loc
+            elif isinstance(decl, ast.GlobalGenericFuncDef):
+                name, loc = decl.funcdef.name, decl.loc
+            elif isinstance(decl, (ast.GlobalClassDef, ast.GlobalGenericClassDef)):
+                name, loc = decl.classdef.name, decl.classdef.loc
+            elif isinstance(decl, ast.GlobalVarDef):
+                name, loc = decl.vardef.name.value, decl.vardef.loc
+            elif isinstance(decl, ast.Import):
+                name, loc = decl.asname, decl.loc
+            else:
+                continue
+            prev_loc = seen.get(name)
+            if prev_loc is not None:
+                err = SPyError("W_ScopeError", f"variable `{name}` already declared")
+                err.add("error", "this is the new declaration", loc)
+                err.add("note", "this is the previous declaration", prev_loc)
+                raise err
+            seen[name] = loc
 
     def load(self, filename: str) -> None:
         """
@@ -457,8 +488,16 @@ class ReplSession:
         """
         assert self.mode == "module"
         importer = _ReplImporter(self, self.use_spyc)
-        importer.astcompile_all()
-        importer.import_all()
+        imported_before = set(self.vm.modules_w)
+        try:
+            importer.astcompile_all()
+            importer.import_all()
+        except BaseException:
+            # ModFrame registers the module before running it: if the import
+            # fails halfway, the VM is left with a half-imported module.
+            for modname in set(self.vm.modules_w) - imported_before:
+                self.vm.unregister_module(self.vm.modules_w[modname])
+            raise
 
         w_mod = self.vm.modules_w[self.modname]
         if self.run_main is not None:

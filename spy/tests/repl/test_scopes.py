@@ -75,6 +75,46 @@ class TestScopes(ReplTest):
         s.run("x = 7")
         assert s.run("x") == "7"
 
+    def test_module_scope_duplicate_def(self):
+        s = self.bare_session(module_scope=True)
+        s.add_module_input("def f() -> i32:\n    return 1")
+        # scope analysis allows re-declaring a name, but the duplicate is
+        # rejected here, so that the prelude is not poisoned
+        with pytest.raises(SPyError) as exc:
+            s.add_module_input("def f() -> i32:\n    return 2")
+        assert exc.value.etype == "W_ScopeError"
+        assert "already declared" in exc.value.w_exc.message
+        assert "return 2" not in s.prelude
+        # the session is still usable
+        s.enter_main()
+        assert s.run("f()") == "1"
+
+    def test_failed_main_can_be_retried(self):
+        s = self.bare_session(module_scope=True)
+        # passes the check of add_module_input, but fails when the prelude is
+        # imported by %main
+        s.add_module_input("x = 1 // 0")
+        with pytest.raises(SPyError) as exc:
+            s.enter_main()
+        assert exc.value.etype == "W_ZeroDivisionError"
+        assert s.mode == "module"
+        # a second %main reports the same error, not an AssertionError
+        with pytest.raises(SPyError) as exc2:
+            s.enter_main()
+        assert exc2.value.etype == "W_ZeroDivisionError"
+        assert s.mode == "module"
+
+    def test_main_scope_class(self):
+        s = self.make_session()
+        # a class in main scope works like a nested class in a function
+        s.run("@struct\nclass P:\n    x: i32")
+        s.run("p = P(3)")
+        assert s.run("p.x") == "3"
+        # a non-@struct class gives the usual error, not UnboundLocalError
+        with pytest.raises(SPyError) as exc:
+            s.run("class Q:\n    x: i32")
+        assert exc.value.etype == "W_WIP"
+
     def test_module_name_already_in_use(self):
         with pytest.raises(SPyError) as exc:
             self.make_session("", name="time")

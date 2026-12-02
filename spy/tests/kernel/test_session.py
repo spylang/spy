@@ -57,6 +57,36 @@ def test_module_cell_errors():
     assert "%reset" in res.error.w_exc.message
 
 
+def test_module_cell_duplicate_def():
+    ks = make_session()
+    assert ks.execute("%%module\ndef f() -> i32:\n    return 1\n").status == "ok"
+    # a duplicate def is rejected by the check, not by %main
+    res = ks.execute("%%module\ndef f() -> i32:\n    return 2\n")
+    assert res.status == "error"
+    assert res.error is not None
+    assert res.error.etype == "W_ScopeError"
+    assert "already declared" in res.error.w_exc.message
+    # and %main still works
+    assert ks.execute("%main").status == "ok"
+    assert ks.execute("f()").result == "1"
+
+
+def test_failed_main_can_be_retried():
+    ks = make_session()
+    # passes the %%module check, but fails when %main imports the prelude
+    assert ks.execute("%%module\nx = 1 // 0\n").status == "ok"
+    res = ks.execute("%main")
+    assert res.status == "error"
+    assert res.error is not None
+    assert res.error.etype == "W_ZeroDivisionError"
+    assert ks.session.mode == "module"
+    # a second %main reports the same error, not an AssertionError
+    res = ks.execute("%main")
+    assert res.status == "error"
+    assert res.error is not None
+    assert res.error.etype == "W_ZeroDivisionError"
+
+
 def test_rich_display():
     ks = make_session()
     ks.execute(

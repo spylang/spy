@@ -1337,6 +1337,9 @@ class ASTFrame(AbstractFrame):
         last = stmts[-1] if stmts else None
         if isinstance(last, ast.StmtExpr):
             block = block.replace(body=stmts[:-1])
+        for stmt in block.body:
+            if isinstance(stmt, ast.ClassDef):
+                self.fwdecl_ClassDef(stmt)
         self.exec_Block(block)
         if isinstance(last, ast.StmtExpr):
             return self.eval_expr(last.value)
