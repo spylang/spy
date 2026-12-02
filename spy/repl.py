@@ -40,12 +40,15 @@ messages about the inputs show `<repl>`, not the FILE (or `<repl:prelude>`,
 the pseudo-file of the prelude when the session is not based on a FILE) and
 not the line numbers of the combined source.
 
-The interactive loop (run_repl) uses readline when available: line editing,
-a history file (HISTORY_FILE, like ~/.python_history for python) and tab
-completion (see ReplSession.complete). Lines starting with `?`, or a plain
-name ending with `?` (e.g. `square?`), print help about that name: see
-ReplSession.inspect. Lines starting with `!` run a shell command (e.g. `!ls`),
-like in IPython: see run_shell.
+The interactive loop (run_repl) reads one *block* of input at a time (a
+statement, or a whole `def` / `for` / ... spanning several lines) with a line
+editor, see spy.vm.debugger.lineedit: the block is edited as a whole, the
+history has one entry per block, and it is saved in a history file
+(HISTORY_FILE, like ~/.python_history for python). Tab completion: see
+ReplSession.complete. Lines starting with `?`, or a plain name ending with `?`
+(e.g. `square?`), print help about that name: see ReplSession.inspect. Lines
+starting with `!` run a shell command (e.g. `!ls`), like in IPython: see
+run_shell.
 """
 
 import linecache
@@ -53,7 +56,7 @@ import sys
 import textwrap
 import traceback
 from pathlib import Path
-from typing import IO, Any, Callable, Iterator, Literal, Optional
+from typing import IO, Callable, Iterator, Literal, Optional
 
 import py.path
 
@@ -78,11 +81,8 @@ from spy.vm.debugger.interactive import (
     rewrite_locs as _rewrite_locs,
 )
 from spy.vm.debugger.introspect import Introspector, is_help_request
-from spy.vm.debugger.terminal import (
-    run_shell,
-    setup_readline,
-    write_history_file,
-)
+from spy.vm.debugger.lineedit import LineEditor, PlainEditor, make_editor
+from spy.vm.debugger.terminal import run_shell
 from spy.vm.function import W_ASTFunc, W_BuiltinFunc, W_Func
 from spy.vm.module import W_Module
 from spy.vm.object import W_Object, W_Type
@@ -826,6 +826,15 @@ def _make_completer(session: ReplSession) -> Callable[[str, int], Optional[str]]
     return completer
 
 
+def input_needs_more_lines(text: str) -> bool:
+    """
+    Whether the text typed so far is an incomplete block.
+    """
+    if "\n" not in text and (text.startswith(("%", "?", "!")) or is_help_request(text)):
+        return False
+    return not is_complete(text)
+
+
 def run_repl(
     session: ReplSession,
     *,
@@ -837,16 +846,18 @@ def run_repl(
     """
     The interactive loop. `read_line` and `out` can be overridden for testing.
 
-    When `read_line` is not given, the real `input()` is used, with readline
-    enabled: line editing, tab completion (see ReplSession.complete) and a
-    history file (`history_file`, pass None to disable it).
+    When `read_line` is not given, the input is read by the best line editor
+    available (see spy.vm.debugger.lineedit.make_editor): multi-line editing,
+    tab completion (see ReplSession.complete) and a history file
+    (`history_file`, pass None to disable it).
     """
     if out is None:
         out = sys.stdout
-    readline_mod: Any = None
+    editor: LineEditor
     if read_line is None:
-        readline_mod = setup_readline(_make_completer(session), history_file)
-        read_line = input
+        editor = make_editor(_make_completer(session), history_file)
+    else:
+        editor = PlainEditor(read_line)
 
     if session.main_error is not None:
         # with -x, main() raised: show the error, but the session still starts
@@ -859,68 +870,49 @@ def run_repl(
     else:
         print(MAIN_INTRO, file=out)
 
-    buf: list[str] = []
     try:
         while True:
+            prompt = MODULE_PROMPT if session.mode == "module" else MAIN_PROMPT
             try:
-                if buf:
-                    prompt = CONT_PROMPT
-                elif session.mode == "module":
-                    prompt = MODULE_PROMPT
-                else:
-                    prompt = MAIN_PROMPT
-                line = read_line(prompt)
+                src = editor.read_block(prompt, CONT_PROMPT, input_needs_more_lines)
             except EOFError:
                 print(file=out)
                 return
             except KeyboardInterrupt:
+                # ^C while typing: the pending input is dropped
                 print("\nKeyboardInterrupt", file=out)
-                buf.clear()
                 continue
 
-            if readline_mod is not None and line.strip():
-                readline_mod.add_history(line)
+            stripped = src.strip()
+            if not stripped:
+                continue
+            if "\n" not in src:
+                # the REPL features, which are always a single line
+                if stripped in EXIT_COMMANDS:
+                    return
+                if (
+                    stripped == "help" or stripped.startswith("help %")
+                ) and not session.is_variable("help"):
+                    # `help` shows the help of the REPL, unless a variable of the
+                    # same name hides it (as in spdb, a variable wins)
+                    run_repl_help(stripped[4:].strip(), out=out)
+                    continue
+                if src.startswith("?"):
+                    run_help(session, src[1:], out=out)
+                    continue
+                if not src.startswith(("%", "!")) and is_help_request(src):
+                    run_help(session, src.rstrip()[:-1], out=out)
+                    continue
+                if src.startswith("%"):
+                    run_command(session, stripped, out=out, use_colors=use_colors)
+                    continue
+                if src.startswith("!"):
+                    try:
+                        run_shell(src, out=out)
+                    except KeyboardInterrupt:
+                        print("\nKeyboardInterrupt", file=out)
+                    continue
 
-            stripped = line.strip()
-            if not buf and stripped in EXIT_COMMANDS:
-                return
-            if (
-                not buf
-                and (stripped == "help" or stripped.startswith("help %"))
-                and not session.is_variable("help")
-            ):
-                # `help` shows the help of the REPL, unless a variable of the
-                # same name hides it (as in spdb, a variable wins)
-                run_repl_help(stripped[4:].strip(), out=out)
-                continue
-            if not buf and line.startswith("?"):
-                run_help(session, line[1:], out=out)
-                continue
-            if (
-                not buf
-                and not line.startswith(("%", "?", "!"))
-                and is_help_request(line)
-            ):
-                run_help(session, line.rstrip()[:-1], out=out)
-                continue
-            if not buf and line.startswith("%"):
-                run_command(session, line.strip(), out=out, use_colors=use_colors)
-                continue
-            if not buf and line.startswith("!"):
-                try:
-                    run_shell(line, out=out)
-                except KeyboardInterrupt:
-                    print("\nKeyboardInterrupt", file=out)
-                continue
-            buf.append(line)
-            src = "\n".join(buf)
-            if not src.strip():
-                buf.clear()
-                continue
-            if not is_complete(src):
-                continue
-
-            buf.clear()
             try:
                 if session.mode == "module":
                     session.add_module_input(src)
@@ -942,5 +934,4 @@ def run_repl(
                 if res is not None:
                     print(res, file=out)
     finally:
-        if readline_mod is not None and history_file is not None:
-            write_history_file(readline_mod, history_file)
+        editor.close()

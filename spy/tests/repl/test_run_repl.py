@@ -1,8 +1,4 @@
-import builtins
-import readline
-from io import StringIO
-
-from spy.repl import MAIN_INTRO, MODULE_INTRO, run_repl
+from spy.repl import MAIN_INTRO, MODULE_INTRO, input_needs_more_lines
 from spy.tests.repl.support import ReplTest
 
 
@@ -99,22 +95,14 @@ class TestRunRepl(ReplTest):
         assert "usage: !CMD" in out
         assert out.rstrip().endswith("2")
 
-    def test_history_file(self, monkeypatch):
-        readline.clear_history()
-        hf = self.tmp_path / "ispy_history"
-        lines = iter(["1 + 1", "x = 3", "exit"])
-        monkeypatch.setattr(builtins, "input", lambda prompt="": next(lines))
-        s = self.make_session()
-        out = StringIO()
-        run_repl(s, out=out, use_colors=False, history_file=hf)
-        assert out.getvalue() == MAIN_INTRO + "\n2\n"
-        # the history was saved to the file, and can be read back
-        readline.clear_history()
-        readline.read_history_file(str(hf))
-        n = readline.get_current_history_length()
-        items = [readline.get_history_item(i) for i in range(1, n + 1)]
-        assert items == ["1 + 1", "x = 3", "exit"]
-
-        # saving the history is best-effort: an unwritable file is not an error
-        lines = iter(["exit"])
-        run_repl(s, out=out, use_colors=False, history_file=self.tmp_path / "no" / "hf")
+    def test_input_needs_more_lines(self):
+        f = input_needs_more_lines
+        assert not f("")
+        assert not f("x = 1")
+        assert f("if x:")
+        assert f("if x:\n    y")  # a blank line ends the block
+        assert not f("if x:\n    y\n")
+        assert f("x = (")
+        # REPL features are complete as soon as they are typed
+        for line in ["%main", "?x", "x?", "!ls", "%load f(", "!echo '"]:
+            assert not f(line)

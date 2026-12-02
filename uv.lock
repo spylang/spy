@@ -1195,11 +1195,11 @@ wheels = [
 
 [[package]]
 name = "pyrepl"
-version = "0.11.4"
+version = "0.11.5"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/08/4f/7088417e5465c53a30b918d30542aad89352ea0d635a5d077717c69a7d2b/pyrepl-0.11.4.tar.gz", hash = "sha256:efe988b4a6e5eed587e9769dc2269aeec2b6feec2f5d77995ee85b9ad7cf7063", size = 51089, upload-time = "2025-07-17T22:56:25.42Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fd/af/7d1d9fb380a05566a330626198d0336a7f7c0153f1470e9e58b3a5484360/pyrepl-0.11.5.tar.gz", hash = "sha256:ca5ac139835636005bed2bb0b6e2168de31a093e03a5b95edccbdbb7ca69b6fc", size = 51871, upload-time = "2026-08-02T11:52:24.539Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bd/a5/ce97a778f096aaa27cfcb7ad09f1198cf73277dcab6c68a4b8f332d91e48/pyrepl-0.11.4-py3-none-any.whl", hash = "sha256:ac30d6340267a21c39e1b1934f92bca6b8735017d14b17e40f903b2d1563541d", size = 55596, upload-time = "2025-07-17T22:56:24.537Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/38/79b886bbee79d35063e1fff2c370b46e9ecc2c4c39acef583bc8c2f07d3d/pyrepl-0.11.5-py3-none-any.whl", hash = "sha256:ee3aeb23427c7e8e2abbecf003e59ebc7af331e61e3f6b65c10f6b3962ad1ae7", size = 55573, upload-time = "2026-08-02T11:52:23.327Z" },
 ]
 
 [[package]]
@@ -1553,6 +1553,7 @@ dependencies = [
     { name = "fixedint" },
     { name = "ninja", marker = "sys_platform != 'emscripten'" },
     { name = "py" },
+    { name = "pyrepl", marker = "sys_platform != 'emscripten'" },
     { name = "typer" },
     { name = "wasmtime", marker = "sys_platform != 'emscripten'" },
     { name = "ziglang", marker = "sys_platform != 'emscripten'" },
@@ -1603,6 +1604,7 @@ requires-dist = [
     { name = "ipykernel", marker = "extra == 'jupyter'", specifier = ">=6.29" },
     { name = "ninja", marker = "sys_platform != 'emscripten'", specifier = "==1.13.2" },
     { name = "py", specifier = "==1.11.0" },
+    { name = "pyrepl", marker = "sys_platform != 'emscripten'", specifier = ">=0.11.5" },
     { name = "typer", specifier = "==0.15.1" },
     { name = "wasmtime", marker = "sys_platform != 'emscripten'", specifier = "==48.0.0" },
     { name = "ziglang", marker = "sys_platform != 'emscripten'", specifier = "==0.13.0" },
