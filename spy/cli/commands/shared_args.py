@@ -10,7 +10,20 @@ from spy.doppler import ErrorMode
 
 @dataclass
 class Base_Args:
-    """These arguments can be applied to any spy command/subcommand"""
+    """
+    Base class of the arguments of every spy command. It has no option of its
+    own: a command which does not use the VM (`format`, `cleanup`, `pyparse`,
+    `self install-kernel`) inherits directly from it, so that it does not show
+    options which would have no effect.
+    """
+
+
+@dataclass
+class VM_Args(Base_Args):
+    """
+    Options of the commands which create a VM and run, analyze or compile SPy
+    code (`execute`, `build`, `repl`, `parse`, ...).
+    """
 
     pdb: Annotated[
         bool,
@@ -62,6 +75,13 @@ def filename_callback(value: Path) -> Path:
     return value
 
 
+def filename_optional_callback(value: Optional[Path]) -> Optional[Path]:
+    # like filename_callback, but for the commands for which the filename is optional
+    if value is None:
+        return None
+    return filename_callback(value)
+
+
 @dataclass
 class Filename_Required_Args:
     filename: Annotated[
@@ -74,6 +94,10 @@ class Filename_Required_Args:
 
 @dataclass
 class Base_Args_With_Filename(Base_Args, Filename_Required_Args): ...
+
+
+@dataclass
+class VM_Args_With_Filename(VM_Args, Filename_Required_Args): ...
 
 
 @dataclass
@@ -100,4 +124,4 @@ class _execute_flag:
 
 
 @dataclass
-class Execute_Args(Base_Args, _execute_options, Filename_Required_Args): ...
+class Execute_Args(VM_Args, _execute_options, Filename_Required_Args): ...

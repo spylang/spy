@@ -45,7 +45,8 @@ async def _pyodide_main(user_func: Callable, args: "Base_Args") -> None:
 async def _run_command(user_func: Callable, args: "Base_Args") -> None:
     """
     A wrapper around the user provided command,
-    to catch/display SPy errors and to implement --pdb
+    to catch/display SPy errors and to implement --pdb and --spdb (only
+    available for the commands which take `VM_Args`)
     """
     try:
         return await user_func(args)
@@ -60,20 +61,20 @@ async def _run_command(user_func: Callable, args: "Base_Args") -> None:
 
         print(e.format(use_colors=True))
 
-        if args.spdb:
+        if getattr(args, "spdb", False):
             # post-mortem applevel debugger
             assert GLOBAL_VM is not None
             w_tb = e.w_exc.w_tb
             assert w_tb is not None
             spdb = SPdb(GLOBAL_VM, w_tb)
             spdb.post_mortem()
-        elif args.pdb:
+        elif getattr(args, "pdb", False):
             # post-mortem interp-level debugger
             tb = tb_hide_magic_frames_maybe()
             stdlib_pdb.post_mortem(tb)
         sys.exit(1)
     except Exception as e:
-        if not args.pdb:
+        if not getattr(args, "pdb", False):
             raise
         traceback.print_exc()
         tb = tb_hide_magic_frames_maybe()
@@ -125,21 +126,24 @@ def execute_spy_main(
 
 class Init_Args(Protocol):
     error_mode: ErrorMode
-    filename: Path
     extra_vm_modules: Optional[list[str]]
     no_spy_toml: bool
+
+    @property
+    def filename(self) -> Optional[Path]: ...
 
 
 async def init_vm(args: Init_Args) -> SPyVM:
     global GLOBAL_VM
 
-    if args.filename.suffix == ".py":
-        print(
-            f"Error: {args.filename} is a .py file, not a .spy file.", file=sys.stderr
-        )
+    # some commands (e.g. `ispy`) can be used without a FILENAME: in that case,
+    # the vm path and spy.toml are resolved from the current directory
+    filename = args.filename
+    if filename is not None and filename.suffix == ".py":
+        print(f"Error: {filename} is a .py file, not a .spy file.", file=sys.stderr)
         sys.exit(1)
 
-    srcdir = args.filename.parent
+    srcdir = filename.parent if filename is not None else Path.cwd()
 
     if args.no_spy_toml:
         spy_toml = SpyToml(srcdir / "spy.toml")

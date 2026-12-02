@@ -822,3 +822,14 @@ class TestList(CompilerTest):
         assert mod.i32_contains(0) == False
         assert mod.str_contains("world") == True
         assert mod.str_contains("foo") == False
+
+    def test_repr_str(self):
+        mod = self.compile("""
+        def repr_ints() -> str:
+            return repr([1, 2, 3])
+
+        def str_ints() -> str:
+            return str([1, 2])
+        """)
+        assert mod.repr_ints() == "[1, 2, 3]"
+        assert mod.str_ints() == "[1, 2]"

@@ -180,6 +180,21 @@ class TestList(CompilerTest):
         res = mod.foo()
         assert res == 12
 
+    def test_list_of_structs_repr_fallback(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def foo() -> str:
+            lst: list[Point] = [Point(10, 2)]
+            return repr(lst)
+        """
+        mod = self.compile(src)
+        res = mod.foo()
+        assert res.startswith("[<spy `test::Point` object")
+
     def test_struct_with_list_field(self):
         # NOTE: what this is actually testing is that in the C backend we do a
         # topological sort of structdefs, i.e. that we emit list[i32] before Item. See

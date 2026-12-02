@@ -11,6 +11,7 @@ on:
       - 'docs/**'
       - 'examples/**'
       - 'spy/cli/**' # Rebuild cli docs when cli changes
+      - 'spy/kernel/**' # Re-execute the notebook pages when the kernel changes
   workflow_dispatch:  # Allows manual triggering
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
@@ -67,6 +68,14 @@ jobs:
       - name: Install venv
         run: |
           uv sync --no-dev --group docs --locked
+
+      - name: Build libspy
+        run: |
+          uv run make -C spy/libspy
+
+      - name: Register the SPy Jupyter kernel
+        run: |
+          uv run spy self install-kernel --sys-prefix
 
       - name: Configure Git in docs repository
         working-directory: /tmp/spy-docs

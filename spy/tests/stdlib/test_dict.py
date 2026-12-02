@@ -339,3 +339,24 @@ class TestDict(CompilerTest):
         """
         mod = self.compile(src)
         assert mod.test() == 2 * 3
+
+    def test_repr_str(self):
+        mod = self.compile("""
+        def repr_empty() -> str:
+            d = dict[i32, i32]()
+            return repr(d)
+
+        def repr_ints() -> str:
+            d = dict[i32, i32]()
+            d[1] = 10
+            d[2] = 20
+            return repr(d)
+
+        def str_ints() -> str:
+            d = dict[i32, i32]()
+            d[1] = 10
+            return str(d)
+        """)
+        assert mod.repr_empty() == "{}"
+        assert mod.repr_ints() == "{1: 10, 2: 20}"
+        assert mod.str_ints() == "{1: 10}"

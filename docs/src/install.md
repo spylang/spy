@@ -69,3 +69,56 @@ You are ready for the [Getting started tutorial](tutorials/getting-started.md).
 For the other installation methods (pip, Pixi) and the optional build
 dependencies, see the
 [development setup](contributing/index.md#development-setup).
+
+## Shell completion (optional)
+
+`spy` can complete commands, options and file names in your shell:
+
+```console
+$ spy self completion install   # writes the completion script into your shell config
+$ spy self completion show      # prints it instead, e.g. to source it manually
+```
+
+Both take an optional `--shell` (`bash`, `zsh`, `fish`, `powershell`, `pwsh`);
+without it, the current shell is detected. After `install`, restart your
+terminal (or source your shell config) to activate the completion.
+
+## Install the Jupyter kernel (optional)
+
+SPy ships a [Jupyter](https://jupyter.org/) kernel, built on the same machinery
+as the [REPL](howto/ispy.md): notebooks get SPy cells, with `%%module` cells
+for declarations. The kernel needs the optional `jupyter` extra, which
+provides `ipykernel`. With an editable checkout:
+
+```bash
+uv sync --extra jupyter
+```
+
+Installing the `spylang` package already puts a kernelspec in
+`share/jupyter/kernels/spy` of the environment, whose `argv` starts with the
+bare name `python`: that is enough when Jupyter runs in the same environment
+as SPy. To register a kernelspec whose `argv` holds the absolute path of the
+Python which runs `spy`, so that any Jupyter finds the right environment, run:
+
+```console
+$ spy self install-kernel
+Installed kernelspec `spy` in /home/me/.local/share/jupyter/kernels/spy
+  argv[0] = /home/me/spy/.venv/bin/python
+```
+
+The resulting `kernel.json` is:
+
+```json
+{
+  "argv": ["/home/me/spy/.venv/bin/python", "-m", "spy.kernel", "-f", "{connection_file}"],
+  "display_name": "SPy",
+  "language": "spy"
+}
+```
+
+By default `spy self install-kernel` installs for the current user and replaces
+an existing kernelspec of the same name. The options choose another place or
+name (only one of `--sys-prefix`, `--prefix` and `--system` can be given).
+
+See `spy self install-kernel --help` and the [CLI reference](reference/cli.md)
+for the details.

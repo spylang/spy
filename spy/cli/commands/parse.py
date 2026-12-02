@@ -10,8 +10,8 @@ from spy.analyze.importing import ImportAnalyzer
 from spy.backend.html import HTMLBackend, SpyastJs
 from spy.cli._runners import init_vm
 from spy.cli.commands.shared_args import (
-    Base_Args,
     Filename_Required_Args,
+    VM_Args,
 )
 
 
@@ -38,7 +38,7 @@ class _parse_mixin:
 
 
 @dataclass
-class Parse_Args(Base_Args, _parse_mixin, Filename_Required_Args): ...
+class Parse_Args(VM_Args, _parse_mixin, Filename_Required_Args): ...
 
 
 async def parse(args: Parse_Args) -> None:

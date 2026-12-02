@@ -11,8 +11,8 @@ from spy.backend.spy import AST_FORMAT, SPyBackend
 from spy.cli._format import dump_spy_mod, dump_spy_mod_ast
 from spy.cli._runners import init_vm
 from spy.cli.commands.shared_args import (
-    Base_Args,
     Filename_Required_Args,
+    VM_Args,
 )
 from spy.highlight import highlight_src
 
@@ -47,7 +47,7 @@ class _astcompile_mixin:
 
 
 @dataclass
-class ASTCompile_Args(Base_Args, _astcompile_mixin, Filename_Required_Args): ...
+class ASTCompile_Args(VM_Args, _astcompile_mixin, Filename_Required_Args): ...
 
 
 async def astcompile(args: ASTCompile_Args) -> None:
