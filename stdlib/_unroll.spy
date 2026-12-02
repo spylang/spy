@@ -1,0 +1,17 @@
+from __spy__ import force_inline
+
+
+@blue
+def const_getter(S, v):
+    """
+    Return a getter for the item `v` of a blue sequence of type `S`: the getter takes
+    the sequence and ignores it. It is the element used by `unroll(x)` for the items of
+    a blue iterable.
+    """
+    T = STATIC_TYPE(v)
+
+    @force_inline
+    def get(self: S) -> T:
+        return v
+
+    return get

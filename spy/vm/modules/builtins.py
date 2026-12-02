@@ -317,16 +317,11 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
 
     loc = wam_iterable.loc
 
-    def call_method(wam_obj: W_MetaArg, meth: str) -> W_MetaArg:
-        wam_meth = W_MetaArg(vm, "blue", B.w_str, vm.wrap(meth), loc)
-        w_opimpl = vm.call_OP(loc, OP.w_CALL_METHOD, [wam_obj, wam_meth])
-        return vm.eval_opimpl(w_opimpl, [wam_obj, wam_meth], loc=loc, redshifting=False)
+    if wam_iterable.w_static_T.lookup_blue_func(vm, "__unroll__"):
+        wam_it = vm.call_method_wam(wam_iterable, "__unroll__", loc=loc)
+        return W_OpSpec.const(wam_it.w_val)
 
-    wam_it = call_method(wam_iterable, "__fastiter__")
-    items_w: list[W_Object] = []
-    while vm.unwrap_bool(call_method(wam_it, "__continue_iteration__").w_val):
-        items_w.append(call_method(wam_it, "__item__").w_val)
-        wam_it = call_method(wam_it, "__next__")
+    items_w = vm.unpack_iterable_w(wam_iterable.w_val, loc=loc)
     return W_OpSpec.const(W_InterpTuple(items_w))
 
 

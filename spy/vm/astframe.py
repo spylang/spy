@@ -26,6 +26,7 @@ from spy.vm.function import (
 )
 from spy.vm.modules.__spy__ import SPY
 from spy.vm.modules.__spy__.interp_tuple import W_InterpTuple
+from spy.vm.modules.__spy__.unroll_iterator import W_UnrollIterator
 from spy.vm.modules.operator import OP, OP_from_token, OP_unary_from_token
 from spy.vm.modules.operator.convop import CONVERT_maybe
 from spy.vm.modules.types import TYPES
@@ -787,10 +788,20 @@ class AbstractFrame:
         self.check_is_unroll_builtin(node)
         wam_items = self.eval_expr(node.iter)
         w_items = wam_items.w_val
-        assert isinstance(w_items, W_InterpTuple)
+        if isinstance(w_items, W_UnrollIterator):
+            assert isinstance(node.iter, ast.Call)
+            wam_seq = self.eval_expr(node.iter.args[0])
+            items_w = [
+                self.vm.fast_call(w_getter, [wam_seq.w_val])
+                for w_getter in w_items.getters_w
+            ]
+        else:
+            # XXX KILL ME
+            assert isinstance(w_items, W_InterpTuple)
+            items_w = w_items.items_w
         target_slot = node.target_sym.slot_name
         outer_locals = self.locals
-        for w_item in w_items.items_w:
+        for w_item in items_w:
             # let's create a copy of outer_locals for each iteration:
             #
             #   - the mutable state lives inside LocalVar(), so modifications are

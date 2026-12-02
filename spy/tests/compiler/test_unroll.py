@@ -174,3 +174,27 @@ class TestUnroll(CompilerTest):
             ("`unroll` defined here", "def unroll(x: dynamic) -> dynamic"),
         )
         self.compile_raises(src, "foo", errors)
+
+    def test_custom_unroll(self):
+        src = """
+        from __spy__ import unroll_iterator
+
+        @struct
+        class MyRange:
+            n: i32
+
+            @blue
+            def __unroll__(self):
+                items: list[object] = []
+                for i in range(self.n):
+                    items.append(i)
+                return unroll_iterator.from_items(MyRange, items)
+
+        def foo() -> list[i32]:
+            res: list[i32] = []
+            for i in unroll(MyRange(5)):
+                res.append(i)
+            return res
+        """
+        mod = self.compile(src)
+        assert mod.foo() == [0, 1, 2, 3, 4]
