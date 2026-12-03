@@ -26,7 +26,7 @@ from spy.vm.modules.operator import OP
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
 from spy.vm.primitive import W_F64, W_I8, W_I32, W_I64, W_U8, W_U32, W_U64, W_Bool
-from spy.vm.property import W_StaticMethod
+from spy.vm.property import W_ClassMethod, W_StaticMethod
 from spy.vm.str import W_Str
 
 if TYPE_CHECKING:
@@ -330,12 +330,17 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
             raise err
         return W_OpSpec.const(wam_it.w_val)
 
-    # then __class_unroll__, which is a staticmethod
-    w_class_unroll = wam_iterable.w_static_T.lookup(vm, "__class_unroll__")
+    # then __class_unroll__
+    w_T = wam_iterable.w_static_T
+    w_class_unroll = w_T.lookup(vm, "__class_unroll__")
     if w_class_unroll is not None:
         w_func = None
+        args_w: list[W_Object] = []
         if isinstance(w_class_unroll, W_StaticMethod):
             w_func = w_class_unroll.w_obj
+        elif isinstance(w_class_unroll, W_ClassMethod):
+            w_func = w_class_unroll.w_obj
+            args_w = [w_T]
         if not isinstance(w_func, W_Func) or w_func.color != "blue":
             err = SPyError(
                 "W_TypeError",
@@ -344,7 +349,7 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
             if isinstance(w_func, W_Func):
                 err.add("error", "this method is red", w_func.def_loc)
             raise err
-        w_res = vm.fast_call(w_func, [])
+        w_res = vm.fast_call(w_func, args_w)
         if not isinstance(w_res, W_UnrollIterator):
             got = vm.dynamic_type(w_res).fqn.human_name(vm)
             err = SPyError(
