@@ -436,15 +436,32 @@ class ASTCompiler:
         return compiled_init + compiled_while
 
     def compile_stmt_ForUnroll(self, stmt: ast.ForUnroll) -> list[ast.Stmt]:
+        # desugar:
+        #   for i in unroll(X):
+        #       body
+        # into:
+        #   $_iter = X
+        #   for i in unroll($_iter):
+        #       body
         assert self.sa is not None
         target_sym = self.sa.get_resolved_sym((stmt.target, "target"))
-        return [
-            stmt.replace(
-                iter=self.compile_expr(stmt.iter),
-                body=self.compile_block(stmt.body),
-                _target_sym=target_sym,
-            )
-        ]
+        seq_sym = self.sa.get_resolved_sym((stmt, "_$iter"))
+        unroll_call = stmt.iter
+        assert isinstance(unroll_call, ast.Call)
+        assert len(unroll_call.args) == 1
+        seq = unroll_call.args[0]
+        init_seq = self.make_assign_temp(
+            loc=seq.loc.replace(colorize=False), sym=seq_sym, val=seq
+        )
+        new_unroll_call = unroll_call.replace(
+            args=[ast.NameLocalDirect(seq.loc.replace(colorize=False), seq_sym)]
+        )
+        new_for = stmt.replace(
+            iter=self.compile_expr(new_unroll_call),
+            body=self.compile_block(stmt.body),
+            _target_sym=target_sym,
+        )
+        return [init_seq, new_for]
 
     def compile_stmt_AugAssign(self, stmt: ast.AugAssign) -> list[ast.Stmt]:
         # desugar "x += 1" into "x = x + 1" and compile the result.

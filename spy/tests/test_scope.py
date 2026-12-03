@@ -296,8 +296,7 @@ class TestScopeAnalyzer2:
         self.assert_dump("test::foo", expected)
 
     def test_scope_unroll_target(self):
-        # the target of `unroll` is a block-local `const` of the loop body, and there
-        # is no `_$iter` temporary because the loop is not desugared to a `while`.
+        # the target of `unroll` is a block-local `const` of the loop body
         src = """
         from __spy__ import strict_scoping
 
@@ -313,10 +312,12 @@ class TestScopeAnalyzer2:
         frameinfo test::foo (function):
             @return: Symbol("@return", "var", "auto")
             i$0: Symbol("i", "const", "loop-target")
+            _$iter$0: Symbol("_$iter$0", "const", "auto")
 
             scope foo:
                 unroll -> unroll @ builtins (depth=2) => <ImportRef builtins.unroll>
                 TUP -> TUP @ test (depth=1)
+                _$iter$0 -> _$iter$0
                 i -> NameError
                 scope for.body:
                     i -> i$0
@@ -344,11 +345,13 @@ class TestScopeAnalyzer2:
             @return: Symbol("@return", "var", "auto")
             i$0: Symbol("i", "var", "explicit")
             i$1: Symbol("i", "const", "loop-target")
+            _$iter$0: Symbol("_$iter$0", "const", "auto")
 
             scope foo:
                 i -> i$0
                 unroll -> unroll @ builtins (depth=2) => <ImportRef builtins.unroll>
                 TUP -> TUP @ test (depth=1)
+                _$iter$0 -> _$iter$0
                 scope for.body:
                     i -> i$1
         """

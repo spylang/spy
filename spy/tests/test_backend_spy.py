@@ -284,7 +284,13 @@ class TestSPyBackend(CompilerTest):
                 pass
         """
         self.compile(src)
-        self.assert_dump(src)
+        expected = """
+        def foo() -> None:
+            _$iter$0 = TUP
+            for i in unroll(_$iter$0):
+                pass
+        """
+        self.assert_dump(expected)
 
     def test_FuncDef(self):
         src = """

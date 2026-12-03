@@ -218,3 +218,20 @@ class TestUnroll(CompilerTest):
             ("got `i32`", "MyRange(5)"),
         )
         self.compile_raises(src, "foo", errors)
+
+    def test_iter_is_evaluated_once(self):
+        src = """
+        var COUNT: i32 = 0
+
+        def g() -> tuple[i32, i32]:
+            global COUNT
+            COUNT = COUNT + 1
+            return 1, 2
+
+        def foo() -> i32:
+            for i in unroll(range(len(g()))):
+                pass
+            return COUNT
+        """
+        mod = self.compile(src)
+        assert mod.foo() == 1
