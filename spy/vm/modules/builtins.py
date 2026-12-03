@@ -311,11 +311,6 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
     It is meant to be used as: `for x in unroll(iterable)`, which is special-cased by
     the parser and the astcompiler; `iterable` must be blue.
     """
-    if wam_iterable.color != "blue":
-        err = SPyError("W_TypeError", "unroll() requires a blue iterable")
-        err.add("error", "this is red", wam_iterable.loc)
-        raise err
-
     loc = wam_iterable.loc
 
     # unroll protocol: first we try __unroll__
@@ -360,6 +355,11 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
         return W_OpSpec.const(w_res)
 
     # else we try a normal iteration on the blue val
+    if wam_iterable.color != "blue":
+        err = SPyError("W_TypeError", "unroll() requires a blue iterable")
+        err.add("error", "this is red", loc)
+        raise err
+
     w_it = W_UnrollIterator.w_from_items(
         vm, wam_iterable.w_static_T, wam_iterable.w_val
     )

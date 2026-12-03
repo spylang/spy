@@ -272,8 +272,6 @@ class TestUnroll(CompilerTest):
 
     def test_custom_unroll_errors(self):
         src = """
-        from __spy__ import unroll_iterator
-
         @struct
         class RedUnroll:
             n: i32
@@ -306,14 +304,6 @@ class TestUnroll(CompilerTest):
             def __class_unroll__():
                 return 42
 
-        @struct
-        class OnlyUnroll:
-            n: i32
-
-            @blue
-            def __unroll__(self):
-                return unroll_iterator.from_items(OnlyUnroll, [1, 2])
-
         def red_unroll() -> None:
             for i in unroll(RedUnroll(1)):
                 pass
@@ -328,10 +318,6 @@ class TestUnroll(CompilerTest):
 
         def wrong_class_result() -> None:
             for i in unroll(WrongClassResult(1)):
-                pass
-
-        def red_seq_only_unroll(n: i32) -> None:
-            for i in unroll(OnlyUnroll(n)):
                 pass
         """
         mod = self.compile(src, error_mode="lazy")
@@ -349,7 +335,3 @@ class TestUnroll(CompilerTest):
         msg = "`__class_unroll__` must return an `unroll_iterator`"
         with SPyError.raises("W_TypeError", match=msg):
             mod.wrong_class_result()
-
-        msg = "`test::OnlyUnroll` can be unrolled only if it is blue"
-        with SPyError.raises("W_TypeError", match=msg):
-            mod.red_seq_only_unroll(1)
