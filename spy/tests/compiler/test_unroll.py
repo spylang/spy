@@ -320,6 +320,20 @@ class TestUnroll(CompilerTest):
         mod = self.compile(src)
         assert mod.foo(3, 4) == 7
 
+    def test_unroll_iterator_wrong_args(self):
+        src = """
+        from __spy__ import interp_tuple, unroll_iterator
+
+        @blue
+        def make():
+            return unroll_iterator(interp_tuple(1, 2))
+
+        def foo() -> None:
+            make()
+        """
+        errors = expect_errors("`unroll_iterator` expects an iterable of functions")
+        self.compile_raises(src, "foo", errors)
+
     def test_custom_unroll_errors(self):
         src = """
         @struct

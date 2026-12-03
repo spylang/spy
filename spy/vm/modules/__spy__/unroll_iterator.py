@@ -1,5 +1,6 @@
 from typing import TYPE_CHECKING, cast
 
+from spy.errors import SPyError
 from spy.fqn import FQN
 from spy.vm.builtin import builtin_method, builtin_staticmethod
 from spy.vm.function import W_Func
@@ -31,8 +32,10 @@ class W_UnrollIterator(W_Object):
     @staticmethod
     def w_new(vm: "SPyVM", w_getters: W_Dynamic) -> "W_UnrollIterator":
         getters_w = vm.unpack_iterable_w(w_getters)
-        # XXX: do proper typechecks and raise proper errors
-        assert all(isinstance(w_getter, W_Func) for w_getter in getters_w)
+        if not all(isinstance(w_getter, W_Func) for w_getter in getters_w):
+            raise SPyError(
+                "W_TypeError", "`unroll_iterator` expects an iterable of functions"
+            )
         return W_UnrollIterator(cast(list[W_Func], getters_w))
 
     @builtin_staticmethod("from_items")
