@@ -655,7 +655,9 @@ class CFuncWriter:
     def fmt_object_repr(self, call: ast.Call, irtag: IRTag) -> C.Expr:
         # Fallback repr() for objects which don't define __repr__
         assert len(call.args) == 1
-        tname = irtag.data["w_T"].fqn.debug_human_name
+        # Use human_name(vm), so that we honor vm.fqn_human_aliases.
+        # Keep in sync with w_generic_repr in spy/vm/object.py.
+        tname = irtag.data["w_T"].fqn.human_name(self.ctx.vm)
         lit = ast.StrLiteral(call.loc, f"<spy `{tname}` object>")
         return self.fmt_expr_StrLiteral(lit)
 

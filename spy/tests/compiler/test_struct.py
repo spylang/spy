@@ -783,3 +783,19 @@ class TestStructOnStack(CompilerTest):
         mod = self.compile(src)
         p = mod.func()
         assert p.x == 42
+
+    def test_repr_fallback_uses_human_name(self):
+        src = """
+        @blue.generic
+        def MyType(T):
+            @struct
+            class _impl:
+                x: T
+            return _impl
+
+        def foo(x: i32) -> str:
+            return repr(MyType[i32](x))
+        """
+        mod = self.compile(src)
+        res = mod.foo(2)
+        assert res.startswith("<spy `test::MyType[i32]` object")

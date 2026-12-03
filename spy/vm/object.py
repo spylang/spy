@@ -257,7 +257,8 @@ class W_Object:
 
         @vm.register_builtin_func(w_T.fqn, "__generic_repr__", irtag=irtag)
         def w_generic_repr(vm: "SPyVM", w_obj: T) -> W_Str:
-            tname = w_T.fqn.debug_human_name
+            # use human_name(vm), so that we honor vm.fqn_human_aliases.
+            tname = w_T.fqn.human_name(vm)
             addr = f"0x{id(w_obj):x}"
             s = f"<spy `{tname}` object at {addr}>"
             return vm.wrap(s)
