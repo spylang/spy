@@ -6,6 +6,7 @@ from spy.vm.builtin import builtin_method, builtin_staticmethod
 from spy.vm.function import W_Func
 from spy.vm.modules.__spy__ import SPY
 from spy.vm.object import W_Object, W_Type
+from spy.vm.opspec import W_MetaArg, W_OpSpec
 from spy.vm.primitive import W_Dynamic
 
 if TYPE_CHECKING:
@@ -37,6 +38,19 @@ class W_UnrollIterator(W_Object):
                 "W_TypeError", "`unroll_iterator` expects an iterable of functions"
             )
         return W_UnrollIterator(cast(list[W_Func], getters_w))
+
+    @builtin_method("__fastiter__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_FASTITER(vm: "SPyVM", wam_self: W_MetaArg) -> W_OpSpec:
+        # make sure that this gives a proper error:
+        #     x = unroll(seq)
+        #     for i in x: ...
+        err = SPyError(
+            "W_TypeError", "`unroll_iterator` does not support plain iteration"
+        )
+        err.add("error", "this is an `unroll_iterator`", wam_self.loc)
+        err.add("note", "hint: use `for i in unroll(seq)`", wam_self.loc)
+        raise err
 
     @builtin_staticmethod("from_items")
     @staticmethod

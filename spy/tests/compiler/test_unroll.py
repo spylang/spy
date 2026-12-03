@@ -334,6 +334,20 @@ class TestUnroll(CompilerTest):
         errors = expect_errors("`unroll_iterator` expects an iterable of functions")
         self.compile_raises(src, "foo", errors)
 
+    def test_unroll_must_be_called_inside_for(self):
+        src = """
+        def foo() -> None:
+            x = unroll(range(3))
+            for i in x:
+                pass
+        """
+        errors = expect_errors(
+            "`unroll_iterator` does not support plain iteration",
+            ("this is an `unroll_iterator`", "x"),
+            ("hint: use `for i in unroll(seq)`", "x"),
+        )
+        self.compile_raises(src, "foo", errors)
+
     def test_custom_unroll_errors(self):
         src = """
         @struct
