@@ -349,8 +349,15 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
             if isinstance(w_func, W_Func):
                 err.add("error", "this method is red", w_func.def_loc)
             raise err
-        w_it = vm.fast_call(w_func, [])
-        return W_OpSpec.const(w_it)
+        w_res = vm.fast_call(w_func, [])
+        if not isinstance(w_res, W_UnrollIterator):
+            got = vm.dynamic_type(w_res).fqn.human_name(vm)
+            err = SPyError(
+                "W_TypeError", "`__class_unroll__` must return an `unroll_iterator`"
+            )
+            err.add("error", f"got `{got}`", loc)
+            raise err
+        return W_OpSpec.const(w_res)
 
     # else we try a normal iteration on the blue val
     w_it = W_UnrollIterator.w_from_items(
