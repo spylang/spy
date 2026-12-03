@@ -82,6 +82,7 @@ nav:
     - reference/builtin_types.md
     - reference/spy_module.md
     - reference/scoping.md
+    - reference/unroll.md
     - reference/cli.md
     - reference/environment.md
     - reference/cpython_differences.md

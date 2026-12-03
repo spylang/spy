@@ -306,10 +306,12 @@ def w_dir(vm: "SPyVM", wam_obj: W_MetaArg) -> W_OpSpec:
 @BUILTINS.builtin_func(color="blue", kind="metafunc")
 def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
     """
-    Return an interp_tuple containing all the items of the given iterable.
+    Return an `unroll_iterator` from the given object.
 
     It is meant to be used as: `for x in unroll(iterable)`, which is special-cased by
-    the parser and the astcompiler; `iterable` must be blue.
+    the parser and the astcompiler.
+
+    See docs/src/reference/unroll.md for details on the unroll protocol.
     """
     loc = wam_iterable.loc
 
