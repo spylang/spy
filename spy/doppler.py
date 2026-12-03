@@ -502,8 +502,10 @@ class DopplerFrame(ASTFrame):
     def shift_stmt_ForUnroll(self, stmt: ast.ForUnroll) -> list[ast.Stmt]:
         # This is the actual logic to unroll a `for x in unroll(seq)`:
         #   1. evaluate `unroll(seq)`
-        #   2. it is guaranteed to return a blue interp_tuple with all the items of seq
-        #   3. for each item, emit a copy of the loop body
+        #   2. it is guaranteed to return a blue unroll_iterator, which contains the
+        #      getters of the items of seq
+        #   3. for each getter, emit a copy of the loop body. The body starts with
+        #      `x = getter(seq)`, see astcompile
         #
         # Each unrolled copy gets its own block, for scoping reasons:
         #     for x in unroll(range(2)): ...
@@ -518,15 +520,9 @@ class DopplerFrame(ASTFrame):
         wam_items = self.eval_expr(stmt.iter)
         w_items = wam_items.w_val
         assert isinstance(w_items, W_UnrollIterator)
-        assert isinstance(stmt.iter, ast.Call)
-        wam_seq = self.eval_expr(stmt.iter.args[0])
-        items_w = [
-            self.vm.fast_call(w_getter, [wam_seq.w_val])
-            for w_getter in w_items.getters_w
-        ]
         declared_syms = self.all_declared_syms(stmt)
         result: list[ast.Stmt] = []
-        for i, w_item in enumerate(items_w):
+        for i, w_getter in enumerate(w_items.getters_w):
             # every copy of the body gets its own fresh locals
             rename: dict[Symbol, Symbol] = {}
             for sym in declared_syms:
@@ -546,8 +542,8 @@ class DopplerFrame(ASTFrame):
                 varname=target_slot,
                 decl_loc=stmt.target.loc,
                 color="blue",
-                w_T=self.vm.dynamic_type(w_item),
-                w_val=w_item,
+                w_T=self.vm.dynamic_type(w_getter),
+                w_val=w_getter,
             )
             new_body = self.shift_block(body)
 

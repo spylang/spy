@@ -437,31 +437,54 @@ class ASTCompiler:
 
     def compile_stmt_ForUnroll(self, stmt: ast.ForUnroll) -> list[ast.Stmt]:
         # desugar:
-        #   for i in unroll(X):
+        #   for x in unroll(seq):
         #       body
         # into:
-        #   $_iter = X
-        #   for i in unroll($_iter):
+        #   _$iter = seq
+        #   for _$getter in unroll(_$iter):
+        #       x = _$getter(_$iter)
         #       body
+
+        # Note that `seq` is an arbitrary expression; by assigning it to a temp
+        # variable, we ensure it's evaluated only once.
         assert self.sa is not None
+        # use non-colorize locs for synthetic nodes, to avoid painting over user nodes
+        target_loc = stmt.target.loc.replace(colorize=False)
         target_sym = self.sa.get_resolved_sym((stmt.target, "target"))
-        seq_sym = self.sa.get_resolved_sym((stmt, "_$iter"))
+        iter_sym = self.sa.get_resolved_sym((stmt, "_$iter"))
+        getter_sym = self.sa.get_resolved_sym((stmt, "_$getter"))
         unroll_call = stmt.iter
         assert isinstance(unroll_call, ast.Call)
         assert len(unroll_call.args) == 1
         seq = unroll_call.args[0]
-        init_seq = self.make_assign_temp(
-            loc=seq.loc.replace(colorize=False), sym=seq_sym, val=seq
-        )
+        # errors about `seq` must point to the original expression
+        iter_loc = seq.loc.replace(colorize=False)
+
+        # `unroll(_$iter)`
+        init_iter = self.make_assign_temp(loc=iter_loc, sym=iter_sym, val=seq)
         new_unroll_call = unroll_call.replace(
-            args=[ast.NameLocalDirect(seq.loc.replace(colorize=False), seq_sym)]
+            args=[ast.NameLocalDirect(iter_loc, iter_sym)]
         )
+
+        # `x = _$getter(_$iter)`
+        assign_target = self.make_assign_temp(
+            loc=target_loc,
+            sym=target_sym,
+            val=ast.Call(
+                loc=target_loc,
+                func=ast.NameLocalDirect(target_loc, getter_sym),
+                args=[ast.NameLocalDirect(target_loc, iter_sym)],
+            ),
+        )
+
+        body = self.compile_block(stmt.body)
         new_for = stmt.replace(
+            target=ast.StrLiteral(target_loc, getter_sym.slot_name),
             iter=self.compile_expr(new_unroll_call),
-            body=self.compile_block(stmt.body),
-            _target_sym=target_sym,
+            body=body.replace(body=[assign_target] + body.body),
+            _target_sym=getter_sym,
         )
-        return [init_seq, new_for]
+        return [init_iter, new_for]
 
     def compile_stmt_AugAssign(self, stmt: ast.AugAssign) -> list[ast.Stmt]:
         # desugar "x += 1" into "x = x + 1" and compile the result.

@@ -239,7 +239,9 @@ class TestUnroll(CompilerTest):
 
     def test_class_unroll(self):
         src = """
-        from __spy__ import force_inline, interp_tuple, unroll_iterator
+        from __spy__ import (
+            force_inline, interp_tuple, unchecked_pure_trust_me, unroll_iterator, COLOR
+        )
 
         @struct
         class Point:
@@ -250,10 +252,12 @@ class TestUnroll(CompilerTest):
             @blue
             def __class_unroll__():
                 @force_inline
+                @unchecked_pure_trust_me
                 def get_x(self: Point) -> i32:
                     return self.x
 
                 @force_inline
+                @unchecked_pure_trust_me
                 def get_y(self: Point) -> i32:
                     return self.y
 
@@ -261,14 +265,23 @@ class TestUnroll(CompilerTest):
 
         P = Point(3, 4)
 
-        def foo() -> i32:
+        def unroll_blue_point() -> i32:
             total = 0
             for v in unroll(P):
+                assert COLOR(v) == "blue"
+                total = total + v
+            return total
+
+        def unroll_red_Point(x: i32, y: i32) -> i32:
+            total = 0
+            for v in unroll(Point(x, y)):
+                assert COLOR(v) == "red"
                 total = total + v
             return total
         """
         mod = self.compile(src)
-        assert mod.foo() == 7
+        assert mod.unroll_blue_point() == 7
+        assert mod.unroll_red_Point(3, 4) == 7
 
     def test_custom_unroll_errors(self):
         src = """

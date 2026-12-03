@@ -789,15 +789,9 @@ class AbstractFrame:
         wam_items = self.eval_expr(node.iter)
         w_items = wam_items.w_val
         assert isinstance(w_items, W_UnrollIterator)
-        assert isinstance(node.iter, ast.Call)
-        wam_seq = self.eval_expr(node.iter.args[0])
-        items_w = [
-            self.vm.fast_call(w_getter, [wam_seq.w_val])
-            for w_getter in w_items.getters_w
-        ]
         target_slot = node.target_sym.slot_name
         outer_locals = self.locals
-        for w_item in items_w:
+        for w_getter in w_items.getters_w:
             # let's create a copy of outer_locals for each iteration:
             #
             #   - the mutable state lives inside LocalVar(), so modifications are
@@ -807,13 +801,16 @@ class AbstractFrame:
             #     forget all locals declared inside the unrolled body. This is important
             #     because subsequent iterations can potentially redeclare a local with a
             #     different type, see [py.scope-lifting-unroll];
+            #
+            # The target of the loop is the getter: the body starts with
+            # `x = getter(seq)`
             self.locals = dict(outer_locals)
             self.locals[target_slot] = LocalVar(
                 varname=target_slot,
                 decl_loc=node.target.loc,
                 color="blue",
-                w_T=self.vm.dynamic_type(w_item),
-                w_val=w_item,
+                w_T=self.vm.dynamic_type(w_getter),
+                w_val=w_getter,
             )
             self.exec_Block(node.body)
         self.locals = outer_locals

@@ -287,7 +287,8 @@ class TestSPyBackend(CompilerTest):
         expected = """
         def foo() -> None:
             _$iter$0 = TUP
-            for i in unroll(_$iter$0):
+            for _$getter$0 in unroll(_$iter$0):
+                i$0 = _$getter$0(_$iter$0)
                 pass
         """
         self.assert_dump(expected)

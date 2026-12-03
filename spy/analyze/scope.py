@@ -1233,13 +1233,18 @@ class ScopeAnalyzer:
         self.pop_scope()
 
     def bind_ForUnroll(self, forstmt: ast.ForUnroll) -> None:
+        # according to ASTCompiler.compile_stmt_ForUnroll:
+        #   _$iter = seq
+        #   for _$getter in unroll($_iter):
+        #       x = _$getter($_iter)
+        #       body
         self.bind(forstmt.iter)
-        # `seq` of `unroll(seq)` is evaluated once and stored in a temporary, so that
-        # its side effects are not duplicated. It's const so that a blue `seq` stays
-        # blue.
+        # the unroll_iterator lives in the outer scope
         self.create_new_temp_local(forstmt, "_$iter", "const")
         body_scope = self.scopes[forstmt, "body"]
         self.push_scope(body_scope)
+        # the `_$getter` lives in the body
+        self.create_new_temp_local(forstmt, "_$getter", "const")
         tgt = forstmt.target
         self.resolve_write((tgt, "target"), tgt.value, tgt.loc)
         for stmt in forstmt.body.body:

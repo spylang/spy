@@ -1,4 +1,4 @@
-from __spy__ import force_inline
+from __spy__ import force_inline, unchecked_pure_trust_me
 
 
 @blue
@@ -11,6 +11,7 @@ def const_getter(S, v):
     T = STATIC_TYPE(v)
 
     @force_inline
+    @unchecked_pure_trust_me
     def get(self: S) -> T:
         return v
 

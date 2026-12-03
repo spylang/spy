@@ -313,6 +313,7 @@ class TestScopeAnalyzer2:
             @return: Symbol("@return", "var", "auto")
             i$0: Symbol("i", "const", "loop-target")
             _$iter$0: Symbol("_$iter$0", "const", "auto")
+            _$getter$0: Symbol("_$getter$0", "const", "auto")
 
             scope foo:
                 unroll -> unroll @ builtins (depth=2) => <ImportRef builtins.unroll>
@@ -320,6 +321,7 @@ class TestScopeAnalyzer2:
                 _$iter$0 -> _$iter$0
                 i -> NameError
                 scope for.body:
+                    _$getter$0 -> _$getter$0
                     i -> i$0
         """
         self.assert_dump("test::foo", expected)
@@ -346,6 +348,7 @@ class TestScopeAnalyzer2:
             i$0: Symbol("i", "var", "explicit")
             i$1: Symbol("i", "const", "loop-target")
             _$iter$0: Symbol("_$iter$0", "const", "auto")
+            _$getter$0: Symbol("_$getter$0", "const", "auto")
 
             scope foo:
                 i -> i$0
@@ -353,6 +356,7 @@ class TestScopeAnalyzer2:
                 TUP -> TUP @ test (depth=1)
                 _$iter$0 -> _$iter$0
                 scope for.body:
+                    _$getter$0 -> _$getter$0
                     i -> i$1
         """
         self.assert_dump("test::foo", expected)
