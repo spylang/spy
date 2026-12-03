@@ -337,11 +337,18 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
 
     # then __class_unroll__, which is a staticmethod
     w_class_unroll = wam_iterable.w_static_T.lookup(vm, "__class_unroll__")
-    # XXX: if __class_unroll__ exists but it's not a static/classmethod, we should raise
-    # an error
-    if isinstance(w_class_unroll, W_StaticMethod):
-        w_func = w_class_unroll.w_obj
-        assert isinstance(w_func, W_Func)
+    if w_class_unroll is not None:
+        w_func = None
+        if isinstance(w_class_unroll, W_StaticMethod):
+            w_func = w_class_unroll.w_obj
+        if not isinstance(w_func, W_Func) or w_func.color != "blue":
+            err = SPyError(
+                "W_TypeError",
+                "`__class_unroll__` must be a blue classmethod or staticmethod",
+            )
+            if isinstance(w_func, W_Func):
+                err.add("error", "this method is red", w_func.def_loc)
+            raise err
         w_it = vm.fast_call(w_func, [])
         return W_OpSpec.const(w_it)
 
