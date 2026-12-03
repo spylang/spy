@@ -235,3 +235,36 @@ class TestUnroll(CompilerTest):
         """
         mod = self.compile(src)
         assert mod.foo() == 1
+
+    def test_class_unroll(self):
+        src = """
+        from __spy__ import force_inline, interp_tuple, unroll_iterator
+
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+            @staticmethod
+            @blue
+            def __class_unroll__():
+                @force_inline
+                def get_x(self: Point) -> i32:
+                    return self.x
+
+                @force_inline
+                def get_y(self: Point) -> i32:
+                    return self.y
+
+                return unroll_iterator(interp_tuple(get_x, get_y))
+
+        P = Point(3, 4)
+
+        def foo() -> i32:
+            total = 0
+            for v in unroll(P):
+                total = total + v
+            return total
+        """
+        mod = self.compile(src)
+        assert mod.foo() == 7

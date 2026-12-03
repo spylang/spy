@@ -26,6 +26,7 @@ from spy.vm.modules.operator import OP
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
 from spy.vm.primitive import W_F64, W_I8, W_I32, W_I64, W_U8, W_U32, W_U64, W_Bool
+from spy.vm.property import W_StaticMethod
 from spy.vm.str import W_Str
 
 if TYPE_CHECKING:
@@ -328,6 +329,16 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
             err.add("error", f"got `{got}`", loc)
             raise err
         return W_OpSpec.const(wam_it.w_val)
+
+    # then __class_unroll__, which is a staticmethod
+    w_class_unroll = wam_iterable.w_static_T.lookup(vm, "__class_unroll__")
+    # XXX: if __class_unroll__ exists but it's not a static/classmethod, we should raise
+    # an error
+    if isinstance(w_class_unroll, W_StaticMethod):
+        w_func = w_class_unroll.w_obj
+        assert isinstance(w_func, W_Func)
+        w_it = vm.fast_call(w_func, [])
+        return W_OpSpec.const(w_it)
 
     # else we try a normal iteration on the blue val
     w_it = W_UnrollIterator.w_from_items(
