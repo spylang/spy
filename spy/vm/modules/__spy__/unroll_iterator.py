@@ -4,7 +4,6 @@ from spy.fqn import FQN
 from spy.vm.builtin import builtin_method, builtin_staticmethod
 from spy.vm.function import W_Func
 from spy.vm.modules.__spy__ import SPY
-from spy.vm.modules.__spy__.interp_tuple import W_InterpTuple
 from spy.vm.object import W_Object, W_Type
 from spy.vm.primitive import W_Dynamic
 
@@ -30,8 +29,8 @@ class W_UnrollIterator(W_Object):
 
     @builtin_method("__new__")
     @staticmethod
-    def w_new(vm: "SPyVM", w_getters: W_InterpTuple) -> "W_UnrollIterator":
-        getters_w = list(w_getters.items_w)
+    def w_new(vm: "SPyVM", w_getters: W_Dynamic) -> "W_UnrollIterator":
+        getters_w = vm.unpack_iterable_w(w_getters)
         # XXX: do proper typechecks and raise proper errors
         assert all(isinstance(w_getter, W_Func) for w_getter in getters_w)
         return W_UnrollIterator(cast(list[W_Func], getters_w))
