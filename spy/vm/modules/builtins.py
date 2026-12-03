@@ -313,8 +313,24 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
     """
     loc = wam_iterable.loc
 
+    w_T = wam_iterable.w_static_T
+    w_unroll_meth = w_T.lookup_func(vm, "__unroll__")
+    w_class_unroll = w_T.lookup(vm, "__class_unroll__")
+
+    if w_unroll_meth is not None and w_class_unroll is not None:
+        err = SPyError(
+            "W_TypeError",
+            "cannot define both `__unroll__` and `__class_unroll__`",
+        )
+        err.add("error", "`__unroll__` defined here", w_unroll_meth.def_loc)
+        w_f = w_class_unroll
+        if isinstance(w_f, (W_StaticMethod, W_ClassMethod)):
+            w_f = w_f.w_obj
+        if isinstance(w_f, W_Func):
+            err.add("error", "`__class_unroll__` defined here", w_f.def_loc)
+        raise err
+
     # unroll protocol: first we try __unroll__
-    w_unroll_meth = wam_iterable.w_static_T.lookup_func(vm, "__unroll__")
     if w_unroll_meth is not None:
         if w_unroll_meth.color != "blue":
             err = SPyError("W_TypeError", "`__unroll__` must be a blue method")
@@ -331,8 +347,6 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
         return W_OpSpec.const(wam_it.w_val)
 
     # then __class_unroll__
-    w_T = wam_iterable.w_static_T
-    w_class_unroll = w_T.lookup(vm, "__class_unroll__")
     if w_class_unroll is not None:
         w_func = None
         args_w: list[W_Object] = []

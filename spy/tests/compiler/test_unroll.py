@@ -354,6 +354,20 @@ class TestUnroll(CompilerTest):
             def __class_unroll__():
                 return 42
 
+        @struct
+        class BothHooks:
+            # it's an error to define both __unroll__ and __class_unroll__
+            n: i32
+
+            @blue
+            def __unroll__(self):
+                return 42
+
+            @staticmethod
+            @blue
+            def __class_unroll__():
+                return 42
+
         def red_unroll() -> None:
             for i in unroll(RedUnroll(1)):
                 pass
@@ -368,6 +382,10 @@ class TestUnroll(CompilerTest):
 
         def wrong_class_result() -> None:
             for i in unroll(WrongClassResult(1)):
+                pass
+
+        def both_hooks() -> None:
+            for i in unroll(BothHooks(1)):
                 pass
         """
         mod = self.compile(src, error_mode="lazy")
@@ -385,3 +403,7 @@ class TestUnroll(CompilerTest):
         msg = "`__class_unroll__` must return an `unroll_iterator`"
         with SPyError.raises("W_TypeError", match=msg):
             mod.wrong_class_result()
+
+        msg = "cannot define both `__unroll__` and `__class_unroll__`"
+        with SPyError.raises("W_TypeError", match=msg):
+            mod.both_hooks()
