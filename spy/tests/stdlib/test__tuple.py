@@ -189,7 +189,7 @@ class TestTange(CompilerTest):
 
     def test_unroll(self):
         src = """
-        from __spy__ import COLOR
+        from __spy__ import COLOR, specialize
 
         def unroll_red_tuple(a: i32, b: str) -> list[str]:
             t = (a, b)
@@ -209,6 +209,15 @@ class TestTange(CompilerTest):
                 res.append(f"{col} {T} {x}")
             return res
 
+        def unroll_specialized_tuple(s: str) -> list[str]:
+            t = specialize(2), s
+            res: list[str] = []
+            for x in unroll(t):
+                col = COLOR(x)
+                T = STATIC_TYPE(x)
+                res.append(f"{col} {T} {x}")
+            return res
+
         """
         mod = self.compile(src)
         assert mod.unroll_red_tuple(42, "hello") == [
@@ -219,4 +228,9 @@ class TestTange(CompilerTest):
         assert mod.unroll_blue_tuple() == [
             "blue <spy type 'i32'> 1",
             "blue <spy type 'str'> world",
+        ]
+
+        assert mod.unroll_specialized_tuple("foobar") == [
+            "blue <spy type 'i32'> 2",
+            "red <spy type 'str'> foobar",
         ]
