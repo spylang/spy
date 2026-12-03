@@ -319,7 +319,12 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
     loc = wam_iterable.loc
 
     # unroll protocol: first we try __unroll__
-    if wam_iterable.w_static_T.lookup_blue_func(vm, "__unroll__"):
+    w_unroll_meth = wam_iterable.w_static_T.lookup_func(vm, "__unroll__")
+    if w_unroll_meth is not None:
+        if w_unroll_meth.color != "blue":
+            err = SPyError("W_TypeError", "`__unroll__` must be a blue method")
+            err.add("error", "this method is red", w_unroll_meth.def_loc)
+            raise err
         wam_it = vm.call_method_wam(wam_iterable, "__unroll__", loc=loc)
         if not isinstance(wam_it.w_val, W_UnrollIterator):
             got = wam_it.w_static_T.fqn.human_name(vm)
