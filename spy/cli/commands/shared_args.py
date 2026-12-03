@@ -10,7 +10,20 @@ from spy.doppler import ErrorMode
 
 @dataclass
 class Base_Args:
-    """These arguments can be applied to any spy command/subcommand"""
+    """
+    Base class of the arguments of every spy command. It has no option of its
+    own: a command which does not use the VM (`format`, `cleanup`, ...)
+    inherits directly from it, so that it does not show options which would
+    have no effect.
+    """
+
+
+@dataclass
+class VM_Args(Base_Args):
+    """
+    Options of the commands which create a VM and run, analyze or compile SPy
+    code (`execute`, `build`, `parse`, ...).
+    """
 
     pdb: Annotated[
         bool,
@@ -77,6 +90,10 @@ class Base_Args_With_Filename(Base_Args, Filename_Required_Args): ...
 
 
 @dataclass
+class VM_Args_With_Filename(VM_Args, Filename_Required_Args): ...
+
+
+@dataclass
 class _timeit_mixin:
     timeit: Annotated[
         bool,
@@ -100,4 +117,4 @@ class _execute_flag:
 
 
 @dataclass
-class Execute_Args(Base_Args, _execute_options, Filename_Required_Args): ...
+class Execute_Args(VM_Args, _execute_options, Filename_Required_Args): ...
