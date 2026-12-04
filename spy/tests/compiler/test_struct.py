@@ -8,7 +8,7 @@ from spy.vm.b import B
 from spy.vm.modules.unsafe import UNSAFE
 from spy.vm.object import W_Type
 from spy.vm.registry import ModuleRegistry
-from spy.vm.struct import UnwrappedStruct, W_StructField
+from spy.vm.struct import UnwrappedStruct
 
 
 def test_UnwrappedStruct():
@@ -829,15 +829,13 @@ class TestStructOnStack(CompilerTest):
             x: i32
             y: str
 
-        def get_dunder_field(name: str) -> dynamic:
-            return Point.__fields__[name]
+        def get_dunder_field(name: str) -> tuple[str, str, i32]:
+            f = Point.__fields__[name]
+            return f.name, str(f.T), f.offset
         """
         mod = self.compile(src)
-        w_fx = mod.get_dunder_field("x", unwrap=False)
-        assert isinstance(w_fx, W_StructField)
-        assert w_fx.name == "x"
-        assert w_fx.w_T is B.w_i32
-        assert w_fx.offset == 0
+        t = mod.get_dunder_field("y")
+        assert t == ("y", "<spy type 'str'>", 8)
 
     def test_unroll_dunder_fields(self):
         src = """
