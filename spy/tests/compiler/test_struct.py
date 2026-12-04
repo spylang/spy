@@ -8,7 +8,7 @@ from spy.vm.b import B
 from spy.vm.modules.unsafe import UNSAFE
 from spy.vm.object import W_Type
 from spy.vm.registry import ModuleRegistry
-from spy.vm.struct import UnwrappedStruct
+from spy.vm.struct import UnwrappedStruct, W_StructField
 
 
 def test_UnwrappedStruct():
@@ -820,3 +820,37 @@ class TestStructOnStack(CompilerTest):
         mod = self.compile(src)
         res = mod.foo(2)
         assert res.startswith("<spy `test::MyType[i32]` object")
+
+    @only_interp
+    def test_dunder_fields(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: str
+
+        def get_dunder_field(name: str) -> dynamic:
+            return Point.__fields__[name]
+        """
+        mod = self.compile(src)
+        w_fx = mod.get_dunder_field("x", unwrap=False)
+        assert isinstance(w_fx, W_StructField)
+        assert w_fx.name == "x"
+        assert w_fx.w_T is B.w_i32
+        assert w_fx.offset == 0
+
+    def test_unroll_dunder_fields(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: str
+
+        def names() -> str:
+            res = ""
+            for name in unroll(Point.__fields__):
+                res = res + name + ";"
+            return res
+        """
+        mod = self.compile(src)
+        assert mod.names() == "x;y;"

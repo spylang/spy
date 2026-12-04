@@ -11,7 +11,8 @@ from spy.vm.builtin import W_BuiltinFunc, builtin_method
 from spy.vm.field import W_Field
 from spy.vm.function import FuncParam, W_ASTFunc, W_BuiltinFunc, W_FuncType
 from spy.vm.irtag import IRTag
-from spy.vm.modules.__spy__.interp_dict import W_InterpDict
+from spy.vm.modules.__spy__ import SPY
+from spy.vm.modules.__spy__.interp_dict import W_InterpDict, W_InterpDictType
 from spy.vm.object import ClassBody, W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
 from spy.vm.property import W_StaticMethod
@@ -64,7 +65,16 @@ class W_StructType(W_Type):
             vm.add_global(w_eq.fqn, w_eq)
             vm.add_global(w_ne.fqn, w_ne)
 
+        self._add_dunder_fields(vm)
         self._backfill_ptr_fields(vm)
+
+    def _add_dunder_fields(self, vm: "SPyVM") -> None:
+        w_dictT = vm.getitem_w(SPY.w_interp_dict, B.w_str, TYPES.w_StructField)
+        assert isinstance(w_dictT, W_InterpDictType)
+        w_fields: W_InterpDict[W_Object, W_Object] = W_InterpDict(w_dictT, {})
+        for w_f in self.iterfields_w():
+            w_fields.setitem_w(vm, vm.wrap(w_f.name), w_f)
+        self.dict_w["__fields__"] = w_fields
 
     def _backfill_ptr_fields(self, vm: "SPyVM") -> None:
         """

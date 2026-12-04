@@ -16,6 +16,7 @@ from spy.vm.cell import W_Cell
 from spy.vm.exc import W_Exception, W_StaticError
 from spy.vm.function import LocalVar, W_ASTFunc, W_Func
 from spy.vm.modules.__spy__ import SPY
+from spy.vm.modules.__spy__.interp_dict import W_InterpDict
 from spy.vm.modules.__spy__.interp_tuple import W_InterpTuple
 from spy.vm.modules.types import TYPES
 from spy.vm.modules.unsafe.misc import W_Align
@@ -136,6 +137,7 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif w_T is TYPES.w_Loc:
+        # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Align):
@@ -144,6 +146,11 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Exception):
+        # interp-level only, should not survive redshifting
+        res = ast.Const(loc, w_val, w_T=w_T)
+
+    elif isinstance(w_val, W_InterpDict):
+        # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
     else:
