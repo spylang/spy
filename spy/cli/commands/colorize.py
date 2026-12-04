@@ -15,8 +15,8 @@ if TYPE_CHECKING:
 from spy.cli._format import colorize_sourcecode, dump_colorize_html
 from spy.cli._runners import init_vm
 from spy.cli.commands.shared_args import (
-    Base_Args,
     Filename_Required_Args,
+    VM_Args,
 )
 from spy.util import (
     colors_coordinates,
@@ -47,7 +47,7 @@ class _colorize_mixin:
 
 
 @dataclass
-class Colorize_Args(Base_Args, _colorize_mixin, Filename_Required_Args): ...
+class Colorize_Args(VM_Args, _colorize_mixin, Filename_Required_Args): ...
 
 
 def colorize_mod(
