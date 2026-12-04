@@ -832,10 +832,15 @@ class TestStructOnStack(CompilerTest):
         def get_dunder_field(name: str) -> tuple[str, str, i32]:
             f = Point.__fields__[name]
             return f.name, str(f.T), f.offset
+
+        def get_dunder_field_repr(name: str) -> str:
+            f = Point.__fields__[name]
+            return repr(f)
         """
         mod = self.compile(src)
         t = mod.get_dunder_field("y")
         assert t == ("y", "<spy type 'str'>", 8)
+        assert mod.get_dunder_field_repr("y") == "<spy struct field y: `str` (+8)>"
 
     def test_unroll_dunder_fields(self):
         src = """

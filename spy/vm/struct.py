@@ -381,6 +381,13 @@ class W_StructField(W_Object):
         t = self.w_T.fqn.debug_human_name
         return f"<spy struct field {n}: `{t}` (+{self.offset})>"
 
+    @builtin_method("__repr__", is_pure=True)
+    @staticmethod
+    def w_repr(vm: "SPyVM", w_self: "W_StructField") -> W_Str:
+        n = w_self.name
+        t = w_self.w_T.fqn.human_name(vm)
+        return vm.wrap(f"<spy struct field {n}: `{t}` (+{w_self.offset})>")
+
     @builtin_property("name", is_pure=True)
     @staticmethod
     def w_get_name(vm: "SPyVM", w_self: "W_StructField") -> W_Str:
