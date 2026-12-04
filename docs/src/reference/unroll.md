@@ -96,6 +96,47 @@ hello <spy type 'str'>
 
 ## A simple metaprogramming example
 
+This is extracted and adapted from `examples/2_metaprogramming/unroll_example.spy`:
+
+```python
+from operator import OpSpec
+
+
+@struct
+class Point:
+    x: int
+    y: int
+
+def dump[T](obj: T) -> None:
+    print(f"{T.__name__}:")
+    for fname in unroll(T.__fields__):
+        # thanks to unroll fname is blue, so we can freely use to call `getattr`
+        fval = getattr(obj, fname)
+        print(f"    {fname} = {fval}")
+
+def main() -> None:
+    a = Point(1, 2)
+    dump[Point](a)
+```
+
+`unroll` makes it possible to write a generic "dumper", which prints all the fields of a
+struct. It is redshifted more or less to this:
+
+```python
+def _dump(obj: Point) -> None:
+    print("Point:")
+    if True:  # unrolled #0
+        fval = obj.x
+        print(f"    x = {fval}")
+    if True:  # unrolled #1
+        fval = obj.y
+        print(f"    y = {fval}")
+```
+
+Note that actual output of redshift is much less readable because the logic to build the
+f-string is inlined in the output.
+
+
 
 
 ## The unroll protocol
