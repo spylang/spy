@@ -1,3 +1,6 @@
 # Minimal stub for shellingham 1.5.4 (which ships no py.typed), covering only
 # what spy uses: detect_shell() -> (shell name, process name)
+class ShellDetectionFailure(Exception):
+    ...
+
 def detect_shell(pid: int | None = ..., max_depth: int = ...) -> tuple[str, str]: ...
