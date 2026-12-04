@@ -2,6 +2,8 @@
 title: Loop unrolling
 ---
 
+# Loop unrolling
+
 Unrolling a loop means that the loop runs at compile time: the body is copied once per
 iteration, and each copy is specialized for its own item.  This enable powerful
 metaprogramming patterns.
@@ -9,11 +11,11 @@ metaprogramming patterns.
 This page describes how `unroll` works, and the protocol that a type implements to
 support it.
 
-!!! note "Loop unrolling as a compiler optimization"
-    *Loop unrolling* is also a well known technique used by compilers, which is
-    transparent to the user and used "only" to speed up code. In this document we focus
-    on *explicit* loop unrolling, which is part of the language semantics.
-
+/// note | Loop unrolling as a compiler optimization
+*Loop unrolling* is also a well known technique used by compilers, which is
+transparent to the user and used "only" to speed up code. In this document we focus
+on *explicit* loop unrolling, which is part of the language semantics.
+///
 
 ## The `for x in unroll(seq)` syntax
 
@@ -91,9 +93,14 @@ This prints:
 hello <spy type 'str'>
 ```
 
-# The unroll protocol
 
-## unroll_iterator
+## A simple metaprogramming example
+
+
+
+## The unroll protocol
+
+### unroll_iterator
 
 `unroll(seq)` is a blue function which returns an `unroll_iterator` (defined in the
 `__spy__` module). An `unroll_iterator` is a list of **getters**: for each item, there
@@ -130,11 +137,9 @@ the iterator, but you cannot iterate over it with a plain `for`:
 
 ```python
 x = unroll(range(3))
-for i in x:                      # error: `unroll_iterator` does not support plain iteration
-    ...
+for i in x:        # error: `unroll_iterator` does not support plain iteration
+    ...            # hint: use `for i in unroll(seq)`
 ```
-
-Write `for i in unroll(seq)` instead.
 
 You can create an `unroll_iterator` in two ways:
 
@@ -147,7 +152,7 @@ You can create an `unroll_iterator` in two ways:
     getter per item, which returns that value and ignores `seq`. It is meant for types
     whose items are known at compile time, i.e. blue values.
 
-## `__unroll__` and `__class_unroll__`
+### `__unroll__` and `__class_unroll__`
 
 By default you can `unroll()` any blue object which supports the iteration
 protocol. This is e.g. the case of `unroll(range(5))`.
@@ -162,9 +167,7 @@ methods. Defining both is an error. Both must return an `unroll_iterator`.
 `__class_unroll__()`
 :   A `@staticmethod` or `@classmethod`.  It is used when unrolling depends on the
     *type*, but not necessarily on the value of the sequence.  This is the case of
-    e.g. tuples.
-
-Note that `__class_unroll__` makes it possible to unroll a *red* value.
+    e.g. tuples. Note that `__class_unroll__` makes it possible to unroll a *red* value.
 
 This is a complete example:
 
