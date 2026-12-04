@@ -514,3 +514,18 @@ class TestMain:
         assert res.exit_code == 0
         output = decolorize(res.output)
         assert output.split() == [str(f), "aaa", "bbb", "ccc", "--timeit"]
+
+    def test_no_vm_options_for_commands_without_vm(self):
+        # `format` doesn't use the VM: it must not show the VM options
+        res = self.runner.invoke(app, ["format", "--help"])
+        assert res.exit_code == 0
+        output = decolorize(res.output)
+        assert "--pdb" not in output
+        assert "--spdb" not in output
+
+    def test_vm_options_for_commands_with_vm(self):
+        res = self.runner.invoke(app, ["execute", "--help"])
+        assert res.exit_code == 0
+        output = decolorize(res.output)
+        assert "--pdb" in output
+        assert "--spdb" in output
