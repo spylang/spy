@@ -141,8 +141,7 @@ class W_InterpDictType(W_Type):
 
         @vm.register_builtin_func(w_dictT.fqn)
         def w__push(vm: "SPyVM", w_dict: DICT, w_key: K, w_value: V) -> DICT:
-            key = w_key.spy_key(vm)
-            w_dict.items_w[key] = (w_key, w_value)
+            w_dict.setitem_w(vm, w_key, w_value)
             return w_dict
 
 
@@ -212,6 +211,22 @@ class W_InterpDict(W_BaseInterpDict, Generic[K, V]):
     def spy_unwrap(self, vm: "SPyVM") -> dict[Any, Any]:
         return {vm.unwrap(w_k): vm.unwrap(w_v) for w_k, w_v in self.items_w.values()}
 
+    def setitem_w(self, vm: "SPyVM", w_key: W_Object, w_val: W_Object) -> None:
+        """
+        Interp-level `self[w_key] = w_val`
+        """
+        self.items_w[w_key.spy_key(vm)] = (w_key, w_val)  # type: ignore
+
+    def getitem_w(self, vm: "SPyVM", w_key: W_Object) -> W_Object:
+        """
+        Interp-level `self[w_key]`.
+        """
+        key = w_key.spy_key(vm)
+        if key not in self.items_w:
+            raise SPyError("W_KeyError", "key not found")
+        _, w_value = self.items_w[key]
+        return w_value
+
     @staticmethod
     def _get_dicttype(wam_dict: W_MetaArg) -> W_InterpDictType:
         w_dictT = wam_dict.w_static_T
@@ -270,12 +285,7 @@ class W_InterpDict(W_BaseInterpDict, Generic[K, V]):
 
         @vm.register_builtin_func(w_dictT.fqn)
         def w_getitem(vm: "SPyVM", w_dict: DICT, w_key: K) -> V:
-            key = w_key.spy_key(vm)
-            if key in w_dict.items_w:
-                _, w_value = w_dict.items_w[key]
-                return w_value
-            else:
-                raise SPyError("W_KeyError", f"key not found")
+            return w_dict.getitem_w(vm, w_key)
 
         return W_OpSpec(w_getitem)
 
@@ -293,8 +303,7 @@ class W_InterpDict(W_BaseInterpDict, Generic[K, V]):
 
         @vm.register_builtin_func(w_dictT.fqn)
         def w_setitem(vm: "SPyVM", w_dict: DICT, w_key: K, w_val: V) -> None:
-            key = w_key.spy_key(vm)
-            w_dict.items_w[key] = (w_key, w_val)
+            w_dict.setitem_w(vm, w_key, w_val)
 
         return W_OpSpec(w_setitem)
 
@@ -410,8 +419,7 @@ class W_InterpDict(W_BaseInterpDict, Generic[K, V]):
 
         @vm.register_builtin_func(w_dictT.fqn)
         def w_push(vm: "SPyVM", w_dict: DICT, w_key: K, w_val: V) -> DICT:
-            key = w_key.spy_key(vm)
-            w_dict.items_w[key] = (w_key, w_val)
+            w_dict.setitem_w(vm, w_key, w_val)
             return w_dict
 
         return W_OpSpec(w_push)
