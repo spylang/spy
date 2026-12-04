@@ -25,6 +25,93 @@ def w_make_interp_dict_type(vm: "SPyVM", w_K: W_Type, w_V: W_Type) -> W_Type:
     return w_dictT
 
 
+@SPY.builtin_type("InterpDictIteratorType")
+class W_InterpDictIteratorType(W_Type):
+    """
+    The type of the iterators over a specialized dict.
+    """
+
+    w_keyT: W_Type
+
+    @classmethod
+    def from_keytype(cls, w_keyT: W_Type) -> Self:
+        fqn = FQN("__spy__").join("interp_dict_iterator", [w_keyT.fqn])
+        w_T = cls.from_pyclass(fqn, W_InterpDictIterator)
+        w_T.w_keyT = w_keyT
+        return w_T
+
+
+class W_InterpDictIterator(W_Object):
+    """
+    Iterator over the keys of a W_InterpDict. It works on a snapshot of the keys,
+    taken when the iterator is created.
+    """
+
+    w_itertype: W_InterpDictIteratorType
+    keys_w: list[W_Object]
+    i: int
+
+    def __init__(
+        self,
+        w_itertype: W_InterpDictIteratorType,
+        keys_w: list[W_Object],
+        i: int,
+    ) -> None:
+        self.w_itertype = w_itertype
+        self.keys_w = keys_w
+        self.i = i
+
+    def __repr__(self) -> str:
+        cls = self.__class__.__name__
+        return f"{cls}({self.keys_w}, {self.i})"
+
+    def spy_get_w_type(self, vm: "SPyVM") -> W_Type:
+        return self.w_itertype
+
+    @staticmethod
+    def _get_itertype(wam_it: W_MetaArg) -> W_InterpDictIteratorType:
+        w_itertype = wam_it.w_static_T
+        assert isinstance(w_itertype, W_InterpDictIteratorType)
+        return w_itertype
+
+    @builtin_method("__continue_iteration__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_CONTINUE_ITERATION(vm: "SPyVM", wam_it: W_MetaArg) -> W_OpSpec:
+        w_itertype = W_InterpDictIterator._get_itertype(wam_it)
+        ITER = Annotated[W_InterpDictIterator, w_itertype]
+
+        @vm.register_builtin_func(w_itertype.fqn)
+        def w_continue_iteration(vm: "SPyVM", w_it: ITER) -> W_Bool:
+            return vm.wrap(w_it.i < len(w_it.keys_w))
+
+        return W_OpSpec(w_continue_iteration)
+
+    @builtin_method("__item__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_ITEM(vm: "SPyVM", wam_it: W_MetaArg) -> W_OpSpec:
+        w_itertype = W_InterpDictIterator._get_itertype(wam_it)
+        ITER = Annotated[W_InterpDictIterator, w_itertype]
+        K = Annotated[W_Object, w_itertype.w_keyT]
+
+        @vm.register_builtin_func(w_itertype.fqn)
+        def w_item(vm: "SPyVM", w_it: ITER) -> K:
+            return w_it.keys_w[w_it.i]
+
+        return W_OpSpec(w_item)
+
+    @builtin_method("__next__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_NEXT(vm: "SPyVM", wam_it: W_MetaArg) -> W_OpSpec:
+        w_itertype = W_InterpDictIterator._get_itertype(wam_it)
+        ITER = Annotated[W_InterpDictIterator, w_itertype]
+
+        @vm.register_builtin_func(w_itertype.fqn)
+        def w_next(vm: "SPyVM", w_it: ITER) -> ITER:
+            return W_InterpDictIterator(w_itertype, w_it.keys_w, w_it.i + 1)
+
+        return W_OpSpec(w_next)
+
+
 @SPY.builtin_type("InterpDictType")
 class W_InterpDictType(W_Type):
     """
@@ -34,12 +121,14 @@ class W_InterpDictType(W_Type):
 
     w_keyT: W_Type
     w_valueT: W_Type
+    w_itertype: W_InterpDictIteratorType
 
     @classmethod
     def from_types(cls, fqn: FQN, w_keyT: W_Type, w_valueT: W_Type) -> Self:
         w_T = cls.from_pyclass(fqn, W_InterpDict)
         w_T.w_keyT = w_keyT
         w_T.w_valueT = w_valueT
+        w_T.w_itertype = W_InterpDictIteratorType.from_keytype(w_keyT)
         return w_T
 
     def register_push_function(self, vm: "SPyVM") -> None:
@@ -208,6 +297,21 @@ class W_InterpDict(W_BaseInterpDict, Generic[K, V]):
             w_dict.items_w[key] = (w_key, w_val)
 
         return W_OpSpec(w_setitem)
+
+    @builtin_method("__fastiter__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_FASTITER(vm: "SPyVM", wam_dict: W_MetaArg) -> W_OpSpec:
+        w_dictT = W_InterpDict._get_dicttype(wam_dict)
+        w_itertype = w_dictT.w_itertype
+        DICT = Annotated[W_InterpDict, w_dictT]
+        ITER = Annotated[W_InterpDictIterator, w_itertype]
+
+        @vm.register_builtin_func(w_dictT.fqn)
+        def w_fastiter(vm: "SPyVM", w_dict: DICT) -> ITER:
+            keys_w = [w_k for w_k, _ in w_dict.items_w.values()]
+            return W_InterpDictIterator(w_itertype, keys_w, 0)
+
+        return W_OpSpec(w_fastiter)
 
     @builtin_method("__eq__", color="blue", kind="metafunc")
     @staticmethod
