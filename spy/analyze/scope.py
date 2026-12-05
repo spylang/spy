@@ -494,7 +494,9 @@ class ScopeAnalyzer:
         self.valid_from[new_sym] = valid_from
         return new_sym
 
-    def create_new_temp_local(self, node: ast.Node, basename: str) -> Symbol:
+    def create_new_temp_local(
+        self, node: ast.Node, basename: str, varkind: VarKind
+    ) -> Symbol:
         """
         Create a new temporary local variable.  Find an unique name based on basename.
         """
@@ -502,7 +504,7 @@ class ScopeAnalyzer:
         while (name := f"{basename}${n}") in self.scope.symbols:
             n += 1
         loc = node.loc.replace(colorize=False)
-        sym = self.create_new_local(node, name, "explicit", "var", "auto", loc, loc)
+        sym = self.create_new_local(node, name, "explicit", varkind, "auto", loc, loc)
         self.set_binding((node, basename), self.scope, sym)
         return sym
 
@@ -1221,7 +1223,7 @@ class ScopeAnalyzer:
     def bind_For(self, forstmt: ast.For) -> None:
         self.bind(forstmt.iter)
         # the iterator lives in the outer scope
-        self.create_new_temp_local(forstmt, "_$iter")
+        self.create_new_temp_local(forstmt, "_$iter", "var")
         body_scope = self.scopes[forstmt, "body"]
         self.push_scope(body_scope)
         tgt = forstmt.target
@@ -1231,9 +1233,18 @@ class ScopeAnalyzer:
         self.pop_scope()
 
     def bind_ForUnroll(self, forstmt: ast.ForUnroll) -> None:
+        # according to ASTCompiler.compile_stmt_ForUnroll:
+        #   _$iter = seq
+        #   for _$getter in unroll($_iter):
+        #       x = _$getter($_iter)
+        #       body
         self.bind(forstmt.iter)
+        # the unroll_iterator lives in the outer scope
+        self.create_new_temp_local(forstmt, "_$iter", "const")
         body_scope = self.scopes[forstmt, "body"]
         self.push_scope(body_scope)
+        # the `_$getter` lives in the body
+        self.create_new_temp_local(forstmt, "_$getter", "const")
         tgt = forstmt.target
         self.resolve_write((tgt, "target"), tgt.value, tgt.loc)
         for stmt in forstmt.body.body:
@@ -1272,7 +1283,7 @@ class ScopeAnalyzer:
         # we want to evaluate `obj` only once. We desugar into:
         #   _$t = obj
         #   _$t.attr = _$t.attr OP v
-        self.create_new_temp_local(stmt, "_$t")
+        self.create_new_temp_local(stmt, "_$t", "var")
         for child in stmt.get_children():
             self.bind(child)
 
@@ -1285,9 +1296,9 @@ class ScopeAnalyzer:
         #   _$a0 = arg0
         #   _$a1 = arg1
         #   _$t[_$a0, _$a1, ...] = _$t[_$a0, _$a1, ...] OP v
-        self.create_new_temp_local(stmt, "_$t")
+        self.create_new_temp_local(stmt, "_$t", "var")
         for arg in stmt.args:
-            self.create_new_temp_local(arg, "_$a")
+            self.create_new_temp_local(arg, "_$a", "var")
         for child in stmt.get_children():
             self.bind(child)
 
