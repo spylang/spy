@@ -198,7 +198,13 @@ class CFuncWriter:
     def emit_stmt_AssignUnpack(self, assign: ast.AssignUnpack) -> None:
         if isinstance(assign.value, ast.Tuple):
             # Blue tuple literal: directly assign each item to its target
+            assert self.w_func.locals_types_w is not None
             for target, item in zip(assign.targets, assign.value.items):
+                if target.value not in self.w_func.locals_types_w:
+                    # HACK HACK HACK: this happens when we have a blue target inside an
+                    # AssignUnpack: a blue target doesn't have a C local variable, so we
+                    # just ignore it.  See test_tuple::test_unpacking_blue
+                    continue
                 c_target = C_Ident(target.value)
                 v = self.fmt_expr(item)
                 self.tbc.wl(f"{c_target} = {v};")
