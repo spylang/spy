@@ -7,14 +7,18 @@ from spy.errors import WIP, SPyError
 from spy.fqn import FQN
 from spy.location import Loc
 from spy.vm.b import BUILTINS, TYPES, B
-from spy.vm.builtin import W_BuiltinFunc, builtin_method
+from spy.vm.builtin import W_BuiltinFunc, builtin_method, builtin_property
 from spy.vm.field import W_Field
 from spy.vm.function import FuncParam, W_ASTFunc, W_BuiltinFunc, W_FuncType
 from spy.vm.irtag import IRTag
-from spy.vm.modules.__spy__.interp_dict import W_InterpDict
+from spy.vm.member import Member
+from spy.vm.modules.__spy__ import SPY
+from spy.vm.modules.__spy__.interp_dict import W_InterpDict, W_InterpDictType
 from spy.vm.object import ClassBody, W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
+from spy.vm.primitive import W_I32
 from spy.vm.property import W_StaticMethod
+from spy.vm.str import W_Str
 
 if TYPE_CHECKING:
     from spy.vm.vm import SPyVM
@@ -64,7 +68,16 @@ class W_StructType(W_Type):
             vm.add_global(w_eq.fqn, w_eq)
             vm.add_global(w_ne.fqn, w_ne)
 
+        self._add_dunder_fields(vm)
         self._backfill_ptr_fields(vm)
+
+    def _add_dunder_fields(self, vm: "SPyVM") -> None:
+        w_dictT = vm.getitem_w(SPY.w_interp_dict, B.w_str, TYPES.w_StructField)
+        assert isinstance(w_dictT, W_InterpDictType)
+        w_fields: W_InterpDict[W_Object, W_Object] = W_InterpDict(w_dictT, {})
+        for w_f in self.iterfields_w():
+            w_fields.setitem_w(vm, vm.wrap(w_f.name), w_f)
+        self.dict_w["__fields__"] = w_fields
 
     def _backfill_ptr_fields(self, vm: "SPyVM") -> None:
         """
@@ -352,6 +365,7 @@ class W_Struct(W_Object):
 @TYPES.builtin_type("StructField")
 class W_StructField(W_Object):
     __spy_storage_category__ = "value"
+    w_T: Annotated[W_Type, Member("T")]
 
     def __init__(self, name: str, w_T: W_Type, offset: int, loc: Loc) -> None:
         self.name = name
@@ -366,6 +380,23 @@ class W_StructField(W_Object):
         n = self.name
         t = self.w_T.fqn.debug_human_name
         return f"<spy struct field {n}: `{t}` (+{self.offset})>"
+
+    @builtin_method("__repr__", is_pure=True)
+    @staticmethod
+    def w_repr(vm: "SPyVM", w_self: "W_StructField") -> W_Str:
+        n = w_self.name
+        t = w_self.w_T.fqn.human_name(vm)
+        return vm.wrap(f"<spy struct field {n}: `{t}` (+{w_self.offset})>")
+
+    @builtin_property("name", is_pure=True)
+    @staticmethod
+    def w_get_name(vm: "SPyVM", w_self: "W_StructField") -> W_Str:
+        return vm.wrap(w_self.name)
+
+    @builtin_property("offset", is_pure=True)
+    @staticmethod
+    def w_get_offset(vm: "SPyVM", w_self: "W_StructField") -> W_I32:
+        return vm.wrap(w_self.offset)
 
     @builtin_method("__get__", color="blue", kind="metafunc")
     @staticmethod

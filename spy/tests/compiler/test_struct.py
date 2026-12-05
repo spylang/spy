@@ -820,3 +820,40 @@ class TestStructOnStack(CompilerTest):
         mod = self.compile(src)
         res = mod.foo(2)
         assert res.startswith("<spy `test::MyType[i32]` object")
+
+    @only_interp
+    def test_dunder_fields(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: str
+
+        def get_dunder_field(name: str) -> tuple[str, str, i32]:
+            f = Point.__fields__[name]
+            return f.name, str(f.T), f.offset
+
+        def get_dunder_field_repr(name: str) -> str:
+            f = Point.__fields__[name]
+            return repr(f)
+        """
+        mod = self.compile(src)
+        t = mod.get_dunder_field("y")
+        assert t == ("y", "<spy type 'str'>", 8)
+        assert mod.get_dunder_field_repr("y") == "<spy struct field y: `str` (+8)>"
+
+    def test_unroll_dunder_fields(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: str
+
+        def names() -> str:
+            res = ""
+            for name in unroll(Point.__fields__):
+                res = res + name + ";"
+            return res
+        """
+        mod = self.compile(src)
+        assert mod.names() == "x;y;"

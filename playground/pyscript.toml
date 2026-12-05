@@ -20,6 +20,7 @@ packages = [ "micropip"]
 "./examples/2_metaprogramming/deco.spy" = "examples/2_metaprogramming/"
 "./examples/2_metaprogramming/metafunc.spy" = "examples/2_metaprogramming/"
 "./examples/2_metaprogramming/metafunc_variadic.spy" = "examples/2_metaprogramming/"
+"./examples/2_metaprogramming/unroll_example.spy" = "examples/2_metaprogramming/"
 
 "./examples/3_low_level/point.spy" = "examples/3_low_level/"
 "./examples/3_low_level/smallpoint.spy" = "examples/3_low_level/"

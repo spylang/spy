@@ -321,7 +321,7 @@ class CFuncWriter:
                 const.loc,
             )
         else:
-            raise NotImplementedError(f"WIP: {w_T}")
+            raise NotImplementedError(f"WIP: unsupported Const in the C backend: {w_T}")
 
     def fmt_expr_Literal(self, const: ast.Literal) -> C.Expr:
         assert False, "ast.Literal should not appear in C backend (use ast.Const)"

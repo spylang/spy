@@ -540,7 +540,7 @@ class W_Type(W_Object):
                 # field == 'w_x'
                 # w_T is B.w_i32
                 w_T = typing.get_args(t)[0]._w  # W_I32
-                w_member = W_Member(member.name, field, w_T)
+                w_member = W_Member(member.name, field, w_T, writable=member.writable)
                 self._dict_w[member.name] = w_member
 
         # lazy evaluation of @builtin methods decorators
