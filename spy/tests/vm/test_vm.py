@@ -6,6 +6,7 @@ from spy.tests.support import expect_errors
 from spy.vm.b import B
 from spy.vm.builtin import builtin_type
 from spy.vm.exc import W_Exception
+from spy.vm.module import W_Module
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg
 from spy.vm.primitive import W_I32, W_Bool, W_NoneType
@@ -274,6 +275,19 @@ class TestVM:
         assert vm.lookup_global(fqn) is w_x
         with pytest.raises(ValueError, match="'builtins::x' already exists"):
             vm.add_global(fqn, vm.wrap(43))
+
+    def test_unregister_module(self):
+        vm = SPyVM()
+        w_mod = W_Module("mymod", "mymod.spy")
+        vm.register_module(w_mod)
+        fqn = FQN("mymod::x")
+        w_x = vm.wrap(42)
+        vm.add_global(fqn, w_x)
+        vm.unregister_module(w_mod)
+        assert "mymod" not in vm.modules_w
+        assert vm.lookup_global_maybe(fqn) is None
+        assert fqn not in vm.irtags
+        assert vm.reverse_lookup_global(w_x) is None
 
     def test_wrap_list(self):
         from spy.vm.struct import unwrap_list
