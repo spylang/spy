@@ -9,10 +9,12 @@ Things to notice:
 
 def _dump(obj: Point) -> None:
     print("Point:")
-    fval0 = obj.x
-    print(f"    x = {fval0}")
-    fval1 = obj.y
-    print(f"    y = {fval1}")
+    if True:  # unrolled #0
+        fval = obj.x
+        print(f"    x = {fval}")
+    if True:  # unrolled #1
+        fval = obj.y
+        print(f"    y = {fval}")
 
 The actual output of redshift is much less readable because the logic to build the
 f-string is inlined in the output.

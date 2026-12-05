@@ -1154,6 +1154,56 @@ class SPyVM:
         wam = self.call_wam(wam_func, args_wam, loc=loc or Loc.here(-2))
         return wam.w_val
 
+    def call_method_wam(
+        self,
+        wam_obj: W_MetaArg,
+        meth: str,
+        args_wam: list[W_MetaArg] = [],
+        *,
+        loc: Loc,
+    ) -> W_MetaArg:
+        "obj.meth(*args) (on meta arguments)"
+        wam_meth = W_MetaArg(self, "blue", B.w_str, self.wrap(meth), loc)
+        all_wam = [wam_obj, wam_meth] + args_wam
+        w_opimpl = self.call_OP(loc, OPERATOR.w_CALL_METHOD, all_wam)
+        return self.eval_opimpl(w_opimpl, all_wam, loc=loc)
+
+    def call_method_w(
+        self,
+        w_obj: W_Dynamic,
+        meth: str,
+        args_w: Sequence[W_Dynamic] = (),
+        *,
+        loc: Optional[Loc] = None,
+        color: Color = "blue",
+    ) -> W_Dynamic:
+        "obj.meth(*args) (dynamic dispatch)"
+        wam_obj = W_MetaArg.from_w_obj(self, w_obj, color=color)
+        args_wam = [W_MetaArg.from_w_obj(self, w_arg, color=color) for w_arg in args_w]
+        wam = self.call_method_wam(wam_obj, meth, args_wam, loc=loc or Loc.here(-2))
+        return wam.w_val
+
+    def unpack_iterable_w(
+        self,
+        w_iterable: W_Dynamic,
+        *,
+        loc: Optional[Loc] = None,
+        color: Color = "blue",
+    ) -> list[W_Dynamic]:
+        """
+        Run the iteration protocol (`__fastiter__`, `__continue_iteration__`,
+        `__item__`, `__next__`) and return the items as an interp-level list.
+        """
+        loc = loc or Loc.here(-2)
+        w_it = self.call_method_w(w_iterable, "__fastiter__", loc=loc, color=color)
+        items_w: list[W_Dynamic] = []
+        while self.unwrap_bool(
+            self.call_method_w(w_it, "__continue_iteration__", loc=loc, color=color)
+        ):
+            items_w.append(self.call_method_w(w_it, "__item__", loc=loc, color=color))
+            w_it = self.call_method_w(w_it, "__next__", loc=loc, color=color)
+        return items_w
+
     def universal_eq(self, w_a: W_Dynamic, w_b: W_Dynamic) -> W_Bool:
         """
         Same as eq, but return False instead of TypeError in case the types are
