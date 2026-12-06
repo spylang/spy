@@ -23,6 +23,11 @@ class TestInteractive:
         self.frame.run(textwrap.dedent(src))
         return list(self.out)
 
+    def atomic(self, src: str) -> list[str]:
+        self.out.clear()
+        self.frame.run(textwrap.dedent(src), atomic=True)
+        return list(self.out)
+
     def test_expr(self):
         assert self.run("1 + 2") == ["3"]
 
@@ -49,7 +54,7 @@ class TestInteractive:
     def test_locals_are_visible_to_other_stmts_only(self):
         self.run("N = 10")
         self.run("def getN() -> int:\n    return N\n")
-        with SPyError.raises("W_UnboundLocalError"):
+        with SPyError.raises("W_NameError"):
             self.run("getN()")
 
     def test_local_keeps_its_type(self):
@@ -86,23 +91,21 @@ class TestInteractive:
         self.run(src)
         assert self.run("f()") == ["2.0"]
 
-    def test_forward_reference(self):
-        src = """
-        def foo() -> int:
-            return bar()
-        """
-        self.run(src)
-        with SPyError.raises("W_UnboundLocalError"):
+    def test_no_forward_reference(self):
+        self.run("def foo() -> int:\n    return bar()\n")
+        with SPyError.raises("W_NameError"):
             self.run("foo()")
         self.run("def bar() -> int:\n    return 42\n")
-        assert self.run("foo()") == ["42"]
+        # foo was compiled when bar did not exist: it keeps the NameError
+        with SPyError.raises("W_NameError"):
+            self.run("foo()")
 
     def test_redefine_function(self):
-        self.run("def foo() -> int:\n    return bar()\n")
         self.run("def bar() -> int:\n    return 42\n")
+        self.run("def foo() -> int:\n    return bar()\n")
         assert self.run("foo()") == ["42"]
         self.run("def bar() -> int:\n    return 100\n")
-        assert self.run("foo()") == ["100"]
+        assert self.run("bar()") == ["100"]
 
     def test_redefine_function_with_another_type(self):
         self.run("def foo() -> int:\n    return 1\n")
@@ -218,6 +221,100 @@ class TestInteractive:
         with SPyError.raises("W_NameError"):
             self.run("a = undefined_name")
         assert self.run("1 + 1") == ["2"]
+
+    def test_failed_local_can_be_defined_again(self):
+        with SPyError.raises("W_ZeroDivisionError"):
+            self.run("z = 1 // 0")
+        with SPyError.raises("W_NameError"):
+            self.run("z")
+        self.run("z = 5")
+        assert self.run("z") == ["5"]
+
+    def test_failed_loop_can_be_run_again(self):
+        src = """
+        for i in range(3):
+            1 // (1 - i)
+        """
+        with SPyError.raises("W_ZeroDivisionError"):
+            self.run(src)
+        with SPyError.raises("W_NameError"):
+            self.run("i")
+        assert self.run("for i in range(2):\n    print(i)\n") == []
+
+    def test_failed_scope_analysis_keeps_the_old_definition(self):
+        self.run("def bar() -> int:\n    return 1\n")
+        src = """
+        def bar() -> int:
+            var x: i32 = 1
+            var x: i32 = 2
+            return x
+        """
+        with SPyError.raises("W_ScopeError"):
+            self.run(src)
+        assert self.run("bar()") == ["1"]
+
+    def test_failed_definition_keeps_the_old_definition(self):
+        self.run("def foo() -> int:\n    return 1\n")
+        src = """
+        @struct
+        class foo:
+            x: undefined_type
+        """
+        with SPyError.raises("W_NameError"):
+            self.run(src)
+        assert self.run("foo()") == ["1"]
+        self.run("def foo() -> int:\n    return 2\n")
+        assert self.run("foo()") == ["2"]
+
+    def test_failed_global_assign(self):
+        self.run("global g")
+        with SPyError.raises("W_ZeroDivisionError"):
+            self.run("g = 1 // 0")
+        self.run("g = 7")
+        assert self.run("g") == ["7"]
+
+    def test_not_atomic_by_default(self):
+        with SPyError.raises("W_ZeroDivisionError"):
+            self.run("a = 1\nb = 1 // 0")
+        assert self.run("a") == ["1"]
+
+    def test_atomic_failure_rolls_back_all_the_statements(self):
+        src = """
+        a = 1
+        def foo() -> int:
+            return 42
+        global g
+        g = 5
+        b = 1 // 0
+        """
+        with SPyError.raises("W_ZeroDivisionError"):
+            self.atomic(src)
+        for name in ("a", "foo()", "g"):
+            with SPyError.raises("W_NameError"):
+                self.run(name)
+
+    def test_atomic_failure_keeps_the_old_definitions(self):
+        self.run("def foo() -> int:\n    return 1\n")
+        src = """
+        def foo() -> int:
+            return 2
+        1 // 0
+        """
+        with SPyError.raises("W_ZeroDivisionError"):
+            self.atomic(src)
+        assert self.run("foo()") == ["1"]
+        self.run("def foo() -> int:\n    return 3\n")
+        assert self.run("foo()") == ["3"]
+
+    def test_atomic_success(self):
+        src = """
+        def foo() -> int:
+            return 42
+        a = foo()
+        a
+        """
+        assert self.atomic(src) == ["42"]
+        assert self.run("a") == ["42"]
 
     def test_parse_error_executes_nothing(self):
         with SPyError.raises("W_ParseError"):
