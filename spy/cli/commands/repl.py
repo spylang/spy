@@ -147,6 +147,41 @@ def run_pyrepl(frame: InteractiveFrame) -> None:
 RUN_CELL_KEYS = (r"\<f5>", r"\x1b[13;5u", r"\x1b[27;5;13~")
 
 
+class AttrCompleter:
+    """
+    <ai>Tab completion of the attributes: `math.sq<TAB>` gives `math.sqrt`. Only a name
+    followed by attributes is completed (see `InteractiveFrame.attr_names`): we do not
+    complete the first name, and we do not evaluate calls. A name which starts with an
+    underscore is shown only if you typed the underscore.
+
+    It has the interface of `rlcompleter.Completer.complete`, which pyrepl and readline
+    call with `state` 0, 1, 2... until we return None.</ai>
+    """
+
+    frame: InteractiveFrame
+    matches: list[str]
+
+    def __init__(self, frame: InteractiveFrame) -> None:
+        self.frame = frame
+        self.matches = []
+
+    def __call__(self, text: str, state: int) -> Optional[str]:
+        if state == 0:
+            self.matches = self.complete(text)
+        return self.matches[state] if state < len(self.matches) else None
+
+    def complete(self, text: str) -> list[str]:
+        prefix, dot, attr = text.rpartition(".")
+        if not dot:
+            return []
+        show_private = attr.startswith("_")
+        return [
+            f"{prefix}.{name}"
+            for name in self.frame.attr_names(prefix)
+            if name.startswith(attr) and (show_private or not name.startswith("_"))
+        ]
+
+
 class HistoryModes:
     """
     <ai>Remember the mode of each input, so that the history brings back the mode with
@@ -257,6 +292,7 @@ def install_keybindings(
     # before. `_setup` does nothing the second time.</ai>
     _setup(console.locals)
     reader = _get_reader()
+    reader.config.readline_completer = AttrCompleter(frame)
 
     # <ai>Up, Down and the search in the history call `select_item`: we wrap it, to set
     # the mode of the entry which it selects. `prepare` runs at the start of each
@@ -326,7 +362,16 @@ def run_basic_repl(frame: InteractiveFrame) -> None:
     when stdin is not a terminal.</ai>
     """
     try:
-        import readline  # noqa: F401  (side effect: line editing and history)
+        import readline
+
+        readline.set_completer(AttrCompleter(frame))
+        # <ai>readline splits the word at the dot by default: we need the whole
+        # `math.sq`. These are the delimiters of pyrepl, without the dot.</ai>
+        readline.set_completer_delims(" \t\n`~!@#$%^&*()-=+[{]}\\|;:'\",<>/?")
+        if "libedit" in (readline.__doc__ or ""):
+            readline.parse_and_bind("bind ^I rl_complete")
+        else:
+            readline.parse_and_bind("tab: complete")
     except ImportError:
         pass
 

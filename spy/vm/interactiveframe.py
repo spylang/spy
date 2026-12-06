@@ -45,6 +45,7 @@ from spy.vm.b import B
 from spy.vm.cell import W_Cell
 from spy.vm.exc import FrameKind
 from spy.vm.modframe import ModFrame
+from spy.vm.modules.builtins import spy_dir_names
 from spy.vm.opspec import W_MetaArg
 from spy.vm.vm import SPyVM
 
@@ -188,7 +189,7 @@ class InteractiveFrame:
     # ==== transactions ====
 
     @contextmanager
-    def rollback_on_error(self) -> Iterator[None]:
+    def rollback_on_error(self, *, always: bool = False) -> Iterator[None]:
         """
         <ai>If the block raises, put back the scopes, the locals of the frames and the
         dict of the module, as they were when the block started. The block can
@@ -197,7 +198,10 @@ class InteractiveFrame:
         We do not undo what the block did to the VM: the new globals stay there, and
         `get_unique_FQN` keeps their names from clashing. We do not undo the side
         effects of the code which ran either (e.g. `print`, or a new value for a
-        variable which already existed).</ai>
+        variable which already existed).
+
+        With `always=True` the state is restored also if the block succeeds. See
+        `attr_names`.</ai>
         """
         saved_scopes = (self.mod_scope, self.inter_scope)
         saved_locals = [
@@ -205,9 +209,8 @@ class InteractiveFrame:
             for frame in (self.modframe, self.funcframe)
         ]
         saved_dict_w = dict(self.modframe.w_mod._dict_w)
-        try:
-            yield
-        except BaseException:
+
+        def restore() -> None:
             self.set_scopes(*saved_scopes)
             for frame, locals_, copy in saved_locals:
                 # <ai>keep the identity of the dict: it is the closure of the
@@ -218,17 +221,26 @@ class InteractiveFrame:
                 locals_.update(copy)
             self.modframe.w_mod._dict_w.clear()
             self.modframe.w_mod._dict_w.update(saved_dict_w)
+
+        try:
+            yield
+        except BaseException:
+            restore()
             raise
+        else:
+            if always:
+                restore()
 
     @contextmanager
-    def transaction(self) -> Iterator[ScopeAnalyzer]:
+    def transaction(self, *, discard: bool = False) -> Iterator[ScopeAnalyzer]:
         """
         <ai>Give a new analyzer which works on copies of the scopes. The frames use the
         new `FrameInfo` objects while the block runs, because they must know the new
         names. If the block raises, everything is rolled back, see
-        `rollback_on_error`.</ai>
+        `rollback_on_error`. With `discard=True` it is rolled back also if the block
+        succeeds.</ai>
         """
-        with self.rollback_on_error():
+        with self.rollback_on_error(always=discard):
             mod_scope = self.mod_scope.clone(
                 self.builtins_scope, {}, frameinfo=self.mod_scope.frameinfo.copy()
             )
@@ -396,6 +408,41 @@ class InteractiveFrame:
             self.modframe.declare_local(name, "red", wam.w_static_T, loc)
             self.vm.add_global(fqn, w_cell)
             self.modframe.store_local(name, w_cell)
+
+    def attr_names(self, dotted: str) -> list[str]:
+        """
+        <ai>Return the names of the attributes of `dotted`, for tab completion. `dotted`
+        is a name followed by attributes, like `math` or `p.pos`. It is evaluated in
+        `_interactive`, and the names are the ones which `dir()` gives for its type and
+        for its value, see `spy_dir_names`. Return an empty list if the evaluation
+        fails.
+
+        We evaluate only names and attributes. A call, which could have side effects,
+        is never evaluated. Nothing is kept: the session is left as it was.</ai>
+        """
+        try:
+            stmt = Parser(dotted, "<complete>").parse_single_stmt()
+        except SPyError:
+            return []
+        if not (isinstance(stmt, ast.StmtExpr) and self.is_dotted_name(stmt.value)):
+            return []
+        try:
+            with self.transaction(discard=True) as sa:
+                self.analyze_in_interactive(sa, stmt.value)
+                frameinfo = self.inter_scope.frameinfo
+                expr = self.new_compiler(sa, frameinfo).compile_expr(stmt.value)
+                self.sync(sa)
+                wam = self.funcframe.eval_expr(expr)
+                names = spy_dir_names(self.vm, wam.w_static_T, wam.w_val)
+        except SPyError:
+            return []
+        return sorted(names)
+
+    @staticmethod
+    def is_dotted_name(expr: ast.Expr) -> bool:
+        while isinstance(expr, ast.GetAttr):
+            expr = expr.value
+        return isinstance(expr, ast.Name)
 
     def display_maybe(self, wam: W_MetaArg) -> None:
         if wam.w_val is B.w_None:

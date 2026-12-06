@@ -498,3 +498,58 @@ class TestInteractive:
             "def a() -> int:\n    return 10\n\ndef b() -> int:\n    return a() + 1\n"
         )
         assert self.run("b()") == ["11"]
+
+    def test_attr_names_module(self):
+        self.run("import math")
+        names = self.frame.attr_names("math")
+        assert "sqrt" in names
+        assert "__repr__" in names
+
+    def test_attr_names_struct(self):
+        src = """
+        @struct
+        class P:
+            x: i32
+            y: i32
+
+            def norm(self) -> i32:
+                return self.x
+        """
+        self.run(src)
+        self.run("p = P(1, 2)")
+        for name in ("P", "p"):
+            names = self.frame.attr_names(name)
+            assert {"x", "y", "norm"} <= set(names)
+
+    def test_attr_names_nested(self):
+        self.run("import math")
+        assert "sqrt" in self.frame.attr_names("math")
+        assert self.frame.attr_names("math.sqrt") != []
+
+    def test_attr_names_does_not_call_or_change_anything(self):
+        src = """
+        def foo() -> int:
+            print("called")
+            return 1
+        """
+        self.run(src)
+        scopes = (
+            set(self.frame.mod_scope.symbols),
+            set(self.frame.inter_scope.symbols),
+        )
+        assert self.frame.attr_names("foo()") == []
+        assert self.frame.attr_names("foo().bar") == []
+        assert self.frame.attr_names("1 + 2") == []
+        assert self.frame.attr_names("nosuch") == []
+        assert self.frame.attr_names("math.sqrt.nosuch") == []
+        assert self.frame.attr_names("foo") != []
+        assert scopes == (
+            set(self.frame.mod_scope.symbols),
+            set(self.frame.inter_scope.symbols),
+        )
+        assert self.out == []
+
+    def test_attr_names_after_failed_name(self):
+        assert self.frame.attr_names("nosuch") == []
+        self.run("x = 1")
+        assert self.run("x") == ["1"]
