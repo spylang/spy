@@ -25,6 +25,11 @@ try:
 except ImportError:
     HAVE_PYREPL = False
 
+# <ai>Bold orange (256-color 208) for the prompt. CPython uses bold magenta, SPy uses red
+# and blue for the colors of the code, and purple for the names of frames in a traceback.</ai>
+PROMPT_COLOR = "\x1b[1;38;5;208m"
+PROMPT_RESET = "\x1b[0m"
+
 # <ai>Ctrl-X cycles through these modes. See `Parser.parse_interactive`. "auto" is the
 # line-by-line REPL. `mod` and `run` are cells: see `run_source`.</ai>
 MODES: tuple[InteractiveMode, ...] = ("auto", "mod", "run")
@@ -293,6 +298,23 @@ def install_keybindings(
     _setup(console.locals)
     reader = _get_reader()
     reader.config.readline_completer = AttrCompleter(frame)
+
+    # <ai>pyrepl colors the prompt inside `get_prompt`, with a color which is not the
+    # same in all the versions (`ANSIColors` in 3.13, the theme in 3.14). We turn its
+    # coloring off for the call and we add our color. `can_colorize` is also what
+    # honors NO_COLOR and a terminal which is not a tty.</ai>
+    orig_get_prompt = reader.get_prompt
+
+    def get_prompt(lineno: int, cursor_on_line: bool) -> str:
+        colorize = reader.can_colorize
+        reader.can_colorize = False
+        try:
+            prompt = orig_get_prompt(lineno, cursor_on_line)
+        finally:
+            reader.can_colorize = colorize
+        return f"{PROMPT_COLOR}{prompt}{PROMPT_RESET}" if colorize else prompt
+
+    reader.get_prompt = get_prompt
 
     # <ai>Up, Down and the search in the history call `select_item`: we wrap it, to set
     # the mode of the entry which it selects. `prepare` runs at the start of each
