@@ -27,6 +27,7 @@ Known limitations:
     statement which failed is rolled back, unless `run` is called with `atomic=True`.</ai>
 """
 
+import itertools
 from contextlib import contextmanager, nullcontext
 from typing import Any, Callable, Iterator
 
@@ -37,7 +38,7 @@ from spy.astcompile import ASTCompiler
 from spy.errors import SPyError
 from spy.fqn import FQN
 from spy.location import Loc
-from spy.parser import Parser
+from spy.parser import InteractiveMode, Parser
 from spy.util import record_src_in_linecache
 from spy.vm.astframe import AbstractFrame
 from spy.vm.b import B
@@ -53,14 +54,18 @@ INTERACTIVE = "_interactive"
 class InteractiveModFrame(ModFrame):
     tb_kind: FrameKind = "modframe"
 
-    def run_decl(self, decl: ast.Decl) -> None:
+    def run_decls(self, decls: list[ast.Decl]) -> None:
         """
-        <ai>Execute one declaration. This method is the root of the applevel frame
-        in the tracebacks: see `W_Traceback._from_py_frames`.</ai>
+        <ai>Execute some declarations, like `ModFrame.run` does for a whole module: the
+        types are declared first, so that a declaration can use a type which is
+        defined later. This method is the root of the applevel frame in the
+        tracebacks: see `W_Traceback._from_py_frames`.</ai>
         """
-        if isinstance(decl, ast.GlobalClassDef):
-            self.fwdecl_ClassDef(decl.classdef)
-        self.exec_decl(decl)
+        for decl in decls:
+            if isinstance(decl, ast.GlobalClassDef):
+                self.fwdecl_ClassDef(decl.classdef)
+        for decl in decls:
+            self.exec_decl(decl)
 
 
 class InteractiveFuncFrame(AbstractFrame):
@@ -92,6 +97,7 @@ class InteractiveFrame:
     modframe: InteractiveModFrame
     funcframe: InteractiveFuncFrame
     display: Callable[[str], None]
+    mode: InteractiveMode
 
     def __init__(
         self,
@@ -107,6 +113,7 @@ class InteractiveFrame:
         self.vm = vm
         self.modname = modname
         self.display = display
+        self.mode = "auto"
         # <ai>this node is the key of the module scope in `ScopeAnalyzer.scopes`, and
         # tells the analyzer to use the scoping rules of a function body.</ai>
         self.mod = ast.Module(
@@ -154,7 +161,8 @@ class InteractiveFrame:
     def run(self, src: str, *, atomic: bool = False) -> None:
         """
         <ai>Parse and execute the source typed by the user. It can contain more than one
-        statement. Raise `SPyError` if something goes wrong.
+        statement. Raise `SPyError` if something goes wrong. The `mode` attribute
+        decides where the statements go, see `Parser.parse_interactive`.
 
         By default each statement is a separate transaction: if the third one fails,
         the first two stay executed. With `atomic=True` the whole source is one
@@ -163,13 +171,19 @@ class InteractiveFrame:
         cell. See `rollback_on_error` for what is not restored.</ai>
         """
         filename = record_src_in_linecache(src, name=self.modname)
-        items = Parser(src, filename).parse_interactive()
+        items = Parser(src, filename).parse_interactive(self.mode)
         with self.rollback_on_error() if atomic else nullcontext():
-            for item in items:
-                if isinstance(item, ast.Decl):
-                    self.exec_decl(item)
+            # <ai>consecutive declarations are analyzed together, like a module: a
+            # function can call another one which is defined after it, in the same
+            # input.</ai>
+            for is_decl, group in itertools.groupby(
+                items, key=lambda item: isinstance(item, ast.Decl)
+            ):
+                if is_decl:
+                    self.exec_decls(list(group))  # type: ignore[arg-type]
                 else:
-                    self.exec_stmt(item)
+                    for stmt in group:
+                        self.exec_stmt(stmt)  # type: ignore[arg-type]
 
     # ==== transactions ====
 
@@ -278,32 +292,39 @@ class InteractiveFrame:
             return decl.vardef.name.value
         assert False, f"unknown decl: {decl}"
 
-    def forget_module_name(self, name: str) -> None:
+    @staticmethod
+    def forget_name(scope: Scope, name: str) -> None:
         """
-        <ai>Remove `name` from the module scope, so that the new definition can take
-        its place. Call it only inside a transaction: it changes the scope. The new
-        definition gets the same slot, so the functions which were compiled before
-        see the new value.</ai>
+        <ai>Remove `name` from `scope`, so that a new definition can take its place. Call
+        it only inside a transaction: it changes the scope. The new definition gets
+        the same slot, so the functions which were compiled before see the new
+        value.</ai>
         """
-        sym = self.mod_scope.symbols.get(name)
-        if sym is not None:
-            self.mod_scope.remove(name)
-            del self.mod_scope.frameinfo._symbols[sym.slot_name]
+        sym = scope.symbols.get(name)
+        if sym is not None and sym.storage != "decl-global":
+            scope.remove(name)
+            del scope.frameinfo._symbols[sym.slot_name]
 
-    def exec_decl(self, decl: ast.Decl) -> None:
-        name = self.declared_name(decl)
+    def exec_decls(self, decls: list[ast.Decl]) -> None:
+        names = [self.declared_name(decl) for decl in decls]
         with self.transaction() as sa:
-            self.forget_module_name(name)
-            sa.collect(decl)
-            sa.bind(decl)
-            if isinstance(decl, ast.Import):
-                self.vm.import_(decl.ref.modname)
-            frameinfo = self.mod_scope.frameinfo
-            decl = self.new_compiler(sa, frameinfo).compile_decl(decl)
+            for name in names:
+                self.forget_name(self.mod_scope, name)
+            # <ai>collect all the declarations before binding any of them, like
+            # `ScopeAnalyzer.analyze` does.</ai>
+            for decl in decls:
+                sa.collect(decl)
+            for decl in decls:
+                sa.bind(decl)
+                if isinstance(decl, ast.Import):
+                    self.vm.import_(decl.ref.modname)
+            compiler = self.new_compiler(sa, self.mod_scope.frameinfo)
+            compiled = [compiler.compile_decl(decl) for decl in decls]
             self.sync(sa)
-            # <ai>the name may be defined already: we want a fresh slot for it.</ai>
-            self.modframe.reset_local(self.mod_scope.symbols[name].slot_name)
-            self.modframe.run_decl(decl)
+            for name in names:
+                # <ai>the name may be defined already: we want a fresh slot for it.</ai>
+                self.modframe.reset_local(self.mod_scope.symbols[name].slot_name)
+            self.modframe.run_decls(compiled)
 
     def is_first_global_assign(self, stmt: ast.Stmt) -> bool:
         """
@@ -324,11 +345,19 @@ class InteractiveFrame:
             return
 
         with self.transaction() as sa:
+            if isinstance(stmt, (ast.FuncDef, ast.ClassDef)):
+                # <ai>only in a `run` cell: `def` and `class` are statements.</ai>
+                self.forget_name(self.inter_scope, stmt.name)
             self.analyze_in_interactive(sa, stmt)
             frameinfo = self.inter_scope.frameinfo
             stmts = self.new_compiler(sa, frameinfo).compile_stmt(stmt)
             self.sync(sa)
             for s in stmts:
+                if isinstance(s, (ast.FuncDef, ast.ClassDef)):
+                    # <ai>the name may be defined already: we want a fresh slot.</ai>
+                    self.funcframe.reset_local(s.sym.slot_name)
+                if isinstance(s, ast.ClassDef):
+                    self.funcframe.fwdecl_ClassDef(s)
                 if isinstance(s, ast.StmtExpr):
                     wam = self.funcframe.run(self.funcframe.eval_expr, s.value)
                     self.display_maybe(wam)

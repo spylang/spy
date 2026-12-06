@@ -349,3 +349,152 @@ class TestInteractive:
         msg = format_error(excinfo.value, use_colors=False)
         assert "Traceback" not in msg
         assert "ParseError" in msg
+
+    def test_mod_cell_assign_is_global(self):
+        self.frame.mode = "mod"
+        self.run("x = 10")
+        self.run("def getx() -> int:\n    return x\n")
+        assert self.run("getx()") == ["10"]
+        assert self.run("x") == ["10"]
+
+    def test_mod_cell_redefine_global(self):
+        self.frame.mode = "mod"
+        self.run("x = 1")
+        self.run("x = 2")
+        assert self.run("x") == ["2"]
+
+    def test_mod_cell_annotated_assign(self):
+        self.frame.mode = "mod"
+        self.run("x: i32 = 5")
+        assert self.run("x") == ["5"]
+        with SPyError.raises("W_ParseError", match="must be initialized"):
+            self.run("y: i32")
+
+    def test_mod_cell_does_not_create_locals(self):
+        self.frame.mode = "mod"
+        self.run("x = 1")
+        self.frame.mode = "auto"
+        self.run("y = x + 1")
+        assert self.run("y") == ["2"]
+
+    def test_mod_cell_rejects_other_statements(self):
+        self.frame.mode = "mod"
+        with SPyError.raises("W_ParseError", match="only function and variable"):
+            self.run("for i in range(3):\n    print(i)\n")
+        with SPyError.raises("W_ParseError", match="only simple assignments"):
+            self.run("a, b = 1, 2")
+
+    def test_mod_cell_def_class_import(self):
+        self.frame.mode = "mod"
+        self.run("import math")
+        self.run("def f() -> float:\n    return math.sqrt(4.0)\n")
+        assert self.run("f()") == ["2.0"]
+        self.run("@struct\nclass P:\n    x: i32\n")
+        assert self.run("P(3).x") == ["3"]
+
+    def test_run_cell_assign_is_local(self):
+        self.frame.mode = "run"
+        self.run("var x = 1")
+        self.run("const y = 2")
+        self.frame.mode = "auto"
+        assert self.run("x + y") == ["3"]
+        self.run("def f() -> int:\n    return x\n")
+        with SPyError.raises("W_NameError"):
+            self.run("f()")
+
+    def test_run_cell_def_sees_locals(self):
+        self.frame.mode = "run"
+        self.run("N = 10")
+        self.run("def getN() -> int:\n    return N\n")
+        assert self.run("getN()") == ["10"]
+
+    def test_run_cell_redefine_def(self):
+        self.frame.mode = "run"
+        self.run("def foo() -> int:\n    return 1\n")
+        self.run("def foo() -> int:\n    return 2\n")
+        assert self.run("foo()") == ["2"]
+
+    def test_run_cell_class(self):
+        self.frame.mode = "run"
+        self.run("@struct\nclass P:\n    x: i32\n")
+        assert self.run("P(3).x") == ["3"]
+        self.run("@struct\nclass P:\n    x: i32\n    y: i32\n")
+        assert self.run("P(3, 4).y") == ["4"]
+
+    def test_run_cell_rejects_import_and_generics(self):
+        self.frame.mode = "run"
+        with SPyError.raises("W_ParseError", match="imports are not supported"):
+            self.run("import math")
+        with SPyError.raises("W_ParseError", match="generics are not supported"):
+            self.run("def ident[T](x: T) -> T:\n    return x\n")
+
+    def test_run_cell_failed_def_keeps_the_old_one(self):
+        self.frame.mode = "run"
+        self.run("def foo() -> int:\n    return 1\n")
+        with SPyError.raises("W_NameError"):
+            self.run("@struct\nclass foo:\n    x: undefined_type\n")
+        assert self.run("foo()") == ["1"]
+
+    def test_forward_reference_in_the_same_input(self):
+        src = """
+        def foo() -> int:
+            return bar()
+
+        def bar() -> int:
+            return 42
+        """
+        self.run(src)
+        assert self.run("foo()") == ["42"]
+
+    def test_forward_reference_to_a_type_in_the_same_input(self):
+        src = """
+        def mk() -> P:
+            return P(3)
+
+        @struct
+        class P:
+            x: i32
+        """
+        self.run(src)
+        assert self.run("mk().x") == ["3"]
+
+    def test_forward_reference_in_mod_cell(self):
+        self.frame.mode = "mod"
+        src = """
+        def foo() -> int:
+            return bar() + N
+
+        N = 1
+
+        def bar() -> int:
+            return 41
+        """
+        self.atomic(src)
+        assert self.run("foo()") == ["42"]
+
+    def test_forward_reference_does_not_cross_inputs(self):
+        self.run("def foo() -> int:\n    return bar()\n")
+        self.run("def bar() -> int:\n    return 42\n")
+        with SPyError.raises("W_NameError"):
+            self.run("foo()")
+
+    def test_failed_group_of_decls_keeps_the_old_definitions(self):
+        self.run("def foo() -> int:\n    return 1\n")
+        src = """
+        def foo() -> int:
+            return 2
+
+        @struct
+        class Q:
+            x: undefined_type
+        """
+        with SPyError.raises("W_NameError"):
+            self.run(src)
+        assert self.run("foo()") == ["1"]
+
+    def test_redefine_two_names_in_one_input(self):
+        self.run("def a() -> int:\n    return 1\n\ndef b() -> int:\n    return a()\n")
+        self.run(
+            "def a() -> int:\n    return 10\n\ndef b() -> int:\n    return a() + 1\n"
+        )
+        assert self.run("b()") == ["11"]

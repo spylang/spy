@@ -150,7 +150,7 @@ class W_Traceback(W_Object):
                 ModFrame.run.__code__,
                 ClassFrame.run.__code__,
                 DopplerFrame.redshift.__code__,
-                InteractiveModFrame.run_decl.__code__,
+                InteractiveModFrame.run_decls.__code__,
                 InteractiveFuncFrame.run.__code__,
             ):
                 # found an applevel frame
