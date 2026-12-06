@@ -22,8 +22,8 @@ try:
 except ImportError:
     HAVE_PYREPL = False
 
-PS1 = ">>> "
-PS2 = "... "
+PS1 = "🥸 >>> "
+PS2 = "  ...  "
 
 
 @dataclass
