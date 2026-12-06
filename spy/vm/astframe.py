@@ -649,8 +649,20 @@ class AbstractFrame:
         self.eval_expr(assign.expr)
 
     def exec_stmt_AssignUnpack(self, assign: ast.AssignUnpack) -> None:
-        # <ai>Unpacking uses the unroll protocol: each getter extracts one item, and
-        # we call it as `getter(value)`.</ai>
+        for stmt in self.desugar_AssignUnpack(assign):
+            self.exec_stmt(stmt)
+
+    def desugar_AssignUnpack(self, assign: ast.AssignUnpack) -> list[ast.AssignLocal]:
+        """
+        <ai>Desugar `a, b, c = value` into `a = getter0(value)`, `b = getter1(value)`,
+        etc., where the getters come from the unroll protocol.
+
+        It is shared by ASTFrame and DopplerFrame, which executes/shifts the returned
+        statements. It evaluates `assign.value` to find out its type: this is fine
+        because it's guaranteed to be a NameLocalDirect, so it is side-effect-free and
+        we can evaluate it multiple times. See test_tuple::test_unpacking_side_effects
+        and ASTCompiler.compile_stmt_Assign.</ai>
+        """
         loc = assign.value.loc
         wam_value = self.eval_expr(assign.value)
         w_it = self.vm.unroll(wam_value)
@@ -678,9 +690,7 @@ class AbstractFrame:
             err.add("error", f"got {got} {got_values}", assign.value.loc)
             raise err
 
-        # NOTE: there we evaluate target.value multiple times, but it's fine because
-        # it's guaranteed to be a NameLocalDirect, so side-effects-free. See
-        # test_tuple::test_unpacking_side_effects and ASTCompiler.compile_stmt_Assign.
+        stmts: list[ast.AssignLocal] = []
         for target, w_getter in zip(assign.targets, getters_w):
             call = ast.Call(
                 loc=loc,
@@ -693,7 +703,8 @@ class AbstractFrame:
                 sym=self.frameinfo.lookup(target.value),
                 value=call,
             )
-            self.eval_expr_AssignExprLocal(assign_expr)
+            stmts.append(ast.AssignLocal(loc=target.loc, expr=assign_expr))
+        return stmts
 
     def _const_node(self, loc: Loc, w_val: W_Object) -> ast.Const:
         return ast.Const(loc=loc, w_val=w_val, w_T=self.vm.dynamic_type(w_val))

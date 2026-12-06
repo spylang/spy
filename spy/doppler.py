@@ -160,6 +160,12 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
+    elif isinstance(w_val, W_MetaArg):
+        # <ai>interp-level only: it shows up when unpacking an interp_tuple of
+        # MetaArgs, e.g. `m0, m1 = args_m` in a metafunc. The getter returns it as a
+        # closure constant, and it never survives redshifting.</ai>
+        res = ast.Const(loc, w_val, w_T=w_T)
+
     elif isinstance(w_val, W_UnrollIterator):
         # interp-level only: it is consumed by `for x in unroll(seq)` and it never
         # survives redshifting
@@ -395,10 +401,10 @@ class DopplerFrame(ASTFrame):
         return [assign.replace(expr=new_expr)]
 
     def shift_stmt_AssignUnpack(self, unpack: ast.AssignUnpack) -> list[ast.Stmt]:
-        self.exec_stmt(unpack)
-        newtargets = [target.as_typed_node() for target in unpack.targets]
-        newvalue = self.shifted_expr[unpack.value]
-        return [unpack.replace(targets=newtargets, value=newvalue)]
+        res: list[ast.Stmt] = []
+        for stmt in self.desugar_AssignUnpack(unpack):
+            res += self.shift_stmt(stmt)
+        return res
 
     def shift_stmt_SetAttr(self, node: ast.SetAttr) -> list[ast.Stmt]:
         self.exec_stmt(node)
