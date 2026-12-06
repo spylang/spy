@@ -40,6 +40,11 @@ class TBEntry:
 
     @property
     def kind(self) -> FrameKind:
+        # <ai>the frames of the REPL are subclasses with other names: they say
+        # explicitly which kind they are.</ai>
+        tb_kind: Optional[FrameKind] = getattr(self.spyframe, "tb_kind", None)
+        if tb_kind is not None:
+            return tb_kind
         k = self.spyframe.__class__.__name__.lower()
         assert k in FrameKind.__args__  # type: ignore
         return k  # type: ignore
@@ -99,6 +104,7 @@ class W_Traceback(W_Object):
         from spy.doppler import DopplerFrame
         from spy.vm.astframe import ASTFrame
         from spy.vm.classframe import ClassFrame
+        from spy.vm.interactiveframe import InteractiveFuncFrame, InteractiveModFrame
         from spy.vm.modframe import ModFrame
 
         # Imagine to have this SPy code:
@@ -144,6 +150,8 @@ class W_Traceback(W_Object):
                 ModFrame.run.__code__,
                 ClassFrame.run.__code__,
                 DopplerFrame.redshift.__code__,
+                InteractiveModFrame.run_decls.__code__,
+                InteractiveFuncFrame.run.__code__,
             ):
                 # found an applevel frame
                 spyframe = frame.f_locals["self"]

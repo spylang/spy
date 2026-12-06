@@ -53,16 +53,7 @@ class ModFrame(AbstractFrame):
                 self.fwdecl_ClassDef(decl.classdef)
 
         for decl in self.mod.decls:
-            if isinstance(decl, ast.Import):
-                self.exec_Import(decl)
-            elif isinstance(decl, (ast.GlobalFuncDef, ast.GlobalGenericFuncDef)):
-                self.exec_stmt(decl.funcdef)
-            elif isinstance(decl, (ast.GlobalClassDef, ast.GlobalGenericClassDef)):
-                self.exec_stmt(decl.classdef)
-            elif isinstance(decl, ast.GlobalVarDef):
-                self.exec_GlobalVarDef(decl)
-            else:
-                assert False
+            self.exec_decl(decl)
         #
         # call the __INIT__, if present
         w_init = self.w_mod.getattr_maybe(self.vm, "__INIT__")
@@ -79,13 +70,27 @@ class ModFrame(AbstractFrame):
         #
         return self.w_mod
 
+    def exec_decl(self, decl: ast.Decl) -> None:
+        if isinstance(decl, ast.Import):
+            self.exec_Import(decl)
+        elif isinstance(decl, (ast.GlobalFuncDef, ast.GlobalGenericFuncDef)):
+            self.exec_stmt(decl.funcdef)
+        elif isinstance(decl, (ast.GlobalClassDef, ast.GlobalGenericClassDef)):
+            self.exec_stmt(decl.classdef)
+        elif isinstance(decl, ast.GlobalVarDef):
+            self.exec_GlobalVarDef(decl)
+        else:
+            assert False
+
     def exec_GlobalVarDef(self, decl: ast.GlobalVarDef) -> None:
         vardef = decl.vardef
         sym = vardef.sym
         # module-level names are not mangled, so slot_name == src_name and can be
         # used both as the runtime slot and as the module attribute / FQN name.
         varname = sym.slot_name
-        fqn = self.ns.join(varname)
+        # <ai>get_unique_FQN is a no-op in a normal module. It matters for the REPL,
+        # which can define the same global name more than once.</ai>
+        fqn = self.vm.get_unique_FQN(self.ns.join(varname))
         assert sym.frame_depth == 0, "module assign to name declared outside?"
 
         # evaluate the right side of the vardef

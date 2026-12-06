@@ -7,7 +7,7 @@ import re
 import textwrap
 from ctypes import c_float as float32
 from types import NoneType
-from typing import NoReturn, Optional, cast
+from typing import Literal, NoReturn, Optional, cast
 
 import fixedint
 from fixedint.base import FixedInt
@@ -19,6 +19,9 @@ from spy.fqn import FQN
 from spy.location import Loc
 from spy.magic_py_parse import magic_py_parse
 from spy.util import magic_dispatch
+
+# <ai>Where the REPL puts the statements which it reads, see `Parser.parse_interactive`.</ai>
+InteractiveMode = Literal["auto", "mod", "run"]
 
 
 def is_py_Name(py_expr: py_ast.expr, expected: str) -> bool:
@@ -112,6 +115,131 @@ class Parser:
                 py_mod.body[1].loc,
             )
         return self.from_py_stmt(py_mod.body[0])
+
+    def parse_interactive(
+        self, mode: "InteractiveMode" = "auto"
+    ) -> list[spy.ast.Decl | spy.ast.Stmt]:
+        """
+        <ai>Parse a chunk of source typed at the REPL.
+
+        Return a list of items: module-level `Decl` nodes, which the REPL runs like a
+        module body, and `Stmt` nodes, which it runs inside its `_interactive`
+        function. `mode` decides which statement becomes which kind of item:
+
+          - "auto": `def`, `class`, `import` and explicit `var`/`const` definitions
+            are `Decl`, everything else is a `Stmt`;
+
+          - "mod": a `mod` cell. It contains declarations, which go to the module,
+            like in a module. Assignments are global definitions, and the other
+            statements are errors. An expression is still a `Stmt`, else we could
+            not look at a value;
+
+          - "run": a `run` cell. It contains statements, which go to `_interactive`,
+            like in a function body: every statement is a `Stmt`, including `def`
+            and `class`.</ai>
+        """
+        py_mod, src2 = magic_py_parse(self.src, self.filename)
+        assert isinstance(py_mod, py_ast.Module)
+        py_mod.compute_all_locs(self.filename, src2)
+        items: list[spy.ast.Decl | spy.ast.Stmt] = []
+        for py_stmt in py_mod.body:
+            if mode == "run":
+                items.append(self._interactive_function_stmt(py_stmt))
+                continue
+            decls = self._interactive_decls_maybe(py_stmt)
+            if decls is not None:
+                items += decls
+            elif mode == "mod":
+                items.append(self._interactive_module_item(py_stmt))
+            else:
+                items.append(self._interactive_auto_item(py_stmt))
+        return items
+
+    def _interactive_decls_maybe(
+        self, py_stmt: py_ast.stmt
+    ) -> Optional[list[spy.ast.Decl]]:
+        # <ai>`def`, `class` and `import` are always module-level declarations, unless
+        # the mode is "run".</ai>
+        if isinstance(py_stmt, py_ast.FunctionDef):
+            funcdef = self.from_py_stmt_FunctionDef(py_stmt)
+            if isinstance(funcdef, spy.ast.GenericFuncDef):
+                return [spy.ast.GlobalGenericFuncDef(funcdef.loc, funcdef)]
+            return [spy.ast.GlobalFuncDef(funcdef.loc, funcdef)]
+        elif isinstance(py_stmt, py_ast.ClassDef):
+            classdef = self.from_py_stmt_ClassDef(py_stmt)
+            if isinstance(classdef, spy.ast.GenericClassDef):
+                return [spy.ast.GlobalGenericClassDef(classdef.loc, classdef)]
+            return [spy.ast.GlobalClassDef(classdef.loc, classdef)]
+        elif isinstance(py_stmt, py_ast.Import):
+            return list(self.from_py_Import(py_stmt))
+        elif isinstance(py_stmt, py_ast.ImportFrom):
+            return list(self.from_py_ImportFrom(py_stmt))
+        return None
+
+    def _interactive_auto_item(
+        self, py_stmt: py_ast.stmt
+    ) -> spy.ast.Decl | spy.ast.Stmt:
+        stmt: spy.ast.Stmt
+        if isinstance(py_stmt, py_ast.AnnAssign):
+            stmt = self.from_py_AnnAssign(py_stmt)
+        else:
+            stmt = self.from_py_stmt(py_stmt)
+        # <ai>an explicit `var`/`const` is a module-level definition; a bare `x = ...`
+        # or `x: T = ...` is a local of `_interactive`.</ai>
+        if isinstance(stmt, spy.ast.VarDef) and stmt.kind is not None:
+            return self._interactive_global_vardef(stmt)
+        return stmt
+
+    def _interactive_module_item(
+        self, py_stmt: py_ast.stmt
+    ) -> spy.ast.Decl | spy.ast.Stmt:
+        if isinstance(py_stmt, py_ast.AnnAssign):
+            return self._interactive_global_vardef(self.from_py_AnnAssign(py_stmt))
+        elif isinstance(py_stmt, py_ast.Assign):
+            if not (
+                len(py_stmt.targets) == 1
+                and isinstance(py_stmt.targets[0], py_ast.Name)
+            ):
+                self.error(
+                    "only simple assignments are allowed at global scope",
+                    "this is not allowed here",
+                    py_stmt.loc,
+                )
+            vardef = self.from_py_global_Assign(py_stmt)
+            return spy.ast.GlobalVarDef(py_stmt.loc, vardef)
+        elif isinstance(py_stmt, py_ast.Expr):
+            return self.from_py_stmt(py_stmt)
+        msg = "only function and variable definitions are allowed at global scope"
+        self.error(msg, "this is not allowed here", py_stmt.loc)
+
+    def _interactive_function_stmt(self, py_stmt: py_ast.stmt) -> spy.ast.Stmt:
+        if isinstance(py_stmt, (py_ast.Import, py_ast.ImportFrom)):
+            self.error(
+                "imports are not supported in a `run` cell",
+                "use a `mod` cell to import",
+                py_stmt.loc,
+            )
+        stmt: spy.ast.Stmt
+        if isinstance(py_stmt, py_ast.AnnAssign):
+            stmt = self.from_py_AnnAssign(py_stmt)
+        else:
+            stmt = self.from_py_stmt(py_stmt)
+        if isinstance(stmt, (spy.ast.GenericFuncDef, spy.ast.GenericClassDef)):
+            self.error(
+                "generics are not supported in a `run` cell",
+                "use a `mod` cell to define generics",
+                py_stmt.loc,
+            )
+        return stmt
+
+    def _interactive_global_vardef(self, vardef: spy.ast.VarDef) -> spy.ast.Decl:
+        if vardef.value is None:
+            self.error(
+                "global variables must be initialized",
+                "this has no value",
+                vardef.loc,
+            )
+        return spy.ast.GlobalVarDef(vardef.loc, vardef)
 
     def error(self, primary: str, secondary: str, loc: Loc) -> NoReturn:
         raise SPyError.simple("W_ParseError", primary, secondary, loc)
