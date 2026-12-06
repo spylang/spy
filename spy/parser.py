@@ -113,6 +113,56 @@ class Parser:
             )
         return self.from_py_stmt(py_mod.body[0])
 
+    def parse_interactive(self) -> list[spy.ast.Decl | spy.ast.Stmt]:
+        """
+        <ai>Parse a chunk of source typed at the REPL.
+
+        Return a list of items. `def`, `class`, `import` and explicit `var`/`const`
+        definitions become module-level `Decl` nodes. All the other statements stay
+        `Stmt` nodes. The REPL runs the first kind like a module body, and the second
+        kind inside its `_interactive` function.</ai>
+        """
+        py_mod, src2 = magic_py_parse(self.src, self.filename)
+        assert isinstance(py_mod, py_ast.Module)
+        py_mod.compute_all_locs(self.filename, src2)
+        items: list[spy.ast.Decl | spy.ast.Stmt] = []
+        for py_stmt in py_mod.body:
+            if isinstance(py_stmt, py_ast.FunctionDef):
+                funcdef = self.from_py_stmt_FunctionDef(py_stmt)
+                if isinstance(funcdef, spy.ast.GenericFuncDef):
+                    items.append(spy.ast.GlobalGenericFuncDef(funcdef.loc, funcdef))
+                else:
+                    items.append(spy.ast.GlobalFuncDef(funcdef.loc, funcdef))
+            elif isinstance(py_stmt, py_ast.ClassDef):
+                classdef = self.from_py_stmt_ClassDef(py_stmt)
+                if isinstance(classdef, spy.ast.GenericClassDef):
+                    items.append(spy.ast.GlobalGenericClassDef(classdef.loc, classdef))
+                else:
+                    items.append(spy.ast.GlobalClassDef(classdef.loc, classdef))
+            elif isinstance(py_stmt, py_ast.Import):
+                items += self.from_py_Import(py_stmt)
+            elif isinstance(py_stmt, py_ast.ImportFrom):
+                items += self.from_py_ImportFrom(py_stmt)
+            elif isinstance(py_stmt, py_ast.AnnAssign):
+                items.append(self._interactive_vardef(self.from_py_AnnAssign(py_stmt)))
+            else:
+                stmt = self.from_py_stmt(py_stmt)
+                items.append(self._interactive_vardef(stmt))
+        return items
+
+    def _interactive_vardef(self, stmt: spy.ast.Stmt) -> spy.ast.Decl | spy.ast.Stmt:
+        # <ai>an explicit `var`/`const` is a module-level definition; a bare `x = ...`
+        # or `x: T = ...` is a local of `_interactive`.</ai>
+        if isinstance(stmt, spy.ast.VarDef) and stmt.kind is not None:
+            if stmt.value is None:
+                self.error(
+                    "global variables must be initialized",
+                    "this has no value",
+                    stmt.loc,
+                )
+            return spy.ast.GlobalVarDef(stmt.loc, stmt)
+        return stmt
+
     def error(self, primary: str, secondary: str, loc: Loc) -> NoReturn:
         raise SPyError.simple("W_ParseError", primary, secondary, loc)
 
