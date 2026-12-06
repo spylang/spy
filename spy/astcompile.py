@@ -317,23 +317,33 @@ class ASTCompiler:
             return [assign]
 
         elif isinstance(stmt.target, ast.UnpackTarget):
+            #   a, b, c = value
+            # becomes:
+            #   _$t = value
+            #   a, b, c = _$t
+            #
+            # This is needed to avoid evaluating `value` multiple times, in case it has
+            # side effects.  See test_tuple.py::test_unpacking_side_effects
+            #
             # TODO: support nested unpack targets (e.g. (a, (b, c)) = ...)
+            assert self.sa is not None
             targets = []
             for t in stmt.target.targets:
                 if not isinstance(t, ast.SingleTarget):
                     raise WIP("nested unpack targets are not supported yet")
                 name = t.name
-                assert self.sa is not None
                 sym = self.sa.get_resolved_sym((name, "target"))
                 name = ast.StrLiteral(name.loc, sym.slot_name)
                 targets.append(name)
-            return [
-                ast.AssignUnpack(
-                    loc=stmt.loc,
-                    targets=targets,
-                    value=self.compile_expr(stmt.value),
-                )
-            ]
+            value_loc = stmt.value.loc.replace(colorize=False)
+            tmp_sym = self.sa.get_resolved_sym((stmt, "_$t"))
+            spill = self.make_assign_temp(loc=value_loc, sym=tmp_sym, val=stmt.value)
+            unpack = ast.AssignUnpack(
+                loc=stmt.loc,
+                targets=targets,
+                value=ast.NameLocalDirect(stmt.value.loc, tmp_sym),
+            )
+            return [spill, unpack]
 
         else:
             assert False

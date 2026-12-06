@@ -1267,6 +1267,13 @@ class ScopeAnalyzer:
 
     def bind_Assign(self, assign: ast.Assign) -> None:
         self.bind(assign.value)
+        if isinstance(assign.target, ast.UnpackTarget):
+            # according di ASTCompiler.compile_stmt_Assign:
+            #   a, b, c = value
+            # becomes:
+            #   _$t = value
+            #   a, b, c = _$t
+            self.create_new_temp_local(assign, "_$t", "const")
         for tgt in assign.target.flatten():
             self.resolve_write((tgt, "target"), tgt.value, tgt.loc)
 

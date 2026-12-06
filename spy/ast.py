@@ -1095,7 +1095,7 @@ class AssignCell(Stmt):
 @astnode(">= astcompiled")
 class AssignUnpack(Stmt):
     targets: Sequence[StrLiteral]
-    value: Expr
+    value: NameLocalDirect
 
 
 # ==== /Assign family ====

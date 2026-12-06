@@ -687,6 +687,9 @@ class AbstractFrame:
             err.add("error", f"got {got} {got_values}", assign.value.loc)
             raise err
 
+        # NOTE: there we evaluate target.value multiple times, but it's fine because
+        # it's guaranteed to be a NameLocalDirect, so side-effects-free. See
+        # test_tuple::test_unpacking_side_effects and ASTCompiler.compile_stmt_Assign.
         for i, target in enumerate(assign.targets):
             getitem = ast.GetItem(
                 loc=assign.value.loc,

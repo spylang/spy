@@ -465,7 +465,8 @@ class TestSPyBackend(CompilerTest):
         """
         expected = """
         def foo() -> None:
-            a$0, b$0, c$0 = x
+            _$t$0 = x
+            a$0, b$0, c$0 = _$t$0
         """
         self.compile(src)
         self.assert_dump(expected)
