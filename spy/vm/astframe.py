@@ -649,29 +649,20 @@ class AbstractFrame:
         self.eval_expr(assign.expr)
 
     def exec_stmt_AssignUnpack(self, assign: ast.AssignUnpack) -> None:
-        wam_tup = self.eval_expr(assign.value)
-        w_T = wam_tup.w_static_T
-
-        is_interp_tuple = w_T is SPY.w_interp_tuple
-        is_stdlib_tuple = self.vm.is_tuple_type(w_T)
-        if not (is_interp_tuple or is_stdlib_tuple):
-            t = wam_tup.w_static_T.fqn.human_name(self.vm)
-            err = SPyError(
-                "W_TypeError",
-                f"`{t}` does not support unpacking",
-            )
-            err.add("error", f"this is `{t}`", assign.value.loc)
+        # <ai>Unpacking uses the unroll protocol: each getter extracts one item, and
+        # we call it as `getter(value)`.</ai>
+        loc = assign.value.loc
+        wam_value = self.eval_expr(assign.value)
+        w_it = self.vm.unroll(wam_value)
+        if w_it is None:
+            t = wam_value.w_static_T.fqn.human_name(self.vm)
+            err = SPyError("W_TypeError", f"`{t}` does not support unpacking")
+            err.add("error", f"this is `{t}`", loc)
             raise err
-
-        if is_interp_tuple:
-            w_tup = wam_tup.w_val
-            assert isinstance(w_tup, W_InterpTuple)
-            got = len(w_tup.items_w)
-        else:
-            assert isinstance(w_T, W_StructType)
-            got = len(list(w_T.iterfields_w()))
+        getters_w = w_it.getters_w
 
         exp = len(assign.targets)
+        got = len(getters_w)
         if exp != got:
             targets_loc = Loc.combine(
                 start=assign.targets[0].loc,
@@ -690,19 +681,22 @@ class AbstractFrame:
         # NOTE: there we evaluate target.value multiple times, but it's fine because
         # it's guaranteed to be a NameLocalDirect, so side-effects-free. See
         # test_tuple::test_unpacking_side_effects and ASTCompiler.compile_stmt_Assign.
-        for i, target in enumerate(assign.targets):
-            getitem = ast.GetItem(
-                loc=assign.value.loc,
-                value=assign.value,
-                args=[ast.Literal(loc=assign.value.loc, value=i)],
+        for target, w_getter in zip(assign.targets, getters_w):
+            call = ast.Call(
+                loc=loc,
+                func=self._const_node(loc, w_getter),
+                args=[assign.value],
             )
             assign_expr = ast.AssignExprLocal(
                 loc=target.loc,
                 target=target,
                 sym=self.frameinfo.lookup(target.value),
-                value=getitem,
+                value=call,
             )
             self.eval_expr_AssignExprLocal(assign_expr)
+
+    def _const_node(self, loc: Loc, w_val: W_Object) -> ast.Const:
+        return ast.Const(loc=loc, w_val=w_val, w_T=self.vm.dynamic_type(w_val))
 
     def exec_stmt_AugAssign(self, node: ast.AugAssign) -> None:
         # XXX: eventually we want to support things like __IADD__ etc, but for
