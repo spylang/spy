@@ -65,7 +65,7 @@ async def repl(args: Repl_Args) -> None:
     frame = InteractiveFrame(vm)
     print("SPy REPL. Press Ctrl-D to exit.")
     if HAVE_PYREPL and sys.stdin.isatty():
-        print("Ctrl-X switches between auto, mod cell and run cell.")
+        print("Shift-Tab (or Ctrl-X) switches between auto, mod cell and run cell.")
         print(
             "In a cell, Enter adds a line (twice to dedent) and Alt-Enter runs the cell."
         )
@@ -80,12 +80,15 @@ def run_source(frame: InteractiveFrame, source: str) -> None:
 
     In the "mod" and "run" modes the source is a cell: it runs as one
     transaction, so if a statement fails, none of the others has any effect on the
-    scopes.</ai>
+    scopes. After a cell, whether it worked or not, the mode goes back to "auto".</ai>
     """
     try:
         frame.run(source, atomic=frame.mode != "auto")
     except SPyError as e:
         print(format_error(e, use_colors=sys.stdout.isatty()))
+    finally:
+        frame.mode = "auto"
+        sys.ps1, sys.ps2 = prompts_for("auto")
 
 
 class SPyCompile:
@@ -111,6 +114,8 @@ class SPyCompile:
 
 
 def run_pyrepl(frame: InteractiveFrame) -> None:
+    modes = HistoryModes(frame)
+
     class SPyConsole(InteractiveColoredConsole):  # type: ignore
         def runsource(
             self, source: str, filename: str = "<stdin>", symbol: str = "single"
@@ -118,13 +123,14 @@ def run_pyrepl(frame: InteractiveFrame) -> None:
             # <ai>pyrepl decides by itself when the input is complete, and it asserts
             # that we do not ask for more lines.</ai>
             if source.strip():
+                modes.remember(source)
                 run_source(frame, source)
             return False
 
     sys.ps1, sys.ps2 = prompts_for(frame.mode)
     console = SPyConsole(locals={}, filename="<stdin>")
     console.compile = SPyCompile()
-    install_keybindings(frame, console)
+    install_keybindings(frame, console, modes)
     run_multiline_interactive_console(console)
 
 
@@ -141,11 +147,51 @@ def run_pyrepl(frame: InteractiveFrame) -> None:
 RUN_CELL_KEYS = (r"\<f5>", r"\x1b[13;5u", r"\x1b[27;5;13~")
 
 
-def install_keybindings(frame: InteractiveFrame, console: Any) -> None:
+class HistoryModes:
+    """
+    <ai>Remember the mode of each input, so that the history brings back the mode with
+    the text. When you press Up on a cell, the REPL goes to the mode in which the cell
+    was typed, and you can edit it and run it again.
+
+    The history of pyrepl is a list of strings, so we cannot store the mode there. We
+    keep a dict from the text to the mode. The history from a previous session has no
+    modes: its entries are "auto".</ai>
+    """
+
+    frame: InteractiveFrame
+    by_text: dict[str, InteractiveMode]
+    # <ai>the mode of the entries which the user is looking at, by the index in the
+    # history. The reader does the same with the text which the user edits: an entry
+    # can have been changed to another mode while it is edited, and the line which
+    # the user is typing is not in the history yet.</ai>
+    transient: dict[int, InteractiveMode]
+
+    def __init__(self, frame: InteractiveFrame) -> None:
+        self.frame = frame
+        self.by_text = {}
+        self.transient = {}
+
+    @staticmethod
+    def key(text: str) -> str:
+        return text.rstrip()
+
+    def remember(self, source: str) -> None:
+        self.by_text[self.key(source)] = self.frame.mode
+
+    def mode_of(self, index: int, text: str) -> InteractiveMode:
+        mode = self.transient.get(index)
+        if mode is None:
+            mode = self.by_text.get(self.key(text), "auto")
+        return mode
+
+
+def install_keybindings(
+    frame: InteractiveFrame, console: Any, modes: HistoryModes
+) -> None:
     """
     <ai>Add the keys of the REPL to pyrepl:
 
-      - Ctrl-X switches `frame.mode` and redraws the prompt;
+      - Ctrl-X and Shift-Tab switch `frame.mode` and redraw the prompt;
 
       - Enter adds a line in the "mod" and "run" cells, instead of running the
         input: you edit a cell, like in a notebook. In the "auto" mode Enter
@@ -160,18 +206,20 @@ def install_keybindings(frame: InteractiveFrame, console: Any) -> None:
     suspends us.</ai>
     """
 
+    def set_mode(r: Any, mode: InteractiveMode) -> None:
+        frame.mode = mode
+        ps1, ps2 = prompts_for(mode)
+        # <ai>`sys.ps1` and `sys.ps2` are for the next inputs. The reader has its own
+        # copy for the input which the user is editing. It uses the names which
+        # `multiline_input` gives them.</ai>
+        sys.ps1, sys.ps2 = ps1, ps2
+        r.ps1 = r.ps2 = ps1
+        r.ps3 = ps2
+        r.dirty = True
+
     class switch_scope(Command):  # type: ignore
         def do(self) -> None:
-            frame.mode = next_mode(frame.mode)
-            ps1, ps2 = prompts_for(frame.mode)
-            # <ai>`sys.ps1` and `sys.ps2` are for the next inputs. The reader has its
-            # own copy for the input which the user is editing. It uses the names
-            # which `multiline_input` gives them.</ai>
-            sys.ps1, sys.ps2 = ps1, ps2
-            r = self.reader
-            r.ps1 = r.ps2 = ps1
-            r.ps3 = ps2
-            r.dirty = True
+            set_mode(self.reader, next_mode(frame.mode))
 
     class smart_enter(maybe_accept):  # type: ignore
         def do(self) -> None:
@@ -209,6 +257,24 @@ def install_keybindings(frame: InteractiveFrame, console: Any) -> None:
     # before. `_setup` does nothing the second time.</ai>
     _setup(console.locals)
     reader = _get_reader()
+
+    # <ai>Up, Down and the search in the history call `select_item`: we wrap it, to set
+    # the mode of the entry which it selects. `prepare` runs at the start of each
+    # input.</ai>
+    orig_select_item = reader.select_item
+    orig_prepare = reader.prepare
+
+    def select_item(i: int) -> None:
+        modes.transient[reader.historyi] = frame.mode
+        orig_select_item(i)
+        set_mode(reader, modes.mode_of(i, reader.get_unicode()))
+
+    def prepare() -> None:
+        modes.transient.clear()
+        orig_prepare()
+
+    reader.select_item = select_item
+    reader.prepare = prepare
     reader.commands["switch-scope"] = switch_scope
     reader.commands["smart-enter"] = smart_enter
     # <ai>Ctrl-X is the prefix of the default Ctrl-X Ctrl-U (upcase-region): the two
@@ -217,6 +283,9 @@ def install_keybindings(frame: InteractiveFrame, console: Any) -> None:
         (spec, cmd) for spec, cmd in reader.keymap if spec != r"\C-x\C-u"
     )
     reader.bind(r"\C-x", "switch-scope")
+    # <ai>Shift-Tab. pyrepl has no name for it, so we bind the sequence which most
+    # terminals send ("backtab"). Ctrl-X works in all the terminals.</ai>
+    reader.bind(r"\x1b[Z", "switch-scope")
     # <ai>The terminal turns the Enter key into "\n". The other two are for the
     # terminals where it stays "\r".</ai>
     for spec in (r"\n", r"\<return>", r"\C-m"):
