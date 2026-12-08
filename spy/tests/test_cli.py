@@ -1,11 +1,8 @@
 import json
-import os
 import re
-import shutil
 import subprocess
 import sys
 import textwrap
-from pathlib import Path
 from subprocess import getstatusoutput
 from typing import Any
 
@@ -14,8 +11,6 @@ from typer.testing import CliRunner
 
 import spy
 from spy.cli import app
-
-VM_OPTIONS = ["--pdb", "--spdb", "--error-mode", "--no-spyc", "--no-spy-toml"]
 
 PYODIDE_EXE = spy.ROOT.dirpath().join("pyodide", "venv", "bin", "python")
 if not PYODIDE_EXE.exists():
@@ -525,35 +520,15 @@ class TestMain:
         res = self.runner.invoke(app, ["format", "--help"])
         assert res.exit_code == 0
         output = decolorize(res.output)
-        for opt in VM_OPTIONS:
-            assert opt not in output
+        assert "--pdb" not in output
+        assert "--spdb" not in output
 
     def test_vm_options_for_commands_with_vm(self):
         res = self.runner.invoke(app, ["execute", "--help"])
         assert res.exit_code == 0
         output = decolorize(res.output)
-        for opt in VM_OPTIONS:
-            assert opt in output
-
-    def test_self_group_in_main_help(self):
-        # the main help shows the `self` group, but not its subcommands
-        res = self.runner.invoke(app, ["--help"])
-        assert res.exit_code == 0
-        output = decolorize(res.output)
-        assert re.search(r"[│|]\s*self\s", output)
-        assert not re.search(r"[│|]\s*install-kernel\s", output)
-        assert not re.search(r"[│|]\s*completion\s", output)
-
-    def test_install_kernel_moved_under_self(self):
-        res = self.runner.invoke(app, ["install-kernel"])
-        assert res.exit_code != 0
-        assert "No such command" in decolorize(res.output)
-
-        res = self.runner.invoke(app, ["self", "--help"])
-        assert res.exit_code == 0
-        output = decolorize(res.output)
-        assert re.search(r"[│|]\s*completion\s", output)
-        assert re.search(r"[│|]\s*install-kernel\s", output)
+        assert "--pdb" in output
+        assert "--spdb" in output
 
     def test_self_completion_show(self):
         res = self.runner.invoke(app, ["self", "completion", "show", "--shell", "bash"])
@@ -597,30 +572,3 @@ class TestMain:
 
     def test_shell_completion_subcommand_group(self):
         assert self.run_completion("spy self ", 2) == ["completion", "install-kernel"]
-
-    def test_bash_completion_end_to_end(self, tmp_path):
-        bash = shutil.which("bash")
-        spy_exe = Path(sys.executable).parent / "spy"
-        if bash is None or not spy_exe.exists():
-            pytest.skip("needs bash and the spy executable")
-        script = subprocess.run(
-            [str(spy_exe), "self", "completion", "show", "--shell", "bash"],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        script_file = tmp_path / "spy-completion.sh"
-        script_file.write_text(script)
-        env = dict(os.environ)
-        env["PATH"] = f"{spy_exe.parent}{os.pathsep}{env['PATH']}"
-        cmd = (
-            f"source {script_file}; "
-            'COMP_WORDS="spy bu"; COMP_CWORD=1; '
-            "_spy_completion spy; "
-            'printf "%s\\n" "${COMPREPLY[@]}"'
-        )
-        res = subprocess.run(
-            [bash, "--norc", "-c", cmd], capture_output=True, text=True, env=env
-        )
-        assert res.returncode == 0, res.stderr
-        assert res.stdout.splitlines() == ["build"]

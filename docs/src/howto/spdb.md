@@ -22,6 +22,7 @@ def factorial(n: i32) -> i32:
     breakpoint()
     return res
 
+
 def main() -> None:
     print(factorial(5))
 ```

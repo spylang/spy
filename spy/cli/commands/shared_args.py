@@ -12,9 +12,9 @@ from spy.doppler import ErrorMode
 class Base_Args:
     """
     Base class of the arguments of every spy command. It has no option of its
-    own: a command which does not use the VM (`format`, `cleanup`, `pyparse`,
-    `self install-kernel`) inherits directly from it, so that it does not show
-    options which would have no effect.
+    own: a command which does not use the VM (`format`, `cleanup`, ...)
+    inherits directly from it, so that it does not show options which would
+    have no effect.
     """
 
 
@@ -22,7 +22,7 @@ class Base_Args:
 class VM_Args(Base_Args):
     """
     Options of the commands which create a VM and run, analyze or compile SPy
-    code (`execute`, `build`, `repl`, `parse`, ...).
+    code (`execute`, `build`, `parse`, ...).
     """
 
     pdb: Annotated[

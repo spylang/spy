@@ -1,0 +1,57 @@
+"""
+Things to notice:
+  - `T.__fields__` lets use to programmatically know the fields of a struct
+
+  - inside `_dump`, `unroll(T.__fields__)` generates a COPY of the loop body,
+    specialized for every field. Inside the body, the `fname` is blue and fully known.
+
+`dump[Point]` is redshifted more or less to this:
+
+def _dump(obj: Point) -> None:
+    print("Point:")
+    if True:  # unrolled #0
+        fval = obj.x
+        print(f"    x = {fval}")
+    if True:  # unrolled #1
+        fval = obj.y
+        print(f"    y = {fval}")
+
+The actual output of redshift is much less readable because the logic to build the
+f-string is inlined in the output.
+"""
+
+from operator import OpSpec
+
+
+@struct
+class Point:
+    x: int
+    y: int
+
+
+@struct
+class Person:
+    name: str
+    age: int
+
+
+def _dump[T](obj: T) -> None:
+    print(f"{T.__name__}:")
+    for fname in unroll(T.__fields__):
+        # thanks to unroll fname is blue, so we can freely use to call `getattr`
+        fval = getattr(obj, fname)
+        print(f"    {fname} = {fval}")
+
+
+@blue.metafunc
+def dump(m_obj):
+    # this is just a convenience to automatically deduct the type from the argument
+    T = m_obj.static_type
+    return OpSpec(_dump[T])
+
+
+def main() -> None:
+    a = Point(1, 2)
+    b = Person("Guido", 21)
+    dump(a)
+    dump(b)

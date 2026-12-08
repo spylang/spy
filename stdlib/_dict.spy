@@ -310,7 +310,7 @@ def dict(Key, Value):
             while i <= data.length:
                 if i > 1:
                     sb.append(", ")
-                # copy to locals: repr() needs values, not gc_refs
+                # repr() needs values, not gc_refs
                 key: Key = data.entries[i].key
                 value: Value = data.entries[i].value
                 sb.append(repr(key))

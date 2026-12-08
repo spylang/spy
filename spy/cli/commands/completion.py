@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal, Optional
 
 import click
+import shellingham
 from typer import Argument, Option
 from typer.completion import Shells, get_completion_script, install
 
@@ -32,16 +33,16 @@ class Completion_Args(Base_Args):
 
 
 def detect_shell() -> str:
-    shell = ""
     try:
-        import shellingham
-
         shell, _ = shellingham.detect_shell()
-    except Exception:
-        pass
-    if shell not in SHELLS:
+    except shellingham.ShellDetectionFailure:
         raise click.ClickException(
             "could not detect the current shell; "
+            f"please pass --shell explicitly (one of: {', '.join(SHELLS)})"
+        ) from None
+    if shell not in SHELLS:
+        raise click.ClickException(
+            f"unsupported shell {shell!r}; "
             f"please pass --shell explicitly (one of: {', '.join(SHELLS)})"
         )
     return shell

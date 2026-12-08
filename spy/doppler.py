@@ -16,7 +16,9 @@ from spy.vm.cell import W_Cell
 from spy.vm.exc import W_Exception, W_StaticError
 from spy.vm.function import LocalVar, W_ASTFunc, W_Func
 from spy.vm.modules.__spy__ import SPY
+from spy.vm.modules.__spy__.interp_dict import W_InterpDict
 from spy.vm.modules.__spy__.interp_tuple import W_InterpTuple
+from spy.vm.modules.__spy__.unroll_iterator import W_UnrollIterator
 from spy.vm.modules.types import TYPES
 from spy.vm.modules.unsafe.misc import W_Align
 from spy.vm.modules.unsafe.ptr import W_Ptr
@@ -136,6 +138,7 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif w_T is TYPES.w_Loc:
+        # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Align):
@@ -144,6 +147,16 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Exception):
+        # interp-level only, should not survive redshifting
+        res = ast.Const(loc, w_val, w_T=w_T)
+
+    elif isinstance(w_val, W_InterpDict):
+        # interp-level only, should not survive redshifting
+        res = ast.Const(loc, w_val, w_T=w_T)
+
+    elif isinstance(w_val, W_UnrollIterator):
+        # interp-level only: it is consumed by `for x in unroll(seq)` and it never
+        # survives redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
     else:
@@ -489,8 +502,10 @@ class DopplerFrame(ASTFrame):
     def shift_stmt_ForUnroll(self, stmt: ast.ForUnroll) -> list[ast.Stmt]:
         # This is the actual logic to unroll a `for x in unroll(seq)`:
         #   1. evaluate `unroll(seq)`
-        #   2. it is guaranteed to return a blue interp_tuple with all the items of seq
-        #   3. for each item, emit a copy of the loop body
+        #   2. it is guaranteed to return a blue unroll_iterator, which contains the
+        #      getters of the items of seq
+        #   3. for each getter, emit a copy of the loop body. The body starts with
+        #      `x = getter(seq)`, see astcompile
         #
         # Each unrolled copy gets its own block, for scoping reasons:
         #     for x in unroll(range(2)): ...
@@ -504,10 +519,10 @@ class DopplerFrame(ASTFrame):
         self.check_is_unroll_builtin(stmt)
         wam_items = self.eval_expr(stmt.iter)
         w_items = wam_items.w_val
-        assert isinstance(w_items, W_InterpTuple)
+        assert isinstance(w_items, W_UnrollIterator)
         declared_syms = self.all_declared_syms(stmt)
         result: list[ast.Stmt] = []
-        for i, w_item in enumerate(w_items.items_w):
+        for i, w_getter in enumerate(w_items.getters_w):
             # every copy of the body gets its own fresh locals
             rename: dict[Symbol, Symbol] = {}
             for sym in declared_syms:
@@ -527,8 +542,8 @@ class DopplerFrame(ASTFrame):
                 varname=target_slot,
                 decl_loc=stmt.target.loc,
                 color="blue",
-                w_T=self.vm.dynamic_type(w_item),
-                w_val=w_item,
+                w_T=self.vm.dynamic_type(w_getter),
+                w_val=w_getter,
             )
             new_body = self.shift_block(body)
 

@@ -112,7 +112,7 @@ Every session starts with a few imports that SPy code commonly needs, taken
 from the REPL itself:
 
 ```python
---8<-- "docs/generated/ispy_prelude.spy"
+--8 < --"docs/generated/ispy_prelude.spy"
 ```
 
 ## SPy in Jupyter

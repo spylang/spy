@@ -257,7 +257,8 @@ class W_Object:
 
         @vm.register_builtin_func(w_T.fqn, "__generic_repr__", irtag=irtag)
         def w_generic_repr(vm: "SPyVM", w_obj: T) -> W_Str:
-            tname = w_T.fqn.debug_human_name
+            # use human_name(vm), so that we honor vm.fqn_human_aliases.
+            tname = w_T.fqn.human_name(vm)
             addr = f"0x{id(w_obj):x}"
             s = f"<spy `{tname}` object at {addr}>"
             return vm.wrap(s)
@@ -539,7 +540,7 @@ class W_Type(W_Object):
                 # field == 'w_x'
                 # w_T is B.w_i32
                 w_T = typing.get_args(t)[0]._w  # W_I32
-                w_member = W_Member(member.name, field, w_T)
+                w_member = W_Member(member.name, field, w_T, writable=member.writable)
                 self._dict_w[member.name] = w_member
 
         # lazy evaluation of @builtin methods decorators

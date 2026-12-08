@@ -198,7 +198,13 @@ class CFuncWriter:
     def emit_stmt_AssignUnpack(self, assign: ast.AssignUnpack) -> None:
         if isinstance(assign.value, ast.Tuple):
             # Blue tuple literal: directly assign each item to its target
+            assert self.w_func.locals_types_w is not None
             for target, item in zip(assign.targets, assign.value.items):
+                if target.value not in self.w_func.locals_types_w:
+                    # HACK HACK HACK: this happens when we have a blue target inside an
+                    # AssignUnpack: a blue target doesn't have a C local variable, so we
+                    # just ignore it.  See test_tuple::test_unpacking_blue
+                    continue
                 c_target = C_Ident(target.value)
                 v = self.fmt_expr(item)
                 self.tbc.wl(f"{c_target} = {v};")
@@ -321,7 +327,7 @@ class CFuncWriter:
                 const.loc,
             )
         else:
-            raise NotImplementedError(f"WIP: {w_T}")
+            raise NotImplementedError(f"WIP: unsupported Const in the C backend: {w_T}")
 
     def fmt_expr_Literal(self, const: ast.Literal) -> C.Expr:
         assert False, "ast.Literal should not appear in C backend (use ast.Const)"
@@ -655,7 +661,9 @@ class CFuncWriter:
     def fmt_object_repr(self, call: ast.Call, irtag: IRTag) -> C.Expr:
         # Fallback repr() for objects which don't define __repr__
         assert len(call.args) == 1
-        tname = irtag.data["w_T"].fqn.debug_human_name
+        # Use human_name(vm), so that we honor vm.fqn_human_aliases.
+        # Keep in sync with w_generic_repr in spy/vm/object.py.
+        tname = irtag.data["w_T"].fqn.human_name(self.ctx.vm)
         lit = ast.StrLiteral(call.loc, f"<spy `{tname}` object>")
         return self.fmt_expr_StrLiteral(lit)
 

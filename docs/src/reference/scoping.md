@@ -290,8 +290,8 @@ def f(cond: bool) -> None:
 def f() -> None:
     for i in range(10):
         pass
-    print(i)             # ERROR: `i` is local to the `for` body
-                         #        help: declare `var i: auto` before the loop
+    print(i)  # ERROR: `i` is local to the `for` body
+    #        help: declare `var i: auto` before the loop
 ```
 
 The next loop may therefore reuse the name at a different type.
@@ -299,9 +299,9 @@ The next loop may therefore reuse the name at a different type.
 ```python
 def f() -> None:
     for i in [1, 2, 3]:
-        print(i)         # i: i32
+        print(i)  # i: i32
     for i in ["a", "b"]:
-        print(i)         # i: str, a different binding
+        print(i)  # i: str, a different binding
 ```
 
 
@@ -361,8 +361,9 @@ def f() -> None:
 @struct
 class P:
     x: i32
+
     def get(self) -> i32:
-        return x         # ERROR: NameError (use `self.x`)
+        return x  # ERROR: NameError (use `self.x`)
 ```
 
 ### `[global.write]` Writing to a global needs `global` { #global-write }
@@ -428,7 +429,7 @@ Field declarations bind in the class scope whatever their nesting.
 class P:
     x: i32
     if COND:
-        y: i32           # OK: still a field of P
+        y: i32  # OK: still a field of P
 ```
 
 
@@ -441,7 +442,7 @@ Sugar over strict scoping: every rule below has an explicit equivalent, and
 
 ```python
 def f() -> None:
-    x = 0                # like: const x: i32 = 0
+    x = 0  # like: const x: i32 = 0
     print(x)
 ```
 
@@ -449,7 +450,7 @@ A later assignment is a reassignment, not a new declaration:
 
 ```python
 def f() -> None:
-    x = 0                # like: var x: i32 = 0
+    x = 0  # like: var x: i32 = 0
     x = x + 1
 ```
 
@@ -459,7 +460,7 @@ Unpacking targets are implicit declarations too:
 def f() -> None:
     t = 1, 2
     a, b = t
-    print(a)             # 1
+    print(a)  # 1
 ```
 
 ### `[py.constness]` `var` / `const` is inferred from the number of assignments { #py-constness }
@@ -470,10 +471,10 @@ assigned more than once → `var`.
 
 ```python
 def f() -> None:
-    a = 1                # const
-    b = 1                # var
+    a = 1  # const
+    b = 1  # var
     b = b + 1
-    c = 1                # var
+    c = 1  # var
     c += 1
 ```
 
@@ -482,8 +483,8 @@ The same inference applies to a declaration that has a type but no modifier (see
 
 ```python
 def f() -> None:
-    a: i32 = 1           # const
-    b: i32 = 1           # var
+    a: i32 = 1  # const
+    b: i32 = 1  # var
     b = b + 1
 ```
 
@@ -495,7 +496,7 @@ A statement sequence sums; an `if` chain takes the max over its branches.
 def f(cond: bool) -> None:
     n: auto
     if cond:
-        n = 0            # one assignment on either path → const
+        n = 0  # one assignment on either path → const
     else:
         n = 1
 ```
@@ -507,17 +508,18 @@ def f(cond: bool) -> None:
         n = 0
     else:
         n = 1
-    n = 2                # now two on every path → var
+    n = 2  # now two on every path → var
 ```
 
 A parameter counts as one assignment at entry, so assigning to it makes it
 `var`:
 
 ```python
-def f(x: i32) -> None:   # x: const
+def f(x: i32) -> None:  # x: const
     print(x)
 
-def g(x: i32) -> None:   # x: var
+
+def g(x: i32) -> None:  # x: var
     x = x + 1
 ```
 
@@ -525,9 +527,9 @@ A declaration counts one only if it has an initializer:
 
 ```python
 def f(cond: bool) -> None:
-    x: i32               # zero
+    x: i32  # zero
     if cond:
-        x = 1            # one on this path
+        x = 1  # one on this path
 ```
 
 An assignment inside a loop counts as multiple assignments, since the loop may
@@ -538,7 +540,7 @@ therefore `var`:
 def f() -> None:
     n: auto
     for i in range(3):
-        n = i            # inside a loop → counts as multiple → var
+        n = i  # inside a loop → counts as multiple → var
 ```
 
 ### `[py.walrus]` A walrus binds in the enclosing block { #py-walrus }
@@ -546,15 +548,15 @@ def f() -> None:
 ```python
 def main() -> None:
     if (x := 5) > 0:
-        print(x)         # 5
-    print(x)             # OK: x lives in the function block
+        print(x)  # 5
+    print(x)  # OK: x lives in the function block
 ```
 
 ```python
 def f() -> None:
     while (n := next_one()) > 0:
         print(n)
-    print(n)             # OK: n lives in the function block
+    print(n)  # OK: n lives in the function block
 ```
 
 
@@ -563,7 +565,7 @@ def f() -> None:
 ```python
 @blue
 def h(x: i32) -> None:
-    x = x + 1            # ERROR: blue function arguments are const by default
+    x = x + 1  # ERROR: blue function arguments are const by default
 ```
 
 ### `[py.global-const-by-default]` Module level is `const` by default { #py-global-const-by-default }
@@ -575,14 +577,14 @@ var B: i32 = 2           # var
 
 ```python
 A = 1
-A = 2                    # ERROR: `A` already declared
+A = 2  # ERROR: `A` already declared
 ```
 
 ### `[py.augassign]` `AugAssign` needs an existing binding { #py-augassign }
 
 ```python
 def f() -> None:
-    x += 1               # ERROR: name `x` is not defined
+    x += 1  # ERROR: name `x` is not defined
 ```
 
 ### `[py.scope-lifting]` Automatic scope lifting { #py-scope-lifting }
@@ -601,19 +603,21 @@ def f(x: i32) -> i32:
         y = -x
     else:
         y = x
-    return y             # OK: lifted
+    return y  # OK: lifted
+
 
 def g() -> i32:
     try:
         y = bar()
     except ValueError:
         y = 0
-    return y             # OK: lifted
+    return y  # OK: lifted
+
 
 def h() -> str:
     with open(fname) as f:
         data = f.read()
-    return data          # OK: lifted
+    return data  # OK: lifted
 ```
 
 Names are never implicitly lifted outside a loop:
@@ -630,7 +634,7 @@ def f() -> i32:
     for i in range(N):
         if True:
             x = 10
-        x # OK: x is lifted up to the `for` scope
+        x  # OK: x is lifted up to the `for` scope
     return x  # NameError; help: define `var x` before the loop
 ```
 
@@ -645,13 +649,13 @@ declaration (see [`[decl.initializer]`](#decl-initializer)):
 def f(cond: bool) -> None:
     if cond:
         x = 1
-    print(x)             # OK: lifted; runtime error / UB if `cond` is False
+    print(x)  # OK: lifted; runtime error / UB if `cond` is False
 ```
 
 Is equivalent to:
 ```python
 def f(cond: bool) -> None:
-    cond: auto           # implicit lifting
+    cond: auto  # implicit lifting
     if cond:
         x = 1
     print(x)
@@ -769,13 +773,14 @@ unrolled iteration gets its own binding with its own type.
 ```python
 TUP = 1, 2.5, "hello"
 
+
 def f() -> None:
     for i in unroll(range(3)):
         if i == 0:
             item = TUP[0]
         else:
             item = TUP[i]
-        print(item)      # i32, then f64, then str
+        print(item)  # i32, then f64, then str
 ```
 
 Roughly, after redshifting:
@@ -806,14 +811,15 @@ def main() -> None:
 ```python
 def main() -> None:
     global B
-    B = 0                # mutate the outer B
+    B = 0  # mutate the outer B
 ```
 
 ```python
-A = 1                    # module-level const
+A = 1  # module-level const
+
 
 def main() -> None:
-    A = 0                # a new local A, shadowing the const
+    A = 0  # a new local A, shadowing the const
 ```
 
 The same rule covers closures:
@@ -860,20 +866,28 @@ it is block-local, and eligible for scope lifting
 ```python
 COND = True
 
+
 def main() -> None:
     if COND:
+
         def g() -> i32:
             return 42
-    print(g())           # ERROR: `g` is local to the `if` body
+
+    print(g())  # ERROR: `g` is local to the `if` body
 ```
 
 ```python
 def main() -> None:
     if COND:
-        def g() -> i32: return 42
+
+        def g() -> i32:
+            return 42
     else:
-        def g() -> i32: return 0
-    print(g())           # OK: lifted
+
+        def g() -> i32:
+            return 0
+
+    print(g())  # OK: lifted
 ```
 
 
@@ -911,7 +925,7 @@ accepting it with a runtime/UB risk:
 def f(cond: bool) -> None:
     if cond:
         x = 1
-    print(x)             # under this rule: ERROR, `x` may be uninitialized
+    print(x)  # under this rule: ERROR, `x` may be uninitialized
 ```
 
 Once the analysis exists, it is natural to use it to make scope lifting
@@ -926,7 +940,7 @@ def f(cond: bool) -> i32:
         x = 1
     else:
         raise IndexError("nope")
-    return x             # OK: `x` is definitely assigned
+    return x  # OK: `x` is definitely assigned
 ```
 
 ### `[future.narrowing]` Type narrowing, read-side only { #future-narrowing }
@@ -936,10 +950,10 @@ The declared type never changes; narrowing is a lens for reads.
 ```python
 def f(x: i32 | str) -> None:
     if isinstance(x, i32):
-        use_int(x)       # x reads as i32
+        use_int(x)  # x reads as i32
     else:
-        use_str(x)       # x reads as str
-    print(x)             # x: i32 | str again
+        use_str(x)  # x reads as str
+    print(x)  # x: i32 | str again
 ```
 
 `assert` narrows to the end of the enclosing block:
@@ -948,8 +962,8 @@ def f(x: i32 | str) -> None:
 def f(x: i32 | None, cond: bool) -> None:
     if cond:
         assert x is not None
-        print(x + 1)     # x: i32
-    use(x)               # x: i32 | None
+        print(x + 1)  # x: i32
+    use(x)  # x: i32 | None
 ```
 
 A write invalidates the narrowing:
@@ -957,9 +971,9 @@ A write invalidates the narrowing:
 ```python
 def f(x: i32 | str) -> None:
     if isinstance(x, i32):
-        use_int(x)       # x: i32
+        use_int(x)  # x: i32
         x = some()
-        use(x)           # x: i32 | str
+        use(x)  # x: i32 | str
 ```
 
 ### `[future.rebind]` Same-scope rebinding, Rust style { #future-rebind }

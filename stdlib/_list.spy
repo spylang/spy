@@ -100,7 +100,7 @@ def list(T):
             for i in range(ll.length):
                 if i > 0:
                     sb.append(", ")
-                # copy the item to a local: repr() needs a value, not a gc_ref
+                # repr() needs a value, not a gc_ref
                 item: T = ll.items[i]
                 sb.append(repr(item))
             sb.append("]")

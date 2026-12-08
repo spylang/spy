@@ -139,6 +139,27 @@ class TestStructOnStack(CompilerTest):
         mod = self.compile(src)
         assert mod.foo() == 54
 
+    def test_blue_fields(self):
+        src = """
+        from __spy__ import COLOR
+
+        @struct
+        class Point:
+            x: int
+            y: int
+
+        def color_of_struct() -> str:
+            p = Point(1, 2)
+            return COLOR(p)
+
+        def color_of_field() -> str:
+            p = Point(1, 2)
+            return COLOR(p.x)
+        """
+        mod = self.compile(src)
+        assert mod.color_of_struct() == "blue"
+        assert mod.color_of_field() == "blue"
+
     def test_str_field(self):
         mod = self.compile("""
         @struct
@@ -783,3 +804,56 @@ class TestStructOnStack(CompilerTest):
         mod = self.compile(src)
         p = mod.func()
         assert p.x == 42
+
+    def test_repr_fallback_uses_human_name(self):
+        src = """
+        @blue.generic
+        def MyType(T):
+            @struct
+            class _impl:
+                x: T
+            return _impl
+
+        def foo(x: i32) -> str:
+            return repr(MyType[i32](x))
+        """
+        mod = self.compile(src)
+        res = mod.foo(2)
+        assert res.startswith("<spy `test::MyType[i32]` object")
+
+    @only_interp
+    def test_dunder_fields(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: str
+
+        def get_dunder_field(name: str) -> tuple[str, str, i32]:
+            f = Point.__fields__[name]
+            return f.name, str(f.T), f.offset
+
+        def get_dunder_field_repr(name: str) -> str:
+            f = Point.__fields__[name]
+            return repr(f)
+        """
+        mod = self.compile(src)
+        t = mod.get_dunder_field("y")
+        assert t == ("y", "<spy type 'str'>", 8)
+        assert mod.get_dunder_field_repr("y") == "<spy struct field y: `str` (+8)>"
+
+    def test_unroll_dunder_fields(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: str
+
+        def names() -> str:
+            res = ""
+            for name in unroll(Point.__fields__):
+                res = res + name + ";"
+            return res
+        """
+        mod = self.compile(src)
+        assert mod.names() == "x;y;"

@@ -1,5 +1,13 @@
 from operator import OpSpec, MetaArg
-from __spy__ import force_blue, force_inline, interp_tuple, lookup_fqn, Specialized
+from __spy__ import (
+    force_blue,
+    force_inline,
+    interp_tuple,
+    lookup_fqn,
+    Specialized,
+    unchecked_pure_trust_me,
+    unroll_iterator,
+)
 
 
 @blue
@@ -68,13 +76,37 @@ def tuple(*items_T):
             if is_specialized_type(T):
                 return OpSpec.const(T.val)
 
-            attr = "_item" + str(i)
+            attr = f"_item{i}"
 
+            @unchecked_pure_trust_me
+            @force_inline
             def get(self: _tup) -> T:
                 # attr is blue, so this is equivalent to e.g. `self.item0`
                 return getattr(self, attr)
 
             return OpSpec(get, [m_self])
+
+        @staticmethod
+        @blue
+        def __class_unroll__():
+            getters: list[object] = []
+            for i in unroll(range(N)):
+                T = items_T[i]
+                if is_specialized_type(T):
+
+                    @blue.metafunc
+                    def get(m_self):
+                        return OpSpec.const(T.val)
+                else:
+                    attr = f"_item{i}"
+
+                    @unchecked_pure_trust_me
+                    @force_inline
+                    def get(self: _tup) -> T:
+                        return getattr(self, attr)
+
+                getters.append(get)
+            return unroll_iterator(getters)
 
         @blue.metafunc
         def __contains__(m_self, m_v):
