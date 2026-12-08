@@ -68,6 +68,7 @@ wouldn't know how to type the target variable. E.g.:
 ```python
 TUP = 1, 2.5, "hello"
 
+
 def main() -> None:
     # this is an error: else, what would be the STATIC_TYPE of i?
     for i in TUP:
@@ -80,6 +81,7 @@ However, we can *unroll* a tuple: each copy of the body contains its own locally
 
 ```python
 TUP = 1, 2.5, "hello"
+
 
 def main() -> None:
     for i in unroll(TUP):
@@ -107,12 +109,14 @@ class Point:
     x: int
     y: int
 
+
 def dump[T](obj: T) -> None:
     print(f"{T.__name__}:")
     for fname in unroll(T.__fields__):
         # thanks to unroll fname is blue, so we can freely use to call `getattr`
         fval = getattr(obj, fname)
         print(f"    {fname} = {fval}")
+
 
 def main() -> None:
     a = Point(1, 2)
@@ -178,8 +182,8 @@ the iterator, but you cannot iterate over it with a plain `for`:
 
 ```python
 x = unroll(range(3))
-for i in x:        # error: `unroll_iterator` does not support plain iteration
-    ...            # hint: use `for i in unroll(seq)`
+for i in x:  # error: `unroll_iterator` does not support plain iteration
+    ...  # hint: use `for i in unroll(seq)`
 ```
 
 You can create an `unroll_iterator` in two ways:
@@ -213,9 +217,8 @@ methods. Defining both is an error. Both must return an `unroll_iterator`.
 This is a complete example:
 
 ```python
-from __spy__ import (
-    force_inline, interp_tuple, unchecked_pure_trust_me, unroll_iterator
-)
+from __spy__ import force_inline, interp_tuple, unchecked_pure_trust_me, unroll_iterator
+
 
 @struct
 class Point:
@@ -237,8 +240,9 @@ class Point:
 
         return unroll_iterator(interp_tuple(get_x, get_y))
 
+
 def show(x: i32, y: f64) -> None:
-    for v in unroll(Point(x, y)):    # `Point(x, y)` is red
+    for v in unroll(Point(x, y)):  # `Point(x, y)` is red
         print(v)
 ```
 
