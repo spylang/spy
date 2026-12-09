@@ -17,8 +17,8 @@ from spy.build.build_info import BuildTarget
 from spy.build.config import BuildConfig, GCOption, OutputKind
 from spy.cli._runners import init_vm, nullcontext, timer
 from spy.cli.commands.shared_args import (
-    Base_Args,
     Filename_Required_Args,
+    VM_Args,
     _execute_flag,
     _execute_options,
 )
@@ -112,7 +112,7 @@ class _build_mixin:
 
 @dataclass
 class Build_Args(
-    Base_Args, _build_mixin, _execute_flag, _execute_options, Filename_Required_Args
+    VM_Args, _build_mixin, _execute_flag, _execute_options, Filename_Required_Args
 ): ...
 
 

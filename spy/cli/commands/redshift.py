@@ -10,8 +10,8 @@ from spy.backend.html import SpyastJs
 from spy.cli._format import dump_spy_mod, dump_spy_mod_ast, dump_spy_mod_html
 from spy.cli._runners import execute_spy_main, init_vm
 from spy.cli.commands.shared_args import (
-    Base_Args,
     Filename_Required_Args,
+    VM_Args,
     _execute_flag,
     _execute_options,
 )
@@ -58,7 +58,7 @@ class _redshift_mixin:
 
 @dataclass
 class Redshift_Args(
-    Base_Args, _redshift_mixin, _execute_flag, _execute_options, Filename_Required_Args
+    VM_Args, _redshift_mixin, _execute_flag, _execute_options, Filename_Required_Args
 ):
     extra_dump: Annotated[
         Optional[list[Path]],

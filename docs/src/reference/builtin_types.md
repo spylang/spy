@@ -8,11 +8,13 @@ Types are first class objects in SPy - they can be passed, modified, printed etc
 SPy types have attributes that are not present on other objects for identifying the type by name, either for human-readability or identifying the functions origin. A brief example:
 
 ```py
-#a.spy
+# a.spy
+
 
 @struct
 class Foo[T]:
     pass
+
 
 def main() -> None:
     print("__name__     ", Foo[i32].__name__)

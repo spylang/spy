@@ -73,7 +73,7 @@ def w_cast(vm: "SPyVM", w_DstItemT: W_Type) -> W_Dynamic:
 
     The source ptr's alignment and memkind are preserved.
     """
-    ns = UNSAFE.w_cast.compute_inner_ns([w_DstItemT])
+    ns = UNSAFE.w_cast.compute_inner_ns(vm, [w_DstItemT])
 
     @vm.register_builtin_func(ns, "impl", color="blue", kind="metafunc")
     def w_cast_dispatch(vm: "SPyVM", wam_ptr: W_MetaArg) -> W_OpSpec:

@@ -21,15 +21,20 @@ class Member:
     This will add an app-level attribute "x" to the class, corresponding to
     the interp-level attribute "w_x".
 
+    By default the attribute is read-only. Use `Member('x', writable=True)` to allow
+    assignments.
+
     This is just an annotation. The magic is done by W_Type.define(), which
     turns Member annotations into W_Member, which does its job thanks to the
     descriptor protocol.
     """
 
     name: str
+    writable: bool
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, *, writable: bool = False) -> None:
         self.name = name
+        self.writable = writable
 
     @staticmethod
     def from_annotation(t: Any) -> Optional["Member"]:
@@ -49,10 +54,13 @@ class W_Member(W_Object):
     `w_obj.w_x`) into app-level properties (i.e. `obj.x`)
     """
 
-    def __init__(self, name: str, field: str, w_type: W_Type) -> None:
+    def __init__(
+        self, name: str, field: str, w_type: W_Type, *, writable: bool = False
+    ) -> None:
         self.name = name
         self.field = field
         self.w_type = w_type
+        self.writable = writable
 
     def __repr__(self) -> str:
         n = self.name
@@ -87,6 +95,9 @@ class W_Member(W_Object):
 
         w_self = wam_self.w_blueval
         assert isinstance(w_self, W_Member)
+        if not w_self.writable:
+            return W_OpSpec.NULL
+
         w_T = wam_obj.w_static_T
         field = w_self.field  # the interp-level name of the attr (e.g, 'w_x')
         T = Annotated[W_Object, w_T]  # type of the object

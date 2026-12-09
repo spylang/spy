@@ -69,3 +69,16 @@ You are ready for the [Getting started tutorial](tutorials/getting-started.md).
 For the other installation methods (pip, Pixi) and the optional build
 dependencies, see the
 [development setup](contributing/index.md#development-setup).
+
+## Shell completion (optional)
+
+`spy` can complete commands, options and file names in your shell:
+
+```console
+$ spy self completion install   # writes the completion script into your shell config
+$ spy self completion show      # prints it instead, e.g. to source it manually
+```
+
+Both take an optional `--shell` (`bash`, `zsh`, `fish`, `powershell`, `pwsh`);
+without it, the current shell is detected. After `install`, restart your
+terminal (or source your shell config) to activate the completion.

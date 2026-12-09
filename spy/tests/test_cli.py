@@ -514,3 +514,61 @@ class TestMain:
         assert res.exit_code == 0
         output = decolorize(res.output)
         assert output.split() == [str(f), "aaa", "bbb", "ccc", "--timeit"]
+
+    def test_no_vm_options_for_commands_without_vm(self):
+        # `format` doesn't use the VM: it must not show the VM options
+        res = self.runner.invoke(app, ["format", "--help"])
+        assert res.exit_code == 0
+        output = decolorize(res.output)
+        assert "--pdb" not in output
+        assert "--spdb" not in output
+
+    def test_vm_options_for_commands_with_vm(self):
+        res = self.runner.invoke(app, ["execute", "--help"])
+        assert res.exit_code == 0
+        output = decolorize(res.output)
+        assert "--pdb" in output
+        assert "--spdb" in output
+
+    def test_self_completion_show(self):
+        res = self.runner.invoke(app, ["self", "completion", "show", "--shell", "bash"])
+        assert res.exit_code == 0, res.output
+        assert "complete -o default -F" in res.output
+        # "show" is the default action
+        res = self.runner.invoke(app, ["self", "completion", "--shell", "zsh"])
+        assert res.exit_code == 0, res.output
+        assert "#compdef" in res.output
+
+    def test_self_completion_install(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        res = self.runner.invoke(
+            app, ["self", "completion", "install", "--shell", "bash"]
+        )
+        assert res.exit_code == 0, res.output
+        assert "completion installed" in res.output
+        scripts = list((tmp_path / ".bash_completions").glob("*.sh"))
+        assert len(scripts) == 1
+        assert "complete -o default -F" in scripts[0].read_text()
+        assert f"source '{scripts[0]}'" in (tmp_path / ".bashrc").read_text()
+
+    def run_completion(self, words: str, cword: int) -> Any:
+        # under CliRunner the prog name is "root", so the completion env var
+        # is _ROOT_COMPLETE
+        env = {
+            "_ROOT_COMPLETE": "complete_bash",
+            "COMP_WORDS": words,
+            "COMP_CWORD": str(cword),
+        }
+        res = self.runner.invoke(app, [], env=env)
+        assert res.exit_code == 0, res.output
+        return res.output.splitlines()
+
+    def test_shell_completion_protocol(self):
+        assert self.run_completion("spy bu", 1) == ["build"]
+
+    def test_shell_completion_aliases(self):
+        # each alias of 'redshift | rs' is offered separately
+        assert self.run_completion("spy r", 1) == ["redshift", "rs"]
+
+    def test_shell_completion_subcommand_group(self):
+        assert self.run_completion("spy self ", 2) == ["completion"]

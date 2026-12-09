@@ -12,6 +12,7 @@ dependencies = [
     "fixedint==0.2.0",
     "ninja==1.13.2; sys_platform != 'emscripten'",
     "py==1.11.0",
+    "shellingham==1.5.4",
     "typer==0.15.1",
     "wasmtime==48.0.0; sys_platform != 'emscripten'",
     "ziglang==0.13.0; sys_platform != 'emscripten'",
@@ -22,7 +23,7 @@ dev = [
     "pdbpp>=0.11.7",
     "pytest==9.1.1",
     "pytest-xdist==3.8.0",
-    "ruff~=0.14.0",
+    "ruff~=0.17.6",
     "mypy==1.15.0",
     # the following are needed for "tests/compiler/test_cffi.py"
     "cffi",

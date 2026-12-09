@@ -356,7 +356,7 @@ class SPyVM:
         if impref.attr is None:
             return w_mod
         elif w_mod is not None:
-            return w_mod.getattr_maybe(impref.attr)
+            return w_mod.getattr_maybe(self, impref.attr)
         else:
             return None
 
@@ -428,8 +428,8 @@ class SPyVM:
         kind: FuncKind = "plain",
         extra_types: dict = {},
         irtag: IRTag = IRTag.Empty,
-        is_pure: bool = False,
         w_functype: Optional[W_FuncType] = None,
+        is_pure: bool = False,
     ) -> Callable:
         """
         Decorator to turn an interp-level function into a W_BuiltinFunc.
@@ -485,8 +485,8 @@ class SPyVM:
                 color=color,
                 kind=kind,
                 extra_types=extra_types,
-                is_pure=is_pure,
                 w_functype=w_functype,
+                is_pure=is_pure,
             )
 
             # check whether the fqn is already in use
@@ -591,6 +591,37 @@ class SPyVM:
         assert isinstance(w_t1.w_base, W_Type)
         assert isinstance(w_t2.w_base, W_Type)
         return self.union_type(w_t1.w_base, w_t2.w_base)
+
+    def make_unsigned_type(self, w_T: W_Type) -> W_Type:
+        """
+        Return the unsigned counterpart of an integer type.
+        """
+        UNSIGNED_TYPES = {
+            B.w_i8: B.w_u8,
+            B.w_i32: B.w_u32,
+            B.w_i64: B.w_u64,
+            B.w_u8: B.w_u8,
+            B.w_u32: B.w_u32,
+            B.w_u64: B.w_u64,
+        }
+        if w_T in UNSIGNED_TYPES:
+            return UNSIGNED_TYPES[w_T]
+        t = w_T.fqn.human_name(self)
+        raise SPyError("W_TypeError", f"`{t}` does not have an unsigned counterpart")
+
+    def int_limits(self, w_T: W_Type) -> tuple[int, int] | None:
+        """
+        Return (min, max) of an integer type, or None if w_T is not an integer type.
+        """
+        INT_LIMITS = {
+            B.w_i8: (-(2**7), 2**7 - 1),
+            B.w_u8: (0, 2**8 - 1),
+            B.w_i32: (-(2**31), 2**31 - 1),
+            B.w_u32: (0, 2**32 - 1),
+            B.w_i64: (-(2**63), 2**63 - 1),
+            B.w_u64: (0, 2**64 - 1),
+        }
+        return INT_LIMITS.get(w_T)
 
     def isinstance(self, w_obj: W_Object, w_type: W_Type) -> bool:
         w_t1 = self.dynamic_type(w_obj)
@@ -876,6 +907,14 @@ class SPyVM:
         w_origin = w_T.w_origin
         return isinstance(w_origin, W_Func) and w_origin.fqn == FQN("_tuple::tuple")
 
+    def is_specialized_tuple_type(self, w_T: W_Type) -> bool:
+        if self.is_tuple_type(w_T):
+            w_marker = w_T.dict_w["__is_specialized_type__"]
+            assert isinstance(w_marker, W_Bool)
+            return self.is_True(w_marker)
+        else:
+            return False
+
     @staticmethod
     def is_list_of_str_type(w_T: W_Type) -> bool:
         return w_T.fqn == FQN("_list::list[str]::_ListImpl")
@@ -902,7 +941,7 @@ class SPyVM:
                 and isinstance(w_result, (W_Type, W_Func))
                 and w_result.w_origin is None
             ):
-                expected_ns = w_func.compute_inner_ns(args_w)
+                expected_ns = w_func.compute_inner_ns(self, args_w)
                 if w_result.fqn.namespace == expected_ns:
                     w_result.w_origin = w_func
                     if w_result.fqn != expected_ns:
@@ -1147,6 +1186,56 @@ class SPyVM:
         args_wam = [W_MetaArg.from_w_obj(self, w_arg, color=color) for w_arg in args_w]
         wam = self.call_wam(wam_func, args_wam, loc=loc or Loc.here(-2))
         return wam.w_val
+
+    def call_method_wam(
+        self,
+        wam_obj: W_MetaArg,
+        meth: str,
+        args_wam: list[W_MetaArg] = [],
+        *,
+        loc: Loc,
+    ) -> W_MetaArg:
+        "obj.meth(*args) (on meta arguments)"
+        wam_meth = W_MetaArg(self, "blue", B.w_str, self.wrap(meth), loc)
+        all_wam = [wam_obj, wam_meth] + args_wam
+        w_opimpl = self.call_OP(loc, OPERATOR.w_CALL_METHOD, all_wam)
+        return self.eval_opimpl(w_opimpl, all_wam, loc=loc)
+
+    def call_method_w(
+        self,
+        w_obj: W_Dynamic,
+        meth: str,
+        args_w: Sequence[W_Dynamic] = (),
+        *,
+        loc: Optional[Loc] = None,
+        color: Color = "blue",
+    ) -> W_Dynamic:
+        "obj.meth(*args) (dynamic dispatch)"
+        wam_obj = W_MetaArg.from_w_obj(self, w_obj, color=color)
+        args_wam = [W_MetaArg.from_w_obj(self, w_arg, color=color) for w_arg in args_w]
+        wam = self.call_method_wam(wam_obj, meth, args_wam, loc=loc or Loc.here(-2))
+        return wam.w_val
+
+    def unpack_iterable_w(
+        self,
+        w_iterable: W_Dynamic,
+        *,
+        loc: Optional[Loc] = None,
+        color: Color = "blue",
+    ) -> list[W_Dynamic]:
+        """
+        Run the iteration protocol (`__fastiter__`, `__continue_iteration__`,
+        `__item__`, `__next__`) and return the items as an interp-level list.
+        """
+        loc = loc or Loc.here(-2)
+        w_it = self.call_method_w(w_iterable, "__fastiter__", loc=loc, color=color)
+        items_w: list[W_Dynamic] = []
+        while self.unwrap_bool(
+            self.call_method_w(w_it, "__continue_iteration__", loc=loc, color=color)
+        ):
+            items_w.append(self.call_method_w(w_it, "__item__", loc=loc, color=color))
+            w_it = self.call_method_w(w_it, "__next__", loc=loc, color=color)
+        return items_w
 
     def universal_eq(self, w_a: W_Dynamic, w_b: W_Dynamic) -> W_Bool:
         """
