@@ -4,8 +4,11 @@ import py.path
 import pytest
 
 from spy import ast
-from spy.analyze import importing
+from spy.analyze import importing, scope
 from spy.analyze.importing import SPYC_VERSION, ImportAnalyzer
+from spy.astcompile import astcompile
+from spy.errors import SPyError
+from spy.parser import Parser
 from spy.vm.vm import SPyVM
 
 
@@ -341,3 +344,15 @@ class TestImportAnalyzer:
         assert "main" in analyzer2.cached_mods
         import_list = analyzer2.get_import_list()
         assert import_list == ["_range", "main"]
+
+    def test_load_imports(self):
+        self.write("mod1.spy", "x: i32 = 42")
+        modname = "replmod"
+        mod = Parser("import mod1\n", f"{modname}.spy").parse()
+        sa = scope.ScopeAnalyzer(modname, mod)
+        sa.analyze()
+        compiled = astcompile(mod, scope_analyzer=sa)
+        analyzer = ImportAnalyzer(self.vm, "replmod")
+        analyzer.load_imports(compiled)
+        assert "mod1" in self.vm.modules_w
+        assert "replmod" not in self.vm.modules_w
