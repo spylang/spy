@@ -16,18 +16,19 @@ from spy.vm.cell import W_Cell
 from spy.vm.exc import W_Exception, W_StaticError
 from spy.vm.function import LocalVar, W_ASTFunc, W_Func
 from spy.vm.modules.__spy__ import SPY
+from spy.vm.modules.__spy__.interp_dict import W_InterpDict
 from spy.vm.modules.__spy__.interp_tuple import W_InterpTuple
+from spy.vm.modules.__spy__.unroll_iterator import W_UnrollIterator
 from spy.vm.modules._simd import W_Simd, W_SimdType
 from spy.vm.modules.types import TYPES
 from spy.vm.modules.unsafe.misc import W_Align
 from spy.vm.modules.unsafe.ptr import W_Ptr
-from spy.vm.object import W_Object
+from spy.vm.object import W_Object, W_Type
 from spy.vm.opimpl import ArgSpec, W_OpImpl
 from spy.vm.opspec import W_MetaArg
 from spy.vm.struct import W_Struct
 
 if TYPE_CHECKING:
-    from spy.vm.object import W_Type
     from spy.vm.vm import SPyVM
 
 ErrorMode = Literal["eager", "lazy", "warn"]
@@ -109,9 +110,17 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         items = [make_const(vm, loc, w_item) for w_item in w_val.items_w]
         res = ast.Tuple(loc, items, w_T=w_T)
 
-    elif vm.is_tuple_type(w_T):
-        # transform the struct into a syntactical ast.Tuple node, so that we can put it
-        # in the AST without necessarily create a FQN
+    elif vm.is_tuple_type(w_T) and not vm.is_specialized_tuple_type(w_T):
+        # tuples are special-cased and transformed into a syntactical ast.Tuple
+        # node. This is mostly done to improve the readability of the redshifted output,
+        # but it's not strictly necessary, as tuples are _also_ structs and they would
+        # be handled by the next `elif`. The difference is more or less this:
+        #    (1, 2, "hello")
+        # vs
+        #    `tuple[i32, i32, str]::__make__`(1, 2, 'hello')
+        #
+        # Note that specialized tuples don't take the shortcut and they are rendered
+        # redshifted as normal structs
         assert isinstance(w_val, W_Struct)
         n = len(w_val.values_w)  # length of the tuple
         items_w = [w_val.values_w[f"_item{i}"] for i in range(n)]
@@ -130,6 +139,7 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif w_T is TYPES.w_Loc:
+        # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Align):
@@ -138,6 +148,16 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Exception):
+        # interp-level only, should not survive redshifting
+        res = ast.Const(loc, w_val, w_T=w_T)
+
+    elif isinstance(w_val, W_InterpDict):
+        # interp-level only, should not survive redshifting
+        res = ast.Const(loc, w_val, w_T=w_T)
+
+    elif isinstance(w_val, W_UnrollIterator):
+        # interp-level only: it is consumed by `for x in unroll(seq)` and it never
+        # survives redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Simd):
@@ -388,7 +408,7 @@ class DopplerFrame(ASTFrame):
         elif is_auto:
             # use the actual type computed during type inference
             w_T = self.locals[varname].w_T
-            assert w_T is not None
+            assert isinstance(w_T, W_Type)
             newtype = make_const(self.vm, vardef.type.loc, w_T)
         else:
             newtype = self.shifted_expr[vardef.type]
@@ -493,8 +513,10 @@ class DopplerFrame(ASTFrame):
     def shift_stmt_ForUnroll(self, stmt: ast.ForUnroll) -> list[ast.Stmt]:
         # This is the actual logic to unroll a `for x in unroll(seq)`:
         #   1. evaluate `unroll(seq)`
-        #   2. it is guaranteed to return a blue interp_tuple with all the items of seq
-        #   3. for each item, emit a copy of the loop body
+        #   2. it is guaranteed to return a blue unroll_iterator, which contains the
+        #      getters of the items of seq
+        #   3. for each getter, emit a copy of the loop body. The body starts with
+        #      `x = getter(seq)`, see astcompile
         #
         # Each unrolled copy gets its own block, for scoping reasons:
         #     for x in unroll(range(2)): ...
@@ -508,17 +530,20 @@ class DopplerFrame(ASTFrame):
         self.check_is_unroll_builtin(stmt)
         wam_items = self.eval_expr(stmt.iter)
         w_items = wam_items.w_val
-        assert isinstance(w_items, W_InterpTuple)
+        assert isinstance(w_items, W_UnrollIterator)
         declared_syms = self.all_declared_syms(stmt)
         result: list[ast.Stmt] = []
-        for i, w_item in enumerate(w_items.items_w):
+        for i, w_getter in enumerate(w_items.getters_w):
             # every copy of the body gets its own fresh locals
             rename: dict[Symbol, Symbol] = {}
             for sym in declared_syms:
                 new_slot = self._new_frameinfo.get_fresh_slot(sym.src_name)
                 new_sym = sym.replace(slot_name=new_slot)
+                # add the new slot&local to the old frame
+                self.frameinfo.add(new_sym)
+                self.reset_local(new_slot)
+                # and to the new one
                 self._new_frameinfo.add(new_sym)
-                self.frameinfo.add(new_sym)  # declare_local looks it up here
                 rename[sym] = new_sym
             body = rename_syms(stmt.body, rename)
             assert isinstance(body, ast.Block)
@@ -528,8 +553,8 @@ class DopplerFrame(ASTFrame):
                 varname=target_slot,
                 decl_loc=stmt.target.loc,
                 color="blue",
-                w_T=self.vm.dynamic_type(w_item),
-                w_val=w_item,
+                w_T=self.vm.dynamic_type(w_getter),
+                w_val=w_getter,
             )
             new_body = self.shift_block(body)
 
@@ -639,7 +664,7 @@ class DopplerFrame(ASTFrame):
                 new_expr = make_const(self.vm, expr.loc, wam.w_val)
             else:
                 # add a residual call to the convert function
-                assert lv.w_T is not None
+                assert isinstance(lv.w_T, W_Type)
                 expT = make_const(self.vm, lv.decl_loc, lv.w_T)
                 gotT = make_const(self.vm, wam.loc, wam.w_static_T)
                 new_expr = self.shift_opimpl(

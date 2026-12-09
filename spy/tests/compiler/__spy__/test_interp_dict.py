@@ -149,3 +149,18 @@ class TestInterpDict(CompilerTest):
         mod = self.compile(src)
         res = mod.foo()
         assert res == {}
+
+    def test_iter(self):
+        mod = self.compile("""
+        from __spy__ import interp_dict
+
+        def foo() -> str:
+            d = interp_dict[str, i32]()
+            d["hello"] = 10
+            d["world"] = 20
+            res = ""
+            for key in d:
+                res = res + key + ";"
+            return res
+        """)
+        assert mod.foo() == "hello;world;"

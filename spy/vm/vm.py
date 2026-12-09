@@ -38,11 +38,11 @@ from spy.vm.irtag import IRTag
 from spy.vm.member import W_Member
 from spy.vm.module import W_Module
 from spy.vm.modules.__spy__ import SPY
+from spy.vm.modules._math import MATH
 from spy.vm.modules._simd import SIMD
 from spy.vm.modules._testing_helpers import _TESTING_HELPERS
 from spy.vm.modules.builtins import BUILTINS
 from spy.vm.modules.jsffi import JSFFI
-from spy.vm.modules.math import MATH
 from spy.vm.modules.operator import OPERATOR, convop
 from spy.vm.modules.posix import POSIX
 from spy.vm.modules.rawbuffer import RAW_BUFFER
@@ -356,7 +356,7 @@ class SPyVM:
         if impref.attr is None:
             return w_mod
         elif w_mod is not None:
-            return w_mod.getattr_maybe(impref.attr)
+            return w_mod.getattr_maybe(self, impref.attr)
         else:
             return None
 
@@ -907,6 +907,14 @@ class SPyVM:
         w_origin = w_T.w_origin
         return isinstance(w_origin, W_Func) and w_origin.fqn == FQN("_tuple::tuple")
 
+    def is_specialized_tuple_type(self, w_T: W_Type) -> bool:
+        if self.is_tuple_type(w_T):
+            w_marker = w_T.dict_w["__is_specialized_type__"]
+            assert isinstance(w_marker, W_Bool)
+            return self.is_True(w_marker)
+        else:
+            return False
+
     @staticmethod
     def is_list_of_str_type(w_T: W_Type) -> bool:
         return w_T.fqn == FQN("_list::list[str]::_ListImpl")
@@ -933,7 +941,7 @@ class SPyVM:
                 and isinstance(w_result, (W_Type, W_Func))
                 and w_result.w_origin is None
             ):
-                expected_ns = w_func.compute_inner_ns(args_w)
+                expected_ns = w_func.compute_inner_ns(self, args_w)
                 if w_result.fqn.namespace == expected_ns:
                     w_result.w_origin = w_func
                     if w_result.fqn != expected_ns:
@@ -1178,6 +1186,56 @@ class SPyVM:
         args_wam = [W_MetaArg.from_w_obj(self, w_arg, color=color) for w_arg in args_w]
         wam = self.call_wam(wam_func, args_wam, loc=loc or Loc.here(-2))
         return wam.w_val
+
+    def call_method_wam(
+        self,
+        wam_obj: W_MetaArg,
+        meth: str,
+        args_wam: list[W_MetaArg] = [],
+        *,
+        loc: Loc,
+    ) -> W_MetaArg:
+        "obj.meth(*args) (on meta arguments)"
+        wam_meth = W_MetaArg(self, "blue", B.w_str, self.wrap(meth), loc)
+        all_wam = [wam_obj, wam_meth] + args_wam
+        w_opimpl = self.call_OP(loc, OPERATOR.w_CALL_METHOD, all_wam)
+        return self.eval_opimpl(w_opimpl, all_wam, loc=loc)
+
+    def call_method_w(
+        self,
+        w_obj: W_Dynamic,
+        meth: str,
+        args_w: Sequence[W_Dynamic] = (),
+        *,
+        loc: Optional[Loc] = None,
+        color: Color = "blue",
+    ) -> W_Dynamic:
+        "obj.meth(*args) (dynamic dispatch)"
+        wam_obj = W_MetaArg.from_w_obj(self, w_obj, color=color)
+        args_wam = [W_MetaArg.from_w_obj(self, w_arg, color=color) for w_arg in args_w]
+        wam = self.call_method_wam(wam_obj, meth, args_wam, loc=loc or Loc.here(-2))
+        return wam.w_val
+
+    def unpack_iterable_w(
+        self,
+        w_iterable: W_Dynamic,
+        *,
+        loc: Optional[Loc] = None,
+        color: Color = "blue",
+    ) -> list[W_Dynamic]:
+        """
+        Run the iteration protocol (`__fastiter__`, `__continue_iteration__`,
+        `__item__`, `__next__`) and return the items as an interp-level list.
+        """
+        loc = loc or Loc.here(-2)
+        w_it = self.call_method_w(w_iterable, "__fastiter__", loc=loc, color=color)
+        items_w: list[W_Dynamic] = []
+        while self.unwrap_bool(
+            self.call_method_w(w_it, "__continue_iteration__", loc=loc, color=color)
+        ):
+            items_w.append(self.call_method_w(w_it, "__item__", loc=loc, color=color))
+            w_it = self.call_method_w(w_it, "__next__", loc=loc, color=color)
+        return items_w
 
     def universal_eq(self, w_a: W_Dynamic, w_b: W_Dynamic) -> W_Bool:
         """
