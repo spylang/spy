@@ -201,6 +201,7 @@ class DopplerFrame(ASTFrame):
     """
 
     shifted_expr: dict[ast.Expr, ast.Expr]
+    shifted_stmts: dict[ast.Stmt, list[ast.Stmt]]
     shifted_block_bodies: dict[ast.BlockExpr, list[ast.Stmt]]
     opimpl: dict[ast.Node, W_OpImpl]
     error_mode: ErrorMode
@@ -209,6 +210,7 @@ class DopplerFrame(ASTFrame):
         assert w_func.color == "red"
         super().__init__(vm, w_func, args_w=None)
         self.shifted_expr = {}
+        self.shifted_stmts = {}
         self.shifted_block_bodies = {}
         self.opimpl = {}
         assert error_mode != "warn"
@@ -269,11 +271,17 @@ class DopplerFrame(ASTFrame):
     # ==== statements ====
 
     def shift_stmt(self, stmt: ast.Stmt) -> list[ast.Stmt]:
+        # shift a stmt and record it into shifted_stmts. Needed by DesugaredStmt.
+        stmts = self._shift_stmt(stmt)
+        self.shifted_stmts[stmt] = stmts
+        return stmts
+
+    def _shift_stmt(self, stmt: ast.Stmt) -> list[ast.Stmt]:
         try:
             stmts = magic_dispatch(self, "shift_stmt", stmt)
             # sanity check: after redshifting, ALL nodes should be typed
-            for stmt in stmts:
-                stmt.assert_fully_typed("this is probably a bug in redshift")
+            for new_stmt in stmts:
+                new_stmt.assert_fully_typed("this is probably a bug in redshift")
             return stmts
         except SPyError as err:
             if self.error_mode == "lazy" and err.match(W_StaticError):
@@ -417,6 +425,24 @@ class DopplerFrame(ASTFrame):
 
     def shift_block(self, block: ast.Block) -> ast.Block:
         return block.replace(body=self.shift_body(block.body))
+
+    def shift_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> list[ast.Stmt]:
+        # shift the lowered part as normal
+        new_lowered = self.shift_body(stmt.lowered)
+
+        # for the surface, we want to preserve the structure, but replace inner stmts
+        # with their shifted versions. This way we can show e.g. a "for" loop with a
+        # redshifted body.
+        surface = stmt.surface.stmt
+        assert isinstance(surface, ast.For)
+        new_body: list[ast.Stmt] = []
+        for user_stmt in surface.body.body:
+            new_body += self.shifted_stmts[user_stmt]
+        new_surface = surface.replace(
+            iter=self.shifted_expr[surface.iter],
+            body=surface.body.replace(body=new_body),
+        )
+        return [stmt.replace(lowered=new_lowered, surface=ast.OpaqueStmt(new_surface))]
 
     def shift_stmt_If(self, if_node: ast.If) -> list[ast.Stmt]:
         newtest = self.eval_and_shift(if_node.test, varname="@if")

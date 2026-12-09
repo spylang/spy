@@ -99,6 +99,27 @@ class TestDoppler:
         """
         self.assert_dump(expected, pretty=("no-fqn",))
 
+    def test_for_resugared(self):
+        # by default we have pretty=for, so we print the SURFACE version of the for
+        # loop. However, we want to make sure that we show the redshifted inner body (as
+        # opposed to the original one). In this example, (1 + 2) is redshifted to 3.
+        src = """
+        def foo() -> i32:
+            var s: i32 = 0
+            for i in range(1 + 2):
+                s = s + (1 + 2)
+            return s
+        """
+        self.redshift(src)
+        expected = """
+        def foo() -> i32:
+            s$0: i32 = 0
+            for i$0 in `range::__make__`(0, 3, 1):
+                s$0 = s$0 + 3
+            return s$0
+        """
+        self.assert_dump(expected)
+
     def test_op_between_red_and_blue(self):
         src = """
         def foo(x: i32) -> i32:
