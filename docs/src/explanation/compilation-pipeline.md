@@ -55,9 +55,14 @@ human-readable dump of the result:
 $ spy pyparse examples/hello.spy
 $ spy parse examples/hello.spy
 $ spy scopes examples/hello.spy
+$ spy astcompile examples/hello.spy
 $ spy redshift examples/hello.spy
 $ spy build --no-compile examples/hello.spy
 ```
+
+By default, `spy redshift` shows pretty-printed output which hides some details for
+better readability.  To see more lower-level details, see [Inspect the compiler
+output](../howto/inspect-compiler-output.md).
 
 ## The role of WASM and `libspy`
 
