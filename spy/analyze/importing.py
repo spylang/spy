@@ -535,7 +535,13 @@ class ImportAnalyzer:
         yet. `mod` must be the root module of this analyzer, and is itself
         NOT loaded.
         """
-        self._record_root_module(mod, mod.implicit_imports)
+        self.queue.clear()
+        self.deps.setdefault(self.root_modname, OrderedSet())
+        self.cur_modname = self.root_modname
+        for imp_modname in mod.implicit_imports:
+            self.record_import(self.root_modname, imp_modname, node=None)
+        self.visit(mod)
+        self.cur_modname = None
         if self.queue:
             self.astcompile_all()
             self.import_all()

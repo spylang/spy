@@ -717,6 +717,29 @@ class TestSPdb(CompilerTest):
         mod = self.compile(src)
         assert mod.foo(session) == 16
 
+    def test_stdlib_in_statement(self):
+        # `abs`, `range` and list literals come from stdlib modules (`_builtins`,
+        # `_range`, `_list`) which are loaded only if the debugged module uses them
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> int:
+            n = 5
+            spdb_interact(session)
+            return n
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:6
+            |     spdb_interact(session)
+            |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
+        (spdb) n = abs(0 - 7) + len([1, 2, 3])
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        assert mod.foo(session) == 10
+
     def test_assign_in_selected_frame(self):
         src = """
         from _test import spdb_interact
