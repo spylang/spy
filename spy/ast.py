@@ -1179,7 +1179,7 @@ class OpaqueStmt:
     stmt: Stmt
 
 
-@astnode(">= astcompiled")
+@astnode("<= redshifted")
 class DesugaredStmt(Stmt):
     """
     A stmt which can be pretty printed.
