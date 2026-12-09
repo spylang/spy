@@ -55,41 +55,49 @@ def main() -> None:
 :   Functions decorated with `@blue.generic` are called using square brackets `[]` instead of parentheses `()`. Other than that, they are identical to other blue functions. While they may be used anywhere, the primary purposes is to allow the creation of functions that look like [PEP 695](https://peps.python.org/pep-0695/) functions with type parameters:
 
 ```python
-  @blue.generic
-  def add(T):
-      def impl(x:T, y: T) -> T:
-          return x + y
-      return impl
+@blue.generic
+def add(T):
+    def impl(x: T, y: T) -> T:
+        return x + y
 
-  def main() -> None:
-      print(add[i32](1, 2))
-      print(add[str]('hello ', 'world'))
+    return impl
+
+
+def main() -> None:
+    print(add[i32](1, 2))
+    print(add[str]("hello ", "world"))
 ```
 
 ### __@blue.metafunc__
 :   Unlike `blue.generic` functions, `metafunc`s accept one or more arguments, and return an [OpSpec]() appropriate to those arguments based on their static type.
 
 ```python
-  from operator import OpSpec
+from operator import OpSpec
 
-  @blue.metafunc
-  def myprint(m_x):
-      if m_x.static_type == int:
-          def myprint_int(x: int) -> None:
-              print(x)
-          return OpSpec(myprint_int)
 
-      if m_x.static_type == str:
-          def myprint_str(x: str) -> None:
-              print(x)
-          return OpSpec(myprint_str)
+@blue.metafunc
+def myprint(m_x):
+    if m_x.static_type == int:
 
-      raise TypeError("don't know how to print this")
+        def myprint_int(x: int) -> None:
+            print(x)
 
-  def main() -> None:
-      print(42)
-      myprint("hello")
-      myprint(5.2)  # raises TypeError
+        return OpSpec(myprint_int)
+
+    if m_x.static_type == str:
+
+        def myprint_str(x: str) -> None:
+            print(x)
+
+        return OpSpec(myprint_str)
+
+    raise TypeError("don't know how to print this")
+
+
+def main() -> None:
+    print(42)
+    myprint("hello")
+    myprint(5.2)  # raises TypeError
 ```
 
 ### __@force_inline__
@@ -99,12 +107,14 @@ def main() -> None:
 :   Only functions with a single return statement at the end of the function can be forced inline. Blue functions cannot be forced inline, nor can forced-inline statements be used recursively.
 
 ```py
-#inline_demo.spy
+# inline_demo.spy
 from __spy__ import force_inline
+
 
 @force_inline
 def inc(x: i32) -> i32:
     return x + 1
+
 
 def main() -> None:
     print(inc(1))

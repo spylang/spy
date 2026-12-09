@@ -30,6 +30,7 @@ have visible differences, you could get unexpected results.  For example:
 def get_stop(r):
     return r.stop
 
+
 def main() -> None:
     print(get_stop(range(0, 5, 2)))
     print(get_stop(range(0, 6, 2)))
