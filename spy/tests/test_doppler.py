@@ -409,15 +409,15 @@ class TestDoppler:
             raise TypeError('foo')
             raise ValueError
         """)
-        # in full mode, we show a call to operator::raise
+        # without the "raise" rule, we show a call to operator::raise
         expected = f"""
-        def `test::foo`() -> `types::NoneType`:
+        def foo() -> None:
             `operator::raise`('TypeError', 'foo', '{fname}', 3)
             `operator::raise`('ValueError', '', '{fname}', 4)
         """
-        self.assert_dump(expected, pretty=("no-fqn",))
+        self.assert_dump(expected, pretty=("no-raise",))
 
-        # in short mode, we show just a raise
+        # by default, we show just a raise
         self.assert_dump("""
         def foo() -> None:
             raise TypeError('foo') # /.../test.spy:3

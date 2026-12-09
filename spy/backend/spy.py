@@ -23,7 +23,7 @@ from spy.vm.modules.unsafe.ptr import W_Ptr
 from spy.vm.object import W_Object, W_Type
 from spy.vm.vm import SPyVM
 
-PrettyRule = Literal["fqn", "name", "assign", "poison"]
+PrettyRule = Literal["fqn", "name", "assign", "poison", "op", "raise"]
 ALL_PRETTY_RULES: tuple[str, ...] = get_args(PrettyRule)
 PRETTY_HELP = """\
 Each rule is applied left to right, starting from "everything pretty":
@@ -36,6 +36,8 @@ Each rule is applied left to right, starting from "everything pretty":
   name     plain names vs resolved nodes: e.g. `x` vs `LocalDirect(x)`
   assign   plain assignments vs resolved nodes: e.g. `x = v` vs `AssignLocal(x := v)`
   poison   the offending source text instead of `PoisonExpr(...)`
+  op       operators vs function calls: e.g. `a + b` vs `operator::i32_add`(a, b)
+  raise    `raise E(...)` vs calls to `operator::raise`
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
@@ -736,10 +738,10 @@ class SPyBackend:
             return None
         fqn = call.func.fqn
 
-        if self.is_operator_call(call):
+        if self.is_pretty("op") and self.is_operator_call(call):
             # `operator::i32_add`(a, b) --> "a + b"
             return self.fmt_expr(self.xform_call_binop(call))
-        elif fqn == FQN("operator::raise"):
+        elif self.is_pretty("raise") and fqn == FQN("operator::raise"):
             # `operator::raise('TypeError', ...)` -->."raise TypeError(...)"
             assert len(call.args) == 4
             etype, msg, fname, lineno = call.args
@@ -759,9 +761,7 @@ class SPyBackend:
         return None
 
     def fmt_expr_Call(self, call: ast.Call) -> str:
-        # XXX: operators and `raise` should get their own rule, instead of
-        # depending on "fqn".
-        if self.is_pretty("fqn") and (res := self.pprint_call_maybe(call)):
+        if res := self.pprint_call_maybe(call):
             # pretty print
             return res
         else:
