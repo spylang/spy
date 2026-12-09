@@ -7,12 +7,13 @@ from typer import Option
 
 from spy.analyze.importing import ImportAnalyzer
 from spy.backend.html import HTMLBackend, SpyastJs
-from spy.backend.spy import AST_FORMAT, SPyBackend
+from spy.backend.spy import SPyBackend
 from spy.cli._format import dump_spy_mod, dump_spy_mod_ast
 from spy.cli._runners import init_vm
 from spy.cli.commands.shared_args import (
     Filename_Required_Args,
     VM_Args,
+    _pretty_mixin,
 )
 from spy.highlight import highlight_src
 
@@ -29,13 +30,6 @@ class _astcompile_mixin:
         ),
     ] = "ast"
 
-    full_ast: Annotated[
-        bool,
-        Option(
-            "--full-ast", help="Show full AST node types (e.g., LocalDirect, OuterCell)"
-        ),
-    ] = False
-
     spyast_js: Annotated[
         SpyastJs,
         Option(
@@ -47,11 +41,14 @@ class _astcompile_mixin:
 
 
 @dataclass
-class ASTCompile_Args(VM_Args, _astcompile_mixin, Filename_Required_Args): ...
+class ASTCompile_Args(
+    VM_Args, _pretty_mixin, _astcompile_mixin, Filename_Required_Args
+): ...
 
 
 async def astcompile(args: ASTCompile_Args) -> None:
     """Dump the astcompiled SPy AST"""
+    pretty = args.get_pretty_args()
     modname = args.filename.stem
     vm = await init_vm(args)
 
@@ -62,8 +59,7 @@ async def astcompile(args: ASTCompile_Args) -> None:
     if args.format == "ast":
         mod.pp()
     elif args.format == "spy":
-        ast_format: AST_FORMAT = "full" if args.full_ast else "short"
-        b = SPyBackend(vm, ast_format=ast_format)
+        b = SPyBackend(vm, pretty=pretty)
         b.modname = modname
         for decl in mod.decls:
             b.emit_decl(decl)

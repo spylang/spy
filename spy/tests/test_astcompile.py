@@ -6,13 +6,16 @@ import pytest
 import spy.ast as ast
 from spy.analyze.importing import ImportAnalyzer
 from spy.astcompile import astcompile_interactive
-from spy.backend.spy import AST_FORMAT, FQN_FORMAT, SPyBackend
+from spy.backend.spy import SPyBackend
 from spy.fqn import FQN
 from spy.parser import Parser
 from spy.tests.test_parser import assert_node_dump
 from spy.util import print_diff
 from spy.vm.function import W_ASTFunc
 from spy.vm.vm import SPyVM
+
+# pretty rules to show RAW AST node classes, e.g. LocalDirect(x) instead of x
+RAW_NODES = ("no-name", "no-assign", "no-poison")
 
 
 @pytest.mark.usefixtures("init")
@@ -60,11 +63,10 @@ class TestASTCompile:
         self,
         expected: str,
         *,
-        fqn_format: FQN_FORMAT = "short",
-        ast_format: AST_FORMAT = "short",
+        pretty: tuple[str, ...] = (),
         funcname: Optional[str] = None,
     ) -> None:
-        b = SPyBackend(self.vm, fqn_format=fqn_format, ast_format=ast_format)
+        b = SPyBackend(self.vm, pretty=pretty)
         if funcname is not None:
             fqn = FQN(f"test::{funcname}")
             w_func = self.vm.globals_get(fqn)
@@ -82,8 +84,6 @@ class TestASTCompile:
     def assert_dump_decls(
         self,
         expected: str,
-        *,
-        ast_format: AST_FORMAT = "short",
     ) -> None:
         """
         Dump all declarations using emit_decl, like the CLI does.
@@ -91,7 +91,7 @@ class TestASTCompile:
         importer = ImportAnalyzer(self.vm, "test", use_spyc=False)
         importer.astcompile_all()
         mod = importer.getmod("test")
-        b = SPyBackend(self.vm, ast_format=ast_format)
+        b = SPyBackend(self.vm)
         b.modname = "test"
         for decl in mod.decls:
             b.emit_decl(decl)
@@ -111,7 +111,7 @@ class TestASTCompile:
         def foo() -> i32:
             return PoisonExpr('name `bla` is not defined')
         """
-        self.assert_dump(expected, ast_format="full")
+        self.assert_dump(expected, pretty=RAW_NODES)
 
     def test_for(self):
         self.compile_src("""
@@ -140,7 +140,7 @@ class TestASTCompile:
             AssignLocal(y$0 := LocalDirect(x$0))
             return LocalDirect(y$0)
         """
-        self.assert_dump(expected, ast_format="full")
+        self.assert_dump(expected, pretty=RAW_NODES)
 
     def test_import_ref(self):
         self.compile_src("""
@@ -151,7 +151,7 @@ class TestASTCompile:
         def foo() -> None:
             ImportRef(print)('hello')
         """
-        self.assert_dump(expected, ast_format="full")
+        self.assert_dump(expected, pretty=RAW_NODES)
 
     def test_outer_cell(self):
         self.compile_src("""
@@ -166,7 +166,7 @@ class TestASTCompile:
             AssignCell(x := 1)
             return OuterCell(x)
         """
-        self.assert_dump(expected, ast_format="full", funcname="foo")
+        self.assert_dump(expected, pretty=RAW_NODES, funcname="foo")
 
     def test_outer_direct(self):
         self.compile_src("""
@@ -183,7 +183,7 @@ class TestASTCompile:
                 return OuterDirect(x$0)
             return LocalDirect(inner$0)
         """
-        self.assert_dump(expected, ast_format="full", funcname="outer")
+        self.assert_dump(expected, pretty=RAW_NODES, funcname="outer")
 
     def test_global_vardef(self):
         self.write_src("""

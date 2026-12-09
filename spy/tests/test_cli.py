@@ -68,7 +68,8 @@ class TestMain:
         self.runner = CliRunner()
         src = """
         def main() -> None:
-            print("hello world")
+            var msg = "hello world"
+            print(msg)
         """
         self.main_spy = self.write("main.spy", src)
 
@@ -185,6 +186,14 @@ class TestMain:
     def test_redshift_full_fqn(self):
         _, stdout = self.run("redshift", "--full-fqn", self.main_spy)
         assert "_print::println[str]::p" in stdout
+
+    def test_redshift_pretty(self):
+        # --pretty=name is the default
+        _, stdout = self.run("redshift", self.main_spy)
+        assert "`_print::println[str]`(msg$0)" in stdout
+        # --pretty=no-name
+        _, stdout = self.run("redshift", "--pretty=no-name", self.main_spy)
+        assert "`_print::println[str]`(LocalDirect(msg$0))" in stdout
 
     def test_redshift_spy_output(self):
         _, stdout = self.run("redshift", self.main_spy)
@@ -564,7 +573,7 @@ class TestMain:
         return res.output.splitlines()
 
     def test_shell_completion_protocol(self):
-        assert self.run_completion("spy bu", 1) == ["build"]
+        assert self.run_completion("spy bu", 1) == ["build"]  # codespell:ignore bu
 
     def test_shell_completion_aliases(self):
         # each alias of 'redshift | rs' is offered separately

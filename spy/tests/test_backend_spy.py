@@ -3,7 +3,7 @@ import traceback
 
 import pytest
 
-from spy.backend.spy import SPyBackend
+from spy.backend.spy import ALL_PRETTY_RULES, SPyBackend, resolve_pretty_rules
 from spy.tests.support import CompilerTest, only_interp
 from spy.util import print_diff
 from spy.vm.function import W_ASTFunc
@@ -575,3 +575,23 @@ class TestSPyBackend(CompilerTest):
             g$0: f32 = f32(1.0)
             h$0: f64 = 1.0
         """)
+
+
+def test_resolve_pretty_rules():
+    ALL = frozenset(ALL_PRETTY_RULES)
+    assert resolve_pretty_rules() == ALL
+    assert resolve_pretty_rules(["all"]) == ALL
+    assert resolve_pretty_rules(["none"]) == set()
+    assert resolve_pretty_rules(["no-fqn"]) == ALL - {"fqn"}
+    assert resolve_pretty_rules(["no-fqn", "no-name"]) == ALL - {"fqn", "name"}
+    # a rule which is already pretty is a no-op
+    assert resolve_pretty_rules(["fqn"]) == ALL
+    # items are applied from left to right
+    assert resolve_pretty_rules(["none", "fqn"]) == {"fqn"}
+    assert resolve_pretty_rules(["none", "fqn", "no-fqn"]) == set()
+    assert resolve_pretty_rules(["no-fqn", "all"]) == ALL
+    assert resolve_pretty_rules(["no-fqn", "fqn"]) == ALL
+    with pytest.raises(ValueError, match="unknown rule `xyz`"):
+        resolve_pretty_rules(["xyz"])
+    with pytest.raises(ValueError, match="unknown rule `no-xyz`"):
+        resolve_pretty_rules(["no-xyz"])

@@ -2,7 +2,7 @@ import textwrap
 
 import pytest
 
-from spy.backend.spy import FQN_FORMAT, SPyBackend
+from spy.backend.spy import SPyBackend
 from spy.fqn import FQN
 from spy.tests.support import CompilerTest, with_additional_backends
 from spy.util import print_diff
@@ -12,12 +12,12 @@ from spy.vm.function import W_ASTFunc
 @with_additional_backends(["linearize"])
 class TestLinearize(CompilerTest):
     def assert_linearize(
-        self, funcname: str, expected: str, *, fqn_format: FQN_FORMAT = "short"
+        self, funcname: str, expected: str, *, pretty: tuple[str, ...] = ()
     ) -> None:
         assert self.backend == "linearize"
         fqn = FQN(f"test::{funcname}")
         w_func = self.vm.lookup_global(fqn)
-        b = SPyBackend(self.vm, fqn_format=fqn_format)
+        b = SPyBackend(self.vm, pretty=pretty)
         b.modname = "test"
         b.dump_w_func(fqn, w_func)
         got = b.out.build().strip()

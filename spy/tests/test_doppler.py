@@ -5,7 +5,7 @@ import pytest
 
 from spy import ast
 from spy.analyze.sym import Color
-from spy.backend.spy import FQN_FORMAT, SPyBackend
+from spy.backend.spy import SPyBackend
 from spy.errors import SPyError
 from spy.fqn import FQN
 from spy.util import print_diff
@@ -36,10 +36,10 @@ class TestDoppler:
         self,
         expected: str,
         *,
-        fqn_format: FQN_FORMAT = "short",
+        pretty: tuple[str, ...] = (),
         funcname: Optional[str] = None,
     ) -> None:
-        b = SPyBackend(self.vm, fqn_format=fqn_format)
+        b = SPyBackend(self.vm, pretty=pretty)
         if funcname is not None:
             fqn = FQN(f"test::{funcname}")
             w_func = self.vm.globals_get(fqn)
@@ -97,7 +97,7 @@ class TestDoppler:
         def `test::foo`(x: `builtins::i32`) -> `types::NoneType`:
             y$0: `builtins::str` = 'hello'
         """
-        self.assert_dump(expected, fqn_format="full")
+        self.assert_dump(expected, pretty=("no-fqn",))
 
     def test_op_between_red_and_blue(self):
         src = """
@@ -415,7 +415,7 @@ class TestDoppler:
             `operator::raise`('TypeError', 'foo', '{fname}', 3)
             `operator::raise`('ValueError', '', '{fname}', 4)
         """
-        self.assert_dump(expected, fqn_format="full")
+        self.assert_dump(expected, pretty=("no-fqn",))
 
         # in short mode, we show just a raise
         self.assert_dump("""

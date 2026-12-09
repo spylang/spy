@@ -270,7 +270,7 @@ class CompilerTest:
 
         print()
         print()
-        dump_spy_mod(self.vm, modname, full_fqn=False)
+        dump_spy_mod(self.vm, modname)
 
     def compile_raises(
         self,

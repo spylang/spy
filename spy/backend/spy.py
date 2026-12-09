@@ -1,5 +1,5 @@
 import re
-from typing import TYPE_CHECKING, Literal, Optional, TypeGuard
+from typing import TYPE_CHECKING, Iterable, Literal, Optional, TypeGuard, get_args
 
 # fixedint/__init__.pyi overrides FixedInt and mypy thinks it's a function;
 # convince it back that it's a type (see also spy/vm/primitive.py)
@@ -23,8 +23,48 @@ from spy.vm.modules.unsafe.ptr import W_Ptr
 from spy.vm.object import W_Object, W_Type
 from spy.vm.vm import SPyVM
 
-FQN_FORMAT = Literal["full", "short"]
-AST_FORMAT = Literal["full", "short"]
+PrettyRule = Literal["fqn", "name", "assign", "poison"]
+ALL_PRETTY_RULES: tuple[str, ...] = get_args(PrettyRule)
+PRETTY_HELP = """\
+Each rule is applied left to right, starting from "everything pretty":
+  RULE     enable pretty printing of RULE
+  no-RULE  disable pretty printing of RULE
+  all      enable all RULEs
+  none     disable all RULEs
+
+  fqn      short names vs full FQNs: e.g. `i32` vs `builtins::i32`
+  name     plain names vs resolved nodes: e.g. `x` vs `LocalDirect(x)`
+  assign   plain assignments vs resolved nodes: e.g. `x = v` vs `AssignLocal(x := v)`
+  poison   the offending source text instead of `PoisonExpr(...)`
+
+Examples:
+  --pretty=no-fqn,no-name   enable everything except fqn and name
+  --pretty=none,fqn         enable only fqn\
+"""
+
+
+def resolve_pretty_rules(items: Iterable[str] = ()) -> frozenset[str]:
+    """
+    Compute the set of pretty rules. See PRETTY_HELP.
+
+    Raise ValueError for unknown rules.
+    """
+    result = set(ALL_PRETTY_RULES)
+    for item in items:
+        rule = item.removeprefix("no-")
+        if item == "all":
+            result = set(ALL_PRETTY_RULES)
+        elif item == "none":
+            result = set()
+        elif rule not in ALL_PRETTY_RULES:
+            valid = ", ".join(sorted(ALL_PRETTY_RULES))
+            raise ValueError(f"unknown rule `{item}` (valid rules: {valid})")
+        elif item.startswith("no-"):
+            result.discard(rule)
+        else:
+            result.add(rule)
+    return frozenset(result)
+
 
 # Regex pattern for valid identifiers (alphanumeric + underscore)
 VALID_IDENTIFIER = re.compile(r"^[a-zA-Z0-9_]+$")
@@ -41,12 +81,17 @@ class SPyBackend:
         self,
         vm: SPyVM,
         *,
-        fqn_format: FQN_FORMAT = "short",
-        ast_format: AST_FORMAT = "short",
+        pretty: Iterable[str] = (),
+        pretty_rules: Optional[frozenset[str]] = None,
     ) -> None:
+        # pretty` is a list of user-supplied items to resolve. `pretty_rules` is an
+        # already resolved set, the two are mutually exclusive
         self.vm = vm
-        self.fqn_format = fqn_format
-        self.ast_format = ast_format
+        if pretty_rules is None:
+            self.pretty_rules = resolve_pretty_rules(pretty)
+        else:
+            assert not tuple(pretty), "pass either `pretty` or `pretty_rules`"
+            self.pretty_rules = pretty_rules
         self.out = TextBuilder(use_colors=False)
         self.w = self.out.w
         self.wl = self.out.wl
@@ -55,6 +100,9 @@ class SPyBackend:
         self.vars_declared: set[str] = None  # type: ignore
         self.modname = ""  # set by dump_mod
         self.scope_stack: list[FrameInfo] = []
+
+    def is_pretty(self, rule: PrettyRule) -> bool:
+        return rule in self.pretty_rules
 
     def dump_mod(self, modname: str) -> str:
         """
@@ -115,7 +163,7 @@ class SPyBackend:
         )
 
     def dump_w_func(self, fqn: FQN, w_func: W_ASTFunc) -> None:
-        if self.fqn_format == "short" and self.is_module_global(fqn):
+        if self.is_pretty("fqn") and self.is_module_global(fqn):
             # display 'def foo()' instead of 'def `test::foo`()', if possible
             name = fqn.symbol_name
         else:
@@ -124,7 +172,7 @@ class SPyBackend:
         self.vars_declared = set()
         w_functype = w_func.w_functype
         params = self.fmt_params(w_func)
-        if w_functype.w_restype is TYPES.w_NoneType and self.fqn_format == "short":
+        if w_functype.w_restype is TYPES.w_NoneType and self.is_pretty("fqn"):
             ret = "None"  # special case: emit '-> None' instead of '-> NoneType'
         else:
             ret = self.fmt_w_obj(w_functype.w_restype)
@@ -162,12 +210,10 @@ class SPyBackend:
         return self.fmt_fqn(fqn)
 
     def fmt_fqn(self, fqn: FQN) -> str:
-        if self.fqn_format == "full":
-            name = str(fqn)
-        elif self.fqn_format == "short":
+        if self.is_pretty("fqn"):
             name = fqn.human_name(self.vm)  # don't show builtins::
         else:
-            assert False
+            name = str(fqn)
         #
         if VALID_IDENTIFIER.match(name):
             return name
@@ -333,12 +379,13 @@ class SPyBackend:
         value = self.emit_BlockExpr_inline_maybe(assign.expr.value)
         t = self.get_vartype_to_declare_maybe(varname)
         v = self.fmt_expr(value)
-        if self.ast_format == "full":
-            self.wl(f"AssignLocal({varname} := {v})")
-        elif t is not None:
-            self.wl(f"{varname}: {t} = {v}")
+        if self.is_pretty("assign"):
+            if t is not None:
+                self.wl(f"{varname}: {t} = {v}")
+            else:
+                self.wl(f"{varname} = {v}")
         else:
-            self.wl(f"{varname} = {v}")
+            self.wl(f"AssignLocal({varname} := {v})")
 
     def emit_stmt_AssignUnpack(self, assign: ast.AssignUnpack) -> None:
         targets = ", ".join(t.value for t in assign.targets)
@@ -353,10 +400,10 @@ class SPyBackend:
         )
         value = self.emit_BlockExpr_inline_maybe(assign.expr.value)
         v = self.fmt_expr(value)
-        if self.ast_format == "full":
-            self.wl(f"AssignCell({varname} := {v})")
-        else:
+        if self.is_pretty("assign"):
             self.wl(f"{varname} = {v}")
+        else:
+            self.wl(f"AssignCell({varname} := {v})")
 
     def emit_stmt_AugAssign(self, node: ast.AugAssign) -> None:
         varname = node.target.value
@@ -534,39 +581,39 @@ class SPyBackend:
         return name.id
 
     def fmt_expr_PoisonExpr(self, node: ast.PoisonExpr) -> str:
-        if self.ast_format == "full":
-            return f"PoisonExpr({node.err.w_exc.message!r})"
-        # short mode: re-emit the original offending source text
-        return node.loc.get_src()
+        if self.is_pretty("poison"):
+            # re-emit the original offending source text
+            return node.loc.get_src()
+        return f"PoisonExpr({node.err.w_exc.message!r})"
 
     def fmt_expr_NameImportRef(self, name: ast.NameImportRef) -> str:
-        if self.ast_format == "full":
-            return f"ImportRef({name.sym.slot_name})"
-        return name.sym.slot_name
+        if self.is_pretty("name"):
+            return name.sym.slot_name
+        return f"ImportRef({name.sym.slot_name})"
 
     def fmt_expr_NameLocalDirect(self, name: ast.NameLocalDirect) -> str:
-        if self.ast_format == "full":
-            return f"LocalDirect({name.sym.slot_name})"
-        return name.sym.slot_name
+        if self.is_pretty("name"):
+            return name.sym.slot_name
+        return f"LocalDirect({name.sym.slot_name})"
 
     def fmt_expr_NameLocalCell(self, name: ast.NameLocalCell) -> str:
-        if self.ast_format == "full":
-            return f"LocalCell({name.sym.slot_name})"
-        return name.sym.slot_name
+        if self.is_pretty("name"):
+            return name.sym.slot_name
+        return f"LocalCell({name.sym.slot_name})"
 
     def fmt_expr_NameOuterDirect(self, name: ast.NameOuterDirect) -> str:
-        if self.ast_format == "full":
-            return f"OuterDirect({name.sym.slot_name})"
-        return name.sym.slot_name
+        if self.is_pretty("name"):
+            return name.sym.slot_name
+        return f"OuterDirect({name.sym.slot_name})"
 
     def fmt_expr_NameOuterCell(self, name: ast.NameOuterCell) -> str:
         if name.fqn is not None:
             varname = self.fmt_fqn(name.fqn)
         else:
             varname = name.sym.slot_name
-        if self.ast_format == "full":
-            return f"OuterCell({varname})"
-        return varname
+        if self.is_pretty("name"):
+            return varname
+        return f"OuterCell({varname})"
 
     def fmt_expr_BinOp(self, binop: ast.BinOp) -> str:
         l = self.fmt_expr(binop.left)
@@ -618,7 +665,7 @@ class SPyBackend:
         return f"{unary.op}{v}"
 
     def fmt_expr_BlockExpr(self, block: ast.BlockExpr) -> str:
-        b = SPyBackend(self.vm, fqn_format=self.fqn_format)
+        b = SPyBackend(self.vm, pretty_rules=self.pretty_rules)
         b.w_func = self.w_func
         b.scope_stack = self.scope_stack
         b.vars_declared = self.vars_declared
@@ -712,7 +759,9 @@ class SPyBackend:
         return None
 
     def fmt_expr_Call(self, call: ast.Call) -> str:
-        if self.fqn_format == "short" and (res := self.pprint_call_maybe(call)):
+        # XXX: operators and `raise` should get their own rule, instead of
+        # depending on "fqn".
+        if self.is_pretty("fqn") and (res := self.pprint_call_maybe(call)):
             # pretty print
             return res
         else:
