@@ -2,14 +2,15 @@ import re
 import sys
 import textwrap
 from io import StringIO
+from pathlib import Path
 
 import pytest
 
+from spy.console.lineedit import MoreLines, PlainEditor
 from spy.errors import SPyError
 from spy.tests.support import CompilerTest, only_interp
 from spy.util import print_diff
-from spy.vm.debugger import spdb
-from spy.vm.debugger.spdb import SPdb
+from spy.vm.debugger.spdb import SPdb, default_history_file
 from spy.vm.exc import W_Traceback
 from spy.vm.registry import ModuleRegistry
 from spy.vm.str import W_Str
@@ -41,7 +42,7 @@ def w_spdb_complete(vm: "SPyVM", w_prefix: W_Str) -> W_Str:
     pyframe = sys._getframe().f_back.f_back  # type: ignore
     assert pyframe is not None
     w_tb = W_Traceback.from_py_frame(pyframe)
-    spdb = SPdb(vm, w_tb, stdout=StringIO(), use_colors=False)
+    spdb = SPdb(vm, w_tb, stdout=StringIO(), use_colors=False, editor=FakeEditor())
     spdb.select_frame(len(w_tb.entries) - 1)
     prefix = vm.unwrap_str(w_prefix)
     names: list[str] = []
@@ -79,7 +80,8 @@ def spdb_expect(
 
     # start a spdb session, type the given commands and get the result
     faketerm = FakeTerminal(commands)
-    spdb = SPdb(vm, w_tb, stdin=faketerm, stdout=faketerm, use_colors=False)  # type: ignore[arg-type]
+    editor = PlainEditor(faketerm.read_line)
+    spdb = SPdb(vm, w_tb, stdout=faketerm, use_colors=False, editor=editor)  # type: ignore[arg-type]
     spdb.prompt = "(spdb) "
 
     if post_mortem:
@@ -100,28 +102,24 @@ def spdb_expect(
 
 class FakeTerminal:
     """
-    Simulate a terminal for SPdb tests.
-    This is just enough to work with cmd.Cmd, which SPdb inherits from.
-
-    It maintains a list of commands to "type", which are returned one by one when cmd
-    calls .readline(), and it records the output.
+    Simulate a terminal for SPdb tests: it feeds scripted lines to a
+    PlainEditor, echoing them with the prompt, and records the output.
     """
 
     def __init__(self, input_lines: list[str]) -> None:
-        self.input_lines = input_lines
         self.input_iter = iter(input_lines)
         self.buf = StringIO()
 
-    def readline(self) -> str:
+    def read_line(self, prompt: str) -> str:
         line = next(self.input_iter, None)
         if line is None:
             # we reached EOF. This should never happen in tests
-            raise Exception(
+            raise EOFError(
                 "EOF when reading from FakeTerminal. Maybe you forgot '(spdb) continue'?"
             )
-        # simulate the user typing 'line' to the terminal
-        self.buf.write(line + "\n")
-        return line + "\n"
+        # simulate the user typing 'line' at the prompt
+        self.buf.write(prompt + line + "\n")
+        return line
 
     def write(self, s: str) -> None:
         self.buf.write(s)
@@ -131,6 +129,50 @@ class FakeTerminal:
 
     def get_output(self) -> str:
         return self.buf.getvalue()
+
+
+class FakeEditor:
+    """
+    A LineEditor with a settable line_buffer, to test the completion.
+    """
+
+    def __init__(self) -> None:
+        self._line_buffer = ""
+
+    def read_block(self, ps1: str, ps2: str, more_lines: MoreLines) -> str:
+        raise NotImplementedError
+
+    def line_buffer(self) -> str:
+        return self._line_buffer
+
+    def close(self) -> None:
+        pass
+
+
+class TestDefaultHistoryFile:
+    def test_linux_xdg_cache_home(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+        assert default_history_file() == tmp_path / "spy" / "spdb_history"
+
+    def test_linux_default_cache(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(sys, "platform", "linux")
+        monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        assert default_history_file() == tmp_path / ".cache" / "spy" / "spdb_history"
+
+    def test_macos(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(sys, "platform", "darwin")
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        assert (
+            default_history_file()
+            == tmp_path / "Library" / "Caches" / "spy" / "spdb_history"
+        )
+
+    def test_windows(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        assert default_history_file() == tmp_path / "spy" / "spdb_history"
 
 
 @only_interp
@@ -434,7 +476,7 @@ class TestSPdb(CompilerTest):
         """
         mod = self.compile(src)
         # a `%command` is completed with all its aliases
-        monkeypatch.setattr(spdb, "readline_line_buffer", lambda: "c")
+        monkeypatch.setattr(FakeEditor, "line_buffer", lambda self: "c")
         cmds, names, nosuch = mod.foo(1).split("|")
         assert cmds == "%l %list %ll %longlist"
         # the first word of the line: commands and names
@@ -442,7 +484,7 @@ class TestSPdb(CompilerTest):
         # errors are swallowed
         assert nosuch == ""
         # not the first word: names only
-        monkeypatch.setattr(spdb, "readline_line_buffer", lambda: "print c")
+        monkeypatch.setattr(FakeEditor, "line_buffer", lambda self: "print c")
         names = mod.foo(1).split("|")[1].split()
         assert "cx" in names
         assert "continue" not in names

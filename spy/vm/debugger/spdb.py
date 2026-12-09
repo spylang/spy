@@ -4,6 +4,7 @@ The SPy debugger ("spy pdb")
 
 import cmd
 import inspect
+import os
 import pdb
 import sys
 import textwrap
@@ -14,8 +15,8 @@ from spy import ast
 from spy.analyze.sym import Scope
 from spy.astcompile import astcompile_interactive
 from spy.console.introspect import Introspector, is_help_request
-from spy.console.lineedit import is_complete
-from spy.console.terminal import readline_session, run_shell
+from spy.console.lineedit import LineEditor, is_complete, make_editor
+from spy.console.terminal import run_shell
 from spy.doppler import DopplerFrame
 from spy.errfmt import ErrorFormatter
 from spy.errors import SPyError
@@ -39,9 +40,6 @@ if TYPE_CHECKING:
 
 FILE = Optional[IO[str]]
 
-# Default history file of `spdb`.
-HISTORY_FILE = Path.home() / ".spdb_history"
-
 CONT_PROMPT = "... "
 
 # One-line introduction, printed when entering the debugger
@@ -51,12 +49,31 @@ INTRO = (
 )
 
 
-def readline_line_buffer() -> str:
-    try:
-        import readline
-    except ImportError:
-        return ""
-    return readline.get_line_buffer()
+def default_history_file() -> Path:
+    """
+    The default history file of `spdb`, in the user cache directory:
+    `$XDG_CACHE_HOME/spy` or `~/.cache/spy` on Linux, `~/Library/Caches/spy`
+    on macOS, `%LOCALAPPDATA%\\spy` on Windows.
+    """
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA")
+        if base is not None:
+            return Path(base) / "spy" / "spdb_history"
+    elif sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "spy" / "spdb_history"
+    else:
+        base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+        return Path(base) / "spy" / "spdb_history"
+    return Path.home() / ".spdb_history"
+
+
+def more_lines(src: str) -> bool:
+    """
+    Whether the block being edited needs more lines: a block is complete when
+    it is a valid single input (commands, `!`, `?`, `%` are not valid Python,
+    so they are always complete after one line).
+    """
+    return not is_complete(src)
 
 
 @BUILTINS.builtin_func
@@ -103,17 +120,18 @@ class SPdb(cmd.Cmd):
         vm: "SPyVM",
         w_tb: W_Traceback,
         *,
-        stdin: FILE = None,
         stdout: FILE = None,
         use_colors: bool = True,
-        history_file: Optional[Path] = HISTORY_FILE,
+        history_file: Optional[Path] = None,
+        editor: Optional[LineEditor] = None,
     ) -> None:
-        super().__init__(stdin=stdin, stdout=stdout)
-        if stdin is not None:
-            self.use_rawinput = False
-        # readline is set up by cmdloop(), see below
-        self.completekey = None  # type: ignore[assignment]
+        super().__init__(stdout=stdout)
+        if history_file is None:
+            history_file = default_history_file()
         self.history_file = history_file
+        if editor is None:
+            editor = make_editor(self.complete, history_file)
+        self.editor = editor
         # statements typed while a frame was selected, by index of frame
         self.frame_inputs: dict[int, FrameInputs] = {}
         self.use_colors = use_colors
@@ -160,14 +178,24 @@ class SPdb(cmd.Cmd):
         print("***", msg, file=self.stdout)
 
     def cmdloop(self, intro: Optional[str] = None) -> None:  # type: ignore[override]
-        # cmd.Cmd sets up readline itself, but only for a `tab: complete` binding
-        # which does not work with libedit, and it knows nothing about the history
-        # file nor about restoring the readline state of whoever called us (e.g. the
-        # REPL, if breakpoint() is called by code run in it).
-        if not self.use_rawinput:
-            return super().cmdloop(intro)
-        with readline_session(self.complete, self.history_file):
-            return super().cmdloop(intro)
+        # we do not use cmd.Cmd.cmdloop: the whole input (possibly several
+        # lines) is read by self.editor, which also handles history, completion
+        # and the history file
+        if intro is not None:
+            print(intro, file=self.stdout)
+        try:
+            while True:
+                try:
+                    block = self.editor.read_block(self.prompt, CONT_PROMPT, more_lines)
+                except EOFError:
+                    block = "EOF"  # Ctrl-D: same as `continue`
+                except KeyboardInterrupt:
+                    print("\nKeyboardInterrupt", file=self.stdout)
+                    continue
+                if self.onecmd(block):
+                    break
+        finally:
+            self.editor.close()
 
     def default(self, line: str) -> None:
         self.run_input(line)
@@ -403,38 +431,6 @@ Type `help COMMAND` for the details of one command.""",
 
     # === evaluating expressions and running statements ===
 
-    def read_continuation(self) -> Optional[str]:
-        """
-        Read one more line of a multi-line input. Return None at EOF.
-        """
-        if self.use_rawinput:
-            return input(CONT_PROMPT)
-        assert self.stdin is not None
-        self.stdout.write(CONT_PROMPT)
-        self.stdout.flush()
-        line = self.stdin.readline()
-        if not line:
-            return None
-        return line.rstrip("\r\n")
-
-    def read_input(self, first_line: str) -> str:
-        """
-        Complete `first_line` with the following lines, like the REPL does: a block
-        ends with an empty line.
-        """
-        buf = [first_line]
-        src = first_line
-        while not is_complete(src):
-            try:
-                line = self.read_continuation()
-            except EOFError:
-                line = None
-            if line is None:
-                break
-            buf.append(line)
-            src = "\n".join(buf)
-        return src
-
     def parse_single_expr(self, src: str) -> Optional[ast.Expr]:
         """
         The expression, if `src` is a single expression statement.
@@ -508,7 +504,7 @@ Type `help COMMAND` for the details of one command.""",
             return
 
         if expr is None:
-            src = self.read_input(src)
+            # the block was already read completely by the editor
             if not src.strip():
                 return
         inputs = self.get_frame_inputs()
@@ -594,7 +590,7 @@ Type `help COMMAND` for the details of one command.""",
                     names = self.complete_commands(text)
                 else:
                     names = self.introspector().complete(text)
-                    line = readline_line_buffer()
+                    line = self.editor.line_buffer()
                     if line.lstrip() in (text, "%" + text):  # completing the first word
                         cmds = {
                             n[3:]

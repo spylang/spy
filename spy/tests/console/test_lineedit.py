@@ -1,7 +1,7 @@
 import builtins
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import pytest
 
@@ -64,6 +64,11 @@ class TestPlainEditor:
         with pytest.raises(EOFError):
             editor.read_block(">>> ", "... ", lambda text: True)
 
+    def test_line_buffer(self):
+        # no live buffer without a real editor
+        editor = PlainEditor(lambda prompt: "x = 1")
+        assert editor.line_buffer() == ""
+
 
 class FakeBackend:
     """
@@ -73,8 +78,10 @@ class FakeBackend:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.history_length: Optional[int] = None
-        self.delims: Optional[str] = None
-        self.completer = None
+        self.delims: Optional[str] = "default delims"
+        self.completer: Optional[Callable[[str, int], Optional[str]]] = None
+        self.history: list[str] = []
+        self.line_buffer_text = ""
         self.files_read: list[str] = []
         self.files_written: list[str] = []
         self.raise_on_read = False
@@ -85,13 +92,37 @@ class FakeBackend:
         self.calls.append(("set_history_length", n))
         self.history_length = n
 
-    def set_completer_delims(self, delims: str) -> None:
-        self.calls.append(("set_completer_delims", delims))
-        self.delims = delims
+    def get_completer(self):
+        return self.completer
 
     def set_completer(self, completer) -> None:
         self.calls.append(("set_completer", completer))
         self.completer = completer
+
+    def get_completer_delims(self) -> Optional[str]:
+        return self.delims
+
+    def set_completer_delims(self, delims: str) -> None:
+        self.calls.append(("set_completer_delims", delims))
+        self.delims = delims
+
+    def get_current_history_length(self) -> int:
+        return len(self.history)
+
+    def get_history_item(self, i: int) -> str:
+        # like readline, items are 1-based
+        return self.history[i - 1]
+
+    def clear_history(self) -> None:
+        self.calls.append(("clear_history",))
+        self.history = []
+
+    def add_history(self, item: str) -> None:
+        self.calls.append(("add_history", item))
+        self.history.append(item)
+
+    def get_line_buffer(self) -> str:
+        return self.line_buffer_text
 
     def read_history_file(self, filename: str) -> None:
         self.calls.append(("read_history_file", filename))
@@ -165,6 +196,37 @@ class TestPyreplEditor:
         editor.close()
         assert backend.files_written == []
 
+    def test_line_buffer_delegates_to_the_backend(self):
+        backend = FakeBackend()
+        backend.line_buffer_text = "print c"
+        editor = PyreplEditor(backend, completer, None)  # type: ignore
+        assert editor.line_buffer() == "print c"
+
+    def test_close_restores_the_state_of_the_caller(self, tmp_path):
+        # e.g. `breakpoint()` called by code run in another prompt
+        def outer(text: str, state: int) -> Optional[str]:
+            return None
+
+        backend = FakeBackend()
+        backend.completer = outer
+        backend.delims = "outer delims"
+        backend.history = ["outer1", "outer2"]
+        history_file = tmp_path / "history"
+        editor = PyreplEditor(backend, completer, history_file)  # type: ignore
+        # the state of the caller was saved, and its history cleared
+        assert editor.old_completer is outer
+        assert editor.old_delims == "outer delims"
+        assert editor.old_history == ["outer1", "outer2"]
+        assert backend.get_current_history_length() == 0
+        assert backend.completer is completer
+        backend.add_history("inner")
+        editor.close()
+        # the history was saved, then the state of the caller restored
+        assert backend.files_written == [str(history_file)]
+        assert backend.completer is outer
+        assert backend.delims == "outer delims"
+        assert backend.history == ["outer1", "outer2"]
+
 
 class TestMakeEditor:
     def test_not_a_terminal_gives_plain_editor(self, monkeypatch):
@@ -203,8 +265,15 @@ def test_import_backend_smoke():
     assert builtins.input is orig_input
     for fname in (
         "set_history_length",
-        "set_completer_delims",
+        "get_completer",
         "set_completer",
+        "get_completer_delims",
+        "set_completer_delims",
+        "get_current_history_length",
+        "get_history_item",
+        "clear_history",
+        "add_history",
+        "get_line_buffer",
         "read_history_file",
         "write_history_file",
         "multiline_input",

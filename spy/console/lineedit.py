@@ -50,6 +50,13 @@ class LineEditor(Protocol):
         Raise EOFError on Ctrl-D and KeyboardInterrupt on Ctrl-C.
         """
 
+    def line_buffer(self) -> str:
+        """
+        The text being edited on the current line, as seen by the backend. The
+        completer uses it to tell whether it is completing the first word of
+        the line or one of the following ones.
+        """
+
     def close(self) -> None:
         """
         Called when the REPL ends: save the history.
@@ -71,6 +78,10 @@ class PlainEditor:
             lines.append(self.read_line(ps2))
         return "\n".join(lines)
 
+    def line_buffer(self) -> str:
+        # there is no live buffer: completion is not available anyway
+        return ""
+
     def close(self) -> None:
         pass
 
@@ -78,6 +89,10 @@ class PlainEditor:
 class PyreplEditor:
     """
     Multi-line editing, history and completion, provided by pyrepl.
+
+    The editor can be entered from another prompt (e.g. `breakpoint()` called
+    by code run in the REPL): the completer, the delimiters and the history of
+    the caller are saved on entry and restored by close().
     """
 
     def __init__(
@@ -88,6 +103,13 @@ class PyreplEditor:
     ) -> None:
         self.backend = backend
         self.history_file = history_file
+        # save the state of the caller, to restore it in close()
+        self.old_completer = backend.get_completer()
+        self.old_delims = backend.get_completer_delims()
+        n = backend.get_current_history_length()
+        self.old_history = [backend.get_history_item(i) for i in range(1, n + 1)]
+        backend.clear_history()
+        #
         backend.set_history_length(HISTORY_LENGTH)
         # '.' must NOT be a word delimiter: `math.sq` is completed as a whole
         backend.set_completer_delims(COMPLETER_DELIMS)
@@ -103,13 +125,26 @@ class PyreplEditor:
         assert isinstance(res, str)
         return res
 
+    def line_buffer(self) -> str:
+        # pyrepl.readline.get_line_buffer, not the one of the standard library:
+        # the latter does not see what pyrepl is editing
+        return self.backend.get_line_buffer()
+
     def close(self) -> None:
-        if self.history_file is None:
-            return
-        try:
-            self.backend.write_history_file(str(self.history_file))
-        except OSError:
-            pass  # e.g. a read-only home directory: history is best-effort
+        if self.history_file is not None:
+            try:
+                self.history_file.parent.mkdir(parents=True, exist_ok=True)
+                self.backend.write_history_file(str(self.history_file))
+            except OSError:
+                pass  # e.g. a read-only home directory: history is best-effort
+        # restore the state of the caller
+        backend = self.backend
+        backend.clear_history()
+        for item in self.old_history:
+            if item is not None:
+                backend.add_history(item)
+        backend.set_completer(self.old_completer)
+        backend.set_completer_delims(self.old_delims)
 
 
 def _import_backend() -> ModuleType:
