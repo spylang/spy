@@ -23,7 +23,9 @@ from spy.vm.modules.unsafe.ptr import W_Ptr
 from spy.vm.object import W_Object, W_Type
 from spy.vm.vm import SPyVM
 
-PrettyRule = Literal["fqn", "name", "assign", "poison", "op", "raise"]
+PrettyRule = Literal[
+    "fqn", "name", "assign", "poison", "op", "raise", ast.DesugaringRule
+]
 ALL_PRETTY_RULES: tuple[str, ...] = get_args(PrettyRule)
 PRETTY_HELP = """\
 Each rule is applied left to right, starting from "everything pretty":
@@ -38,6 +40,7 @@ Each rule is applied left to right, starting from "everything pretty":
   poison   the offending source text instead of `PoisonExpr(...)`
   op       operators vs function calls: e.g. `a + b` vs `operator::i32_add`(a, b)
   raise    `raise E(...)` vs calls to `operator::raise`
+  for      `for` loops vs the `while` loops they are lowered to
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
@@ -468,6 +471,13 @@ class SPyBackend:
         with self.out.indent():
             for stmt in while_node.body.body:
                 self.emit_stmt(stmt)
+
+    def emit_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> None:
+        if self.is_pretty(stmt.rule):
+            self.emit_stmt(stmt.surface.stmt)
+        else:
+            for lowered in stmt.lowered:
+                self.emit_stmt(lowered)
 
     def emit_stmt_ForUnroll(self, for_node: ast.ForUnroll) -> None:
         target = for_node.target.value

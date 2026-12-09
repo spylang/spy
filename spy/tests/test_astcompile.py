@@ -121,13 +121,26 @@ class TestASTCompile:
         """)
         expected = """
         def foo(lst: dynamic) -> None:
+            for i$0 in lst$0:
+                print(i$0)
+        """
+        self.assert_dump(expected)
+
+    def test_for_no_pretty(self):
+        self.compile_src("""
+        def foo(lst: dynamic) -> None:
+            for i in lst:
+                print(i)
+        """)
+        expected = """
+        def foo(lst: dynamic) -> None:
             _$iter$0 = lst$0.__fastiter__()
             while _$iter$0.__continue_iteration__():
                 i$0 = _$iter$0.__item__()
                 _$iter$0 = _$iter$0.__next__()
                 print(i$0)
         """
-        self.assert_dump(expected)
+        self.assert_dump(expected, pretty=("no-for",))
 
     def test_local_direct(self):
         self.compile_src("""

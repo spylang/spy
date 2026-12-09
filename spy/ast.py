@@ -51,6 +51,13 @@ LoweringStage = typing.Literal[
     # C code
 ]
 
+# These are needed to label variour lowering transformation during the pipeline. We keep
+# track of them inside ast.DesugaredStmt and ast.DesugaredExpr, and they can be
+# selectively enabled/disabled by using --pretty on the CLI. They are a SUBSET of
+# backend.spy.PrettyRule.
+
+DesugaringRule = typing.Literal["for"]
+
 # --- Typed vs untyped ASTs ---
 #
 # Moreover, The Expr class has an optional field w_T which indicates the type of the
@@ -1154,6 +1161,37 @@ class ForUnroll(Stmt):
     def target_sym(self) -> Symbol:
         assert self._target_sym is not None
         return self._target_sym
+
+
+@dataclass
+class OpaqueStmt:
+    """
+    A way to hold a reference to a Stmt without being a Stmt.
+
+    The goal is to be able to reference a Stmt without making it a child of its parent
+    node and thus part of the AST: methods such as walk(), visit() and
+    assert_valid_at() do not look inside it.
+
+    Used by DesugaredStmt, so we can hold a reference to the surface but keep it
+    invisible by default.
+    """
+
+    stmt: Stmt
+
+
+@astnode(">= astcompiled")
+class DesugaredStmt(Stmt):
+    """
+    A stmt which can be pretty printed.
+
+    `rule` says which desugaring rule it applies (e.g. "for").
+    `surface` keeps the pretty version
+    `lowered` contains the lowered stmts produced by astcompile and/or redshift
+    """
+
+    rule: DesugaringRule
+    surface: OpaqueStmt
+    lowered: list[Stmt]
 
 
 @astnode
