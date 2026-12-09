@@ -23,6 +23,13 @@ The example pages under `examples/` are generated from the `.spy` files in the
 `examples/` directory at the root of the repository: edit those files, not the
 generated pages.
 
+Some texts and snippets are generated from the code at build time, to avoid
+copy/pasting them (the help strings of `ispy` and `spdb`, the default prelude of
+`ispy`...). They are written into `docs/generated/` by
+[`docs/gen_doc_snippets.py`](https://github.com/spylang/spy/blob/main/docs/gen_doc_snippets.py)
+and included in the pages with `--8<-- "docs/generated/NAME"`. To add one, write
+a function returning its text and register it in `SNIPPETS` in that script.
+
 ## Setup and workflow
 
 To set up your machine to build and contribute to SPy, see [Contributing to SPy](index.md).
@@ -40,13 +47,16 @@ Next, clone the repo to your machine:
   cd spy
   ```
 
-Create a virtual environment for your project, and install both the SPy dependencies
-and the docs-specific dependencies. Any package installer and virtual environment will work,
-but `uv` is preferred as it's the one tested in CI. Here are a couple of options:
+Create a virtual environment for your project, and install SPy and the docs-specific
+dependencies. Any package installer and virtual environment will work, but `uv` is
+preferred as it's the one tested in CI. Here are a couple of options:
 
 === "uv"
     ```bash
     uv sync --group docs --locked
+    uv run make -C spy/libspy
+    # the SPy kernel must be registered
+    uv run spy self install-kernel --sys-prefix
     ```
 === "pip"
     ```bash
@@ -54,6 +64,8 @@ but `uv` is preferred as it's the one tested in CI. Here are a couple of options
     source ./.venv/bin/activate # or similar for your flavor of shell
     python -m pip install pip --update
     python -m pip install . --group docs
+    make -C spy/libspy
+    spy self install-kernel --sys-prefix
     ```
 
 Build a copy of the docs locally, and start a live server to view the current state of the docs:
@@ -99,3 +111,29 @@ Once you're happy with your changes, add them to your git branch and push them t
 Finally, open a Pull Request on the [SPy GitHub page](https://github.com/spylang/spy).
 
 Once the pull request is open, a preview build of the documentation site with your changes will be generated automatically. Click on the generated link that appears in a comment on your PR, and give your documentation one final review to ensure everything still looks correct after it's been built in CI.
+
+## Pages written as notebooks
+
+Some pages, like [SPy in Jupyter notebooks](../howto/jupyter.md), are
+[MyST Markdown notebooks](https://jupytext.readthedocs.io/en/latest/formats-markdown.html#myst-markdown):
+plain `.md` files, versioned like any other page, whose code cells are executed
+when the docs are built. The page then shows the code and its real output, and
+a cell which raises an error makes the build fail.
+
+A page is a notebook when its front matter has a `jupytext` key and the
+`kernelspec` to run it with: copy the front matter of `howto/jupyter.md`. Cells
+are written as `{code-cell}` blocks:
+
+````markdown
+```{code-cell}
+%%module
+def square(x: i32) -> i32:
+    return x * x
+```
+````
+
+The markdown between the cells is ordinary page markdown, so admonitions, tabs
+and the other extensions work there. With the jupytext extension, JupyterLab
+can open the same file as a notebook.
+
+The pages are rendered by [`docs/notebook_pages.py`](https://github.com/spylang/spy/blob/main/docs/notebook_pages.py).

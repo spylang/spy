@@ -1,0 +1,28 @@
+/* Notebook pages (see docs/notebook_pages.py): tell inputs from outputs.
+   An input is a normal code block. An output is flatter, has no syntax
+   highlighting, an accent bar on the left and an "Out" label. */
+
+.md-typeset .highlight.nb-input {
+  margin-bottom: 0.2em;
+}
+
+.md-typeset .highlight.nb-output {
+  margin-top: 0;
+  margin-left: 1.5em;
+  border-left: 0.2rem solid var(--md-accent-fg-color);
+  border-radius: 0 0.1rem 0.1rem 0;
+}
+
+.md-typeset .highlight.nb-output > pre {
+  background-color: var(--md-default-bg-color);
+}
+
+.md-typeset .highlight.nb-output code {
+  color: var(--md-default-fg-color--light);
+  font-style: normal;
+}
+
+/* the copy button is useless on outputs */
+.md-typeset .highlight.nb-output .md-code__nav {
+  display: none;
+}

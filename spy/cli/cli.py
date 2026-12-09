@@ -9,9 +9,11 @@ from spy.cli.commands.completion import completion
 from spy.cli.commands.execute import execute
 from spy.cli.commands.format import format
 from spy.cli.commands.imports import imports
+from spy.cli.commands.install_kernel import install_kernel
 from spy.cli.commands.parse import parse
 from spy.cli.commands.pyparse import pyparse
 from spy.cli.commands.redshift import redshift
+from spy.cli.commands.repl import repl
 from spy.cli.commands.scopes import scopes
 from spy.cli.spy_typer import SpyGroupConfig, SpyTyper
 
@@ -31,6 +33,7 @@ app = SpyTyper(
 
 app.spy_command(execute, name="execute", default=True, strict_argv=True)
 app.spy_command(build, name="build", strict_argv=True)
+app.spy_command(repl, name="repl", strict_argv=True)
 app.spy_command(redshift, name="redshift | rs", strict_argv=True)
 app.spy_command(colorize, name="colorize")
 app.spy_command(astcompile, name="astcompile")
@@ -47,7 +50,8 @@ self_app = SpyTyper(
     pretty_exceptions_enable=False,
     cls=SpyGroupConfig,
     no_args_is_help=True,
-    help="Manage the spy installation itself (shell completion)",
+    help="Manage the spy installation itself (shell completion, Jupyter kernel)",
 )
 app.add_typer(self_app, name="self")
 self_app.spy_command(completion, name="completion")
+self_app.spy_command(install_kernel, name="install-kernel")

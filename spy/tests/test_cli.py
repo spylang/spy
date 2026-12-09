@@ -568,7 +568,7 @@ class TestMain:
 
     def test_shell_completion_aliases(self):
         # each alias of 'redshift | rs' is offered separately
-        assert self.run_completion("spy r", 1) == ["redshift", "rs"]
+        assert self.run_completion("spy r", 1) == ["repl", "redshift", "rs"]
 
     def test_shell_completion_subcommand_group(self):
-        assert self.run_completion("spy self ", 2) == ["completion"]
+        assert self.run_completion("spy self ", 2) == ["completion", "install-kernel"]

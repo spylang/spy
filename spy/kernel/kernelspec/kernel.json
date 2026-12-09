@@ -1,0 +1,5 @@
+{
+  "argv": ["python", "-m", "spy.kernel", "-f", "{connection_file}"],
+  "display_name": "SPy",
+  "language": "spy"
+}
