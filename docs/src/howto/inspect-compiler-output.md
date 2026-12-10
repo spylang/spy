@@ -21,7 +21,7 @@ for better readability.
 
 There are many *pretty print rules*, which you can control by using the `--pretty`
 option.  It works with the commands that print SPy code: `spy redshift` and
-`spy astcompile --format spy`. The examples use `spy redshift`.
+`spy astcompile`. The examples use `spy redshift`.
 
 ## See the output of a compiler phase
 
@@ -99,8 +99,11 @@ Use `spy rs --pretty=help` to print the list of rules. These are the rules at th
 | `poison` | the source text of the wrong expression | `PoisonExpr(...)` |
 | `op` | `a + b` | `` `operator::i32_add`(a, b) `` |
 | `raise` | `raise E(...)` | a call to `` `operator::raise` `` |
+| `for` | `for i in X:` | the desugared `while` loop |
 
 `fqn` changes only how names are spelled: it does not change the shape of the code. The other rules change which nodes are shown. `--full-fqn` is a short form of `--pretty=no-fqn`.
+
+<ai>The `for` rule works after `spy redshift` too: the loop is shown in its `for` form, but its iterable and its body are the redshifted ones. This is not true for `spy redshift --linearize`. The linearize pass removes the `for` form, so it always shows the `while` loop.</ai>
 
 ## Combine the rules
 

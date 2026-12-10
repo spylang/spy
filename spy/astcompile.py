@@ -261,7 +261,7 @@ class ASTCompiler:
 
     # ===== Stmt handlers =====
     # Each handler returns list[ast.Stmt]. Usually it's a list of one,
-    # but For desugaring returns two stmts.
+    # but can be 0 or more in case of desugaring.
 
     def compile_stmt_Return(self, ret: ast.Return) -> list[ast.Stmt]:
         return [ret.replace(value=self.compile_expr(ret.value))]
@@ -355,7 +355,7 @@ class ASTCompiler:
 
     def compile_expr_NameLocalDirect(self, name: ast.NameLocalDirect) -> ast.Expr:
         # this is needed when we compile the 'while' body of a desugared For, which
-        # contains synthetic ast.NameLocalDirect
+        # contains nodes produced by make_assign_temp.
         return name
 
     def compile_stmt_ClassDef(self, stmt: ast.ClassDef) -> list[ast.Stmt]:
