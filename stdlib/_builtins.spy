@@ -1,8 +1,6 @@
 from operator import OpSpec
 
-# ===== ATTENTION =======
-# this file is used for _slice.spy (which uses min and max)
-# which forbids using tuple (see the comment in _slice.spy)
+import _math
 
 
 @blue.metafunc
@@ -55,3 +53,87 @@ def _max[T](x: T, y: T) -> T:
     if x > y:
         return x
     return y
+
+
+@blue.metafunc
+def round(m_x, *args_m):
+    """Round a number to a given precision in decimal digits.
+
+    The return value is an integer if ndigits is omitted, otherwise it
+    has the same type as the number.  ndigits may be negative.
+
+    Ties are rounded to the even value (banker's rounding).  Unlike
+    CPython, round(x, ndigits) on floats scales by 10**ndigits, so
+    halfway cases such as round(2.675, 2) give 2.68 instead of 2.67.
+    """
+    T = m_x.static_type
+    if len(args_m) == 0:
+        if T == f64:
+            return OpSpec(_round_f64, [m_x])
+        if T == int:
+            return OpSpec(_round_int, [m_x])
+    elif len(args_m) == 1:
+        (m_n,) = args_m
+        if m_n.static_type == int:
+            if T == f64:
+                return OpSpec(_round_f64_ndigits, [m_x, m_n])
+            if T == int:
+                return OpSpec(_round_int_ndigits, [m_x, m_n])
+    return OpSpec.NULL
+
+
+def _check_int_range(y: f64) -> None:
+    # the bounds are the ones of an int (i32)
+    if y >= 2147483648.0 or y < -2147483648.0:
+        raise OverflowError("rounded value does not fit in an int")
+
+
+def _round_f64(x: f64) -> int:
+    # round half to even, like CPython
+    if x != x:
+        raise ValueError("cannot convert float NaN to integer")
+    y = _math.rint(x)  # inf stays inf, and is rejected by the check
+    _check_int_range(y)
+    return i32(y)
+
+
+def _round_f64_ndigits(x: f64, n: int) -> f64:
+    # NaN and inf are returned unchanged
+    if x - x != 0.0:
+        return x
+    # Beyond +-308, 10.0 ** n is not a finite float. Scaling by it is a no-op
+    # for n > 308 (up to tiny subnormals) and gives 0 for n < -308.
+    if n > 308:
+        return x
+    if n < -308:
+        return 0.0 * x
+    if n >= 0:
+        p = 10.0 ** f64(n)
+        y = x * p
+        # when y is not finite or is already an integer, there is nothing
+        # to round. Do not go through an int: y can be huge.
+        if y - y != 0.0 or _math.fabs(y) >= 4503599627370496.0:  # 2**52
+            return x
+        return _math.rint(y) / p
+    p = 10.0 ** f64(-n)
+    return _math.rint(x / p) * p
+
+
+def _round_int(x: int) -> int:
+    return x
+
+
+def _round_int_ndigits(x: int, n: int) -> int:
+    if n >= 0:
+        return x
+    if n < -9:
+        # 10 ** (-n) does not fit in an int, but |x| < 10 ** (-n) / 2
+        return 0
+    p = 10 ** (-n)
+    q = x // p
+    r = x % p
+    # round half to even
+    if 2 * r > p or (2 * r == p and q % 2 != 0):
+        q = q + 1
+    _check_int_range(f64(q) * f64(p))  # exact: |q * p| < 2**53
+    return q * p

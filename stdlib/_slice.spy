@@ -27,8 +27,25 @@ from __spy__ import interp_list, interp_tuple
 # The temporary workaround is to use interp_tuple instead of tuple, which we can do
 # since it's used only in blue code.
 #
+# Also note that we cannot use the min/max builtins here, because they live in
+# _builtins.spy, and importing it would create another circular dependency
+# (_builtins.spy --> _tuple.spy --> _range.spy --> _list.spy --> _slice.spy).
+# Hence the local _min_i32/_max_i32 helpers below.
+#
 # We probably need a better story to deal with this, though.
 # =============================
+
+
+def _min_i32(a: i32, b: i32) -> i32:
+    if a < b:
+        return a
+    return b
+
+
+def _max_i32(a: i32, b: i32) -> i32:
+    if a > b:
+        return a
+    return b
 
 
 @struct
@@ -213,9 +230,9 @@ class Slice:
         else:
             _start = self.start
             if _start < 0:
-                _start = max(_start + length, _lower)
+                _start = _max_i32(_start + length, _lower)
             else:
-                _start = min(_start, _upper)
+                _start = _min_i32(_start, _upper)
 
         # Compute stop.
         _stop: i32 = 0
@@ -227,8 +244,8 @@ class Slice:
         else:
             _stop = self.stop
             if _stop < 0:
-                _stop = max(_stop + length, _lower)
+                _stop = _max_i32(_stop + length, _lower)
             else:
-                _stop = min(_stop, _upper)
+                _stop = _min_i32(_stop, _upper)
 
         return tuple3(_start, _stop, _step)
