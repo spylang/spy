@@ -297,6 +297,9 @@ class SPyBackend:
     def emit_decl_GlobalFuncDef(self, decl: ast.GlobalFuncDef) -> None:
         self.emit_stmt(decl.funcdef)
 
+    def emit_decl_GlobalClassDef(self, decl: ast.GlobalClassDef) -> None:
+        self.emit_stmt(decl.classdef)
+
     def emit_decl_GlobalVarDef(self, decl: ast.GlobalVarDef) -> None:
         vardef = decl.vardef
         name = vardef.name.value

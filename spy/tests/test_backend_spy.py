@@ -67,6 +67,20 @@ class TestSPyBackend(CompilerTest):
     def assert_dump(self, expected: str, *, modname: str = "test") -> None:
         b = SPyBackend(self.vm)
         got = b.dump_mod(modname).strip()
+        self.assert_same(got, expected)
+
+    def assert_module_dump(self, expected: str, *, modname: str = "test") -> None:
+        """
+        Like assert_dump, but astcompile+dump the whole module.
+        """
+        importer = ImportAnalyzer(self.vm, modname)
+        importer.astcompile_all()
+        b = SPyBackend(self.vm)
+        b.modname = modname
+        b.emit_decls(importer.getmod(modname).decls)
+        self.assert_same(b.out.build().strip(), expected)
+
+    def assert_same(self, got: str, expected: str) -> None:
         expected = textwrap.dedent(expected).strip()
         if got != expected:
             print_diff(expected, got, "expected", "got")
@@ -467,6 +481,28 @@ class TestSPyBackend(CompilerTest):
         """
         self.compile(src)
         self.assert_dump(src)
+
+    def test_global_classdef(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def foo(p: Point) -> i32:
+            return p.x
+        """
+        expected = """
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def foo(p: Point) -> i32:
+            return p$0.x
+        """
+        self.write_file("test.spy", src)
+        self.assert_module_dump(expected)
 
     def test_raise(self):
         src = """
