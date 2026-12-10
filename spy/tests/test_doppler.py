@@ -120,6 +120,28 @@ class TestDoppler:
         """
         self.assert_dump(expected)
 
+    def test_for_no_pretty(self):
+        src = """
+        def foo() -> i32:
+            var s: i32 = 0
+            for i in range(1 + 2):
+                s = s + (1 + 2)
+            return s
+        """
+        self.redshift(src)
+        expected = """
+        def foo() -> i32:
+            s$0: i32 = 0
+            tmp$0: range = `range::__make__`(0, 3, 1)
+            _$iter$0: `_range::range_iterator` = `range::__fastiter__`(`range::__make__`(0, 3, 1))
+            while `_range::range_iterator::__continue_iteration__`(_$iter$0):
+                i$0: i32 = `_range::range_iterator::__item__`(_$iter$0)
+                _$iter$0 = `_range::range_iterator::__next__`(_$iter$0)
+                s$0 = s$0 + 3
+            return s$0
+        """
+        self.assert_dump(expected, pretty=("no-for",))
+
     def test_op_between_red_and_blue(self):
         src = """
         def foo(x: i32) -> i32:
