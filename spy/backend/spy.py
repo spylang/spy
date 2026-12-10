@@ -28,14 +28,18 @@ PrettyRule = Literal[
 ]
 ALL_PRETTY_RULES: tuple[str, ...] = get_args(PrettyRule)
 PRETTY_HELP = """\
-Each rule is applied left to right, starting from "everything pretty":
-  RULE     enable pretty printing of RULE
-  no-RULE  disable pretty printing of RULE
-  all      enable all RULEs
-  none     disable all RULEs
-  -P<N>    enable all RULEs up to level <N>
-  -Pall    enable all RULEs
+--pretty=RULE,RULE,...
+  RULE        enable pretty printing of RULE
+  no-RULE     disable pretty printing of RULE
+  all         enable all RULEs
+  none        disable all RULEs
 
+Shortcuts:
+  -P<N>       enable all RULEs up to level <N>
+  -Pall       enable all RULEs
+  --full-fqn  same as --pretty=no-fqn
+
+Rules and levels:
   -P1
   name     plain names vs resolved nodes: e.g. `x` vs `LocalDirect(x)`
   assign   plain assignments vs resolved nodes: e.g. `x = v` vs `AssignLocal(x := v)`
@@ -55,8 +59,8 @@ Examples:
   --pretty=none,fqn         enable only fqn
   -P0                       disable everything (very unreadable)
   -P1                       enable name, assign, poison
+  -P1 --pretty=fqn          enable P1 and fqn.
 """
-
 
 PRETTY_LEVELS: list[list[str]] = [
     [],  # -P0

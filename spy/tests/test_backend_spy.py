@@ -6,6 +6,7 @@ import pytest
 from spy.analyze.importing import ImportAnalyzer
 from spy.backend.spy import (
     ALL_PRETTY_RULES,
+    PRETTY_HELP,
     PRETTY_LEVELS,
     SPyBackend,
     pretty_level_to_items,
@@ -649,3 +650,17 @@ def test_pretty_level_to_items():
     assert rules("1") == {"name", "assign", "poison"}
     assert rules("2") == {"name", "assign", "poison", "fqn", "op", "raise"}
     assert rules("all") == ALL
+
+
+def test_pretty_help_levels():
+    # sanity check that levels in PRETTY_HELP are accurate
+    lines = PRETTY_HELP.splitlines()
+    for n, rules in enumerate(PRETTY_LEVELS):
+        if not rules:
+            continue
+        start = lines.index(f"  -P{n}") + 1
+        block = []
+        while start < len(lines) and lines[start].strip():
+            block.append(lines[start].split()[0])
+            start += 1
+        assert block == rules
