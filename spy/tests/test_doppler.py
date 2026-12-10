@@ -5,7 +5,7 @@ import pytest
 
 from spy import ast
 from spy.analyze.sym import Color
-from spy.backend.spy import FQN_FORMAT, SPyBackend
+from spy.backend.spy import SPyBackend
 from spy.errors import SPyError
 from spy.fqn import FQN
 from spy.util import print_diff
@@ -36,10 +36,10 @@ class TestDoppler:
         self,
         expected: str,
         *,
-        fqn_format: FQN_FORMAT = "short",
+        pretty: tuple[str, ...] = (),
         funcname: Optional[str] = None,
     ) -> None:
-        b = SPyBackend(self.vm, fqn_format=fqn_format)
+        b = SPyBackend(self.vm, pretty=pretty)
         if funcname is not None:
             fqn = FQN(f"test::{funcname}")
             w_func = self.vm.globals_get(fqn)
@@ -97,7 +97,108 @@ class TestDoppler:
         def `test::foo`(x: `builtins::i32`) -> `types::NoneType`:
             y$0: `builtins::str` = 'hello'
         """
-        self.assert_dump(expected, fqn_format="full")
+        self.assert_dump(expected, pretty=("no-fqn",))
+
+    def test_for_resugared(self):
+        # by default we have pretty=for, so we print the SURFACE version of the for
+        # loop. However, we want to make sure that we show the redshifted inner body (as
+        # opposed to the original one). In this example, (1 + 2) is redshifted to 3.
+        src = """
+        def foo() -> i32:
+            var s: i32 = 0
+            for i in range(1 + 2):
+                s = s + (1 + 2)
+            return s
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo() -> i32:
+            s$0: i32 = 0
+            for i$0 in `range::__make__`(0, 3, 1):
+                s$0 = s$0 + 3
+            return s$0
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
+        def foo() -> i32:
+            s$0: i32 = 0
+            tmp$0: range = `range::__make__`(0, 3, 1)
+            _$iter$0: `_range::range_iterator` = `range::__fastiter__`(`range::__make__`(0, 3, 1))
+            while `_range::range_iterator::__continue_iteration__`(_$iter$0):
+                i$0: i32 = `_range::range_iterator::__item__`(_$iter$0)
+                _$iter$0 = `_range::range_iterator::__next__`(_$iter$0)
+                s$0 = s$0 + 3
+            return s$0
+        """
+        self.assert_dump(expected_unpretty, pretty=("no-for",))
+
+    def test_augassign_resugared(self):
+        # (1 + 2) must be shown redshifted, as in test_for_resugared
+        src = """
+        def foo(x: i32) -> i32:
+            x += 1 + 2
+            return x
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(x: i32) -> i32:
+            x$0 += 3
+            return x$0
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
+        def foo(x: i32) -> i32:
+            x$0: i32 = x$0 + 3
+            return x$0
+        """
+        self.assert_dump(expected_unpretty, pretty=("no-aug",))
+
+    def test_augsetattr_resugared(self):
+        src = """
+        from unsafe import raw_ptr
+
+        @struct
+        class Box:
+            value: i32
+
+        def foo(b: raw_ptr[Box]) -> None:
+            b.value += 1 + 2
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(b: `unsafe::raw_ptr[test::Box]`) -> None:
+            b$0.value += 3
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(b: `unsafe::raw_ptr[test::Box]`) -> None:
+            _$t$0: `unsafe::raw_ptr[test::Box]` = b$0
+            `unsafe::ptr_setfield[i32]::impl`(_$t$0, 'value', 0, `unsafe::ptr_getfield[i32]::byval`(_$t$0, 'value', 0) + 3)
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
+
+    def test_augsetitem_resugared(self):
+        src = """
+        def foo(lst: list[i32]) -> None:
+            lst[1 + 1] += 1 + 2
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(lst: `list[i32]`) -> None:
+            lst$0[2] += 3
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(lst: `list[i32]`) -> None:
+            _$t$0: `list[i32]` = lst$0
+            _$a$0: i32 = 2
+            `list[i32]::_setitem_int`(_$t$0, _$a$0, `list[i32]::_getitem_int`(_$t$0, _$a$0) + 3)
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
 
     def test_op_between_red_and_blue(self):
         src = """
@@ -409,15 +510,15 @@ class TestDoppler:
             raise TypeError('foo')
             raise ValueError
         """)
-        # in full mode, we show a call to operator::raise
+        # without the "raise" rule, we show a call to operator::raise
         expected = f"""
-        def `test::foo`() -> `types::NoneType`:
+        def foo() -> None:
             `operator::raise`('TypeError', 'foo', '{fname}', 3)
             `operator::raise`('ValueError', '', '{fname}', 4)
         """
-        self.assert_dump(expected, fqn_format="full")
+        self.assert_dump(expected, pretty=("no-raise",))
 
-        # in short mode, we show just a raise
+        # by default, we show just a raise
         self.assert_dump("""
         def foo() -> None:
             raise TypeError('foo') # /.../test.spy:3
@@ -597,6 +698,41 @@ class TestDoppler:
         """
         self.assert_dump(expected, funcname="foo")
 
+    def test_force_inline_renames_DesgugaredStmt(self):
+        # both foo and total have three locals: s, i, n
+        # when we inline, {s,i,n}$0 must be renamed to {s,i,n}$1
+        #
+        # NOTE: this tests that we do the rename inside the DesugaredStmt. It's purely
+        # cosmetic, as DesugaredStmt is never executed and only used to pretty print.
+        # See the comment about "memo mechanism" in rename_syms.
+        self.redshift("""
+        from __spy__ import force_inline
+
+        @force_inline
+        def total(n: i32) -> None:
+            var s: i32 = 0
+            for i in range(n):
+                s = s + i
+
+        def foo() -> None:
+            var s: i32 = 100
+            var i: i32 = 101
+            var n: i32 = 102
+            total(4)
+        """)
+        expected = """
+        def foo() -> None:
+            s$0: i32 = 100
+            i$0: i32 = 101
+            n$0: i32 = 102
+            n$1: i32 = 4
+            s$1: i32 = 0
+            for i$1 in `range::__new__::impl1#1`(n$1):
+                s$1 = s$1 + i$1
+            None
+        """
+        self.assert_dump(expected, funcname="foo")
+
     def test_force_inline_in_metafunc(self):
         # see also test_force_inline.py:test_metafunc
         self.redshift("""
@@ -730,6 +866,25 @@ class TestDoppler:
         def foo() -> str:
             raise TypeError('Invalid cast. Expected `str`, got `i32`') # /.../test.spy:4
         """)
+
+    def test_for_lazy_error_in_iter(self):
+        # an error in `iter` turns the lowered stmts into `raise`: there is nothing
+        # left to resugar, so we must print the lowered stmts.
+        #
+        # NOTE: UnboundLocalError is a misproduct of lazy errors: the astcompiled code
+        # tries to read $_iter but it was never assigned.
+        src = """
+        def foo() -> None:
+            for x in 42:
+                pass
+        """
+        self.redshift(src, error_mode="lazy")
+        expected = """
+        def foo() -> None:
+            raise TypeError('method `i32::__fastiter__` does not exist') # /.../test.spy:3
+            raise UnboundLocalError('read from uninitialized local') # /.../test.spy:3
+        """
+        self.assert_dump(expected)
 
     def test_unroll_simple(self):
         src = """

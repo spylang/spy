@@ -5,6 +5,7 @@ from typing import Annotated, Optional
 import click
 from typer import Argument, BadParameter, Option
 
+from spy.backend.spy import PRETTY_HELP, pretty_level_to_items, resolve_pretty_rules
 from spy.doppler import ErrorMode
 
 
@@ -118,3 +119,65 @@ class _execute_flag:
 
 @dataclass
 class Execute_Args(VM_Args, _execute_options, Filename_Required_Args): ...
+
+
+def pretty_help_callback(values: Optional[list[str]]) -> list[str]:
+    # Eager callback: it runs before the validation of FILENAME, so that
+    # `spy rs --pretty=help` works without a file.
+    if values and "help" in [r for v in values for r in v.split(",")]:
+        print(PRETTY_HELP)
+        raise click.exceptions.Exit(0)
+    # typer's list converter does not accept None
+    return values or []
+
+
+@dataclass
+class _pretty_mixin:
+    pretty: Annotated[
+        Optional[list[str]],
+        Option(
+            "--pretty",
+            help="Comma-separated list of rules, e.g. --pretty=no-fqn,no-name. "
+            "Use --pretty=help to list the rules",
+            callback=pretty_help_callback,
+            is_eager=True,
+        ),
+    ] = None
+
+    pretty_level: Annotated[
+        Optional[str],
+        Option(
+            "--pretty-level",
+            "-P",
+            help="Pretty level: a number or `all`. -P0 is the most raw output, -Pall "
+            "is the default. Use --pretty=help to list the levels",
+        ),
+    ] = None
+
+    full_fqn: Annotated[
+        bool,
+        Option("--full-fqn", help="Show full FQNs. Same as --pretty=no-fqn"),
+    ] = False
+
+    def get_pretty_args(self) -> list[str]:
+        """
+        Return the list of items to pass to SPyBackend as `pretty`. `--pretty-level`
+        and `--full-fqn` are CLI aliases for a list of items.
+
+        Typer does not preserve the relative order of different options, so the aliases
+        have a fixed position: the level comes first and `no-fqn` last. For example
+        `-P0 --pretty=fqn` means `--pretty=none,fqn`.
+        """
+        items: list[str] = []
+        try:
+            if self.pretty_level is not None:
+                items += pretty_level_to_items(self.pretty_level)
+            items += [r for v in self.pretty or [] for r in v.split(",")]
+            if self.full_fqn:
+                items.append("no-fqn")
+            # resolve the rules here to report errors eagerly. The SPyBackend will
+            # resolve them again, too bad.
+            resolve_pretty_rules(items)
+        except ValueError as e:
+            raise click.UsageError(str(e))
+        return items

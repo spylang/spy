@@ -217,6 +217,10 @@ class Linearizer:
         finally:
             self.cur_scope = outer_scope
 
+    def rewrite_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> list[ast.Stmt]:
+        # drop DesugaredStmt: after linearize, only lowered nodes are left
+        return self.rewrite_body(stmt.lowered)
+
     def rewrite_stmt_Return(self, ret: ast.Return) -> list[ast.Stmt]:
         to_spill = self.mark_to_spill([ret.value])
         new_value = self.rewrite_expr(ret.value, to_spill)

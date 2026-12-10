@@ -3,10 +3,17 @@ import traceback
 
 import pytest
 
-from spy.backend.spy import SPyBackend
+from spy.analyze.importing import ImportAnalyzer
+from spy.backend.spy import (
+    ALL_PRETTY_RULES,
+    PRETTY_HELP,
+    PRETTY_LEVELS,
+    SPyBackend,
+    pretty_level_to_items,
+    resolve_pretty_rules,
+)
 from spy.tests.support import CompilerTest, only_interp
 from spy.util import print_diff
-from spy.vm.function import W_ASTFunc
 from spy.vm.vm import SPyVM
 
 
@@ -15,7 +22,7 @@ def run_sanity_check_fixture(tmpdir_factory):
     Run SPy backend sanity check at the end of the test session.
 
     This is called by the fixture in conftest.py. It checks all sources
-    compiled during the test run and fails if any unsupported AST nodes
+    astcompiled during the test run and fails if any unsupported AST nodes
     are found.
     """
     sources = list(CompilerTest.ALL_COMPILED_SOURCES)
@@ -34,31 +41,32 @@ def run_sanity_check_fixture(tmpdir_factory):
         srcfile.write(src)
 
         try:
-            vm.import_(modname)
+            importer = ImportAnalyzer(vm, modname)
+            importer.astcompile_all()
+            mod = importer.getmod(modname)
         except Exception:
             continue
 
-        for fqn, w_obj in vm.fqns_by_modname(modname):
-            if isinstance(w_obj, W_ASTFunc) and w_obj.funcdef.color == "red":
-                try:
-                    b.dump_w_func(fqn, w_obj)
-                except NotImplementedError as exc:
-                    tb = traceback.extract_tb(exc.__traceback__)
-                    tb_lines = traceback.format_list(tb[-4:])
+        b.modname = modname
+        try:
+            b.emit_decls(mod.decls)
+        except NotImplementedError as exc:
+            tb = traceback.extract_tb(exc.__traceback__)
+            tb_lines = traceback.format_list(tb[-4:])
 
-                    print()
-                    print("=" * 70)
-                    print("SPy Backend Sanity Check FAILED")
-                    print("=" * 70)
-                    print("Traceback (last 4 entries):")
-                    for line in tb_lines:
-                        print(line, end="")
-                    print(f"\033[91m{exc.__class__.__name__}: {exc}\033[0m")
-                    print()
-                    print("Source code that triggered the error:")
-                    print(src)
-                    print("=" * 70)
-                    pytest.fail(f"SPy backend sanity check failed: {exc}")
+            print()
+            print("=" * 70)
+            print("SPy Backend Sanity Check FAILED")
+            print("=" * 70)
+            print("Traceback (last 4 entries):")
+            for line in tb_lines:
+                print(line, end="")
+            print(f"\033[91m{exc.__class__.__name__}: {exc}\033[0m")
+            print()
+            print("Source code that triggered the error:")
+            print(src)
+            print("=" * 70)
+            pytest.fail(f"SPy backend sanity check failed: {exc}")
 
 
 @only_interp
@@ -66,6 +74,20 @@ class TestSPyBackend(CompilerTest):
     def assert_dump(self, expected: str, *, modname: str = "test") -> None:
         b = SPyBackend(self.vm)
         got = b.dump_mod(modname).strip()
+        self.assert_same(got, expected)
+
+    def assert_module_dump(self, expected: str, *, modname: str = "test") -> None:
+        """
+        Like assert_dump, but astcompile+dump the whole module.
+        """
+        importer = ImportAnalyzer(self.vm, modname)
+        importer.astcompile_all()
+        b = SPyBackend(self.vm)
+        b.modname = modname
+        b.emit_decls(importer.getmod(modname).decls)
+        self.assert_same(b.out.build().strip(), expected)
+
+    def assert_same(self, got: str, expected: str) -> None:
         expected = textwrap.dedent(expected).strip()
         if got != expected:
             print_diff(expected, got, "expected", "got")
@@ -437,7 +459,7 @@ class TestSPyBackend(CompilerTest):
         expected = """
         def foo() -> None:
             x$0 = 0
-            x$0 = x$0 + 1
+            x$0 += 1
         """
         self.compile(src)
         self.assert_dump(expected)
@@ -466,6 +488,28 @@ class TestSPyBackend(CompilerTest):
         """
         self.compile(src)
         self.assert_dump(src)
+
+    def test_global_classdef(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def foo(p: Point) -> i32:
+            return p.x
+        """
+        expected = """
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def foo(p: Point) -> i32:
+            return p$0.x
+        """
+        self.write_file("test.spy", src)
+        self.assert_module_dump(expected)
 
     def test_raise(self):
         src = """
@@ -575,3 +619,48 @@ class TestSPyBackend(CompilerTest):
             g$0: f32 = f32(1.0)
             h$0: f64 = 1.0
         """)
+
+
+def test_resolve_pretty_rules():
+    ALL = frozenset(ALL_PRETTY_RULES)
+    assert resolve_pretty_rules() == ALL
+    assert resolve_pretty_rules(["all"]) == ALL
+    assert resolve_pretty_rules(["none"]) == set()
+    assert resolve_pretty_rules(["no-fqn"]) == ALL - {"fqn"}
+    assert resolve_pretty_rules(["no-fqn", "no-name"]) == ALL - {"fqn", "name"}
+    # a rule which is already pretty is a no-op
+    assert resolve_pretty_rules(["fqn"]) == ALL
+    # items are applied from left to right
+    assert resolve_pretty_rules(["none", "fqn"]) == {"fqn"}
+    assert resolve_pretty_rules(["none", "fqn", "no-fqn"]) == set()
+    assert resolve_pretty_rules(["no-fqn", "all"]) == ALL
+    assert resolve_pretty_rules(["no-fqn", "fqn"]) == ALL
+    with pytest.raises(ValueError, match="unknown rule `xyz`"):
+        resolve_pretty_rules(["xyz"])
+    with pytest.raises(ValueError, match="unknown rule `no-xyz`"):
+        resolve_pretty_rules(["no-xyz"])
+
+
+def test_pretty_level_to_items():
+    def rules(level: str) -> frozenset[str]:
+        return resolve_pretty_rules(pretty_level_to_items(level))
+
+    ALL = frozenset(ALL_PRETTY_RULES)
+    assert rules("0") == set()
+    assert rules("1") == {"name", "assign", "poison"}
+    assert rules("2") == {"name", "assign", "poison", "fqn", "op", "raise"}
+    assert rules("all") == ALL
+
+
+def test_pretty_help_levels():
+    # sanity check that levels in PRETTY_HELP are accurate
+    lines = PRETTY_HELP.splitlines()
+    for n, rules in enumerate(PRETTY_LEVELS):
+        if not rules:
+            continue
+        start = lines.index(f"  -P{n}") + 1
+        block = []
+        while start < len(lines) and lines[start].strip():
+            block.append(lines[start].split()[0])
+            start += 1
+        assert block == rules

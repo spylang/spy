@@ -68,7 +68,8 @@ class TestMain:
         self.runner = CliRunner()
         src = """
         def main() -> None:
-            print("hello world")
+            var msg = "hello world"
+            print(msg)
         """
         self.main_spy = self.write("main.spy", src)
 
@@ -122,7 +123,33 @@ class TestMain:
         assert stdout.startswith("Module(")
 
     def test_astcompile(self):
-        _, stdout = self.run("astcompile", self.main_spy)
+        src = """
+        def main() -> None:
+            for i in range(3):
+                print(i)
+        """
+        f = self.write("test.spy", src)
+        _, stdout = self.run("astcompile", f)
+        expected = """
+        def main() -> None:
+            for i$0 in range(3):
+                print(i$0)
+        """
+        assert stdout.strip() == textwrap.dedent(expected).strip()
+
+        _, stdout = self.run("astcompile", "--pretty=no-for", f)
+        expected = """
+        def main() -> None:
+            _$iter$0 = range(3).__fastiter__()
+            while _$iter$0.__continue_iteration__():
+                i$0 = _$iter$0.__item__()
+                _$iter$0 = _$iter$0.__next__()
+                print(i$0)
+        """
+        assert stdout.strip() == textwrap.dedent(expected).strip()
+
+    def test_astcompile_ast(self):
+        _, stdout = self.run("astcompile", "--format", "ast", self.main_spy)
         assert stdout.startswith("Module(")
         assert "stage='astcompiled'" in stdout
 
@@ -131,19 +158,6 @@ class TestMain:
         out = self.tmpdir.join("build", "main_astcompile.html")
         assert out.exists()
         assert f"Written {out}" in stdout
-
-    def test_astcompile_spy_output(self):
-        src = """
-        def main() -> None:
-            for i in range(3):
-                print(i)
-        """
-        f = self.write("test.spy", src)
-        _, stdout = self.run("astcompile", "--format", "spy", f)
-        # `for` should be desugared to `while` in the astcompiled tree
-        assert "for " not in stdout
-        assert "while " in stdout
-        assert stdout.startswith("def main() -> None:")
 
     def test_execute(self):
         argsets = [["execute"], []]  # No subcommand is equivalent to execute command
@@ -185,6 +199,21 @@ class TestMain:
     def test_redshift_full_fqn(self):
         _, stdout = self.run("redshift", "--full-fqn", self.main_spy)
         assert "_print::println[str]::p" in stdout
+
+    def test_redshift_pretty(self):
+        # --pretty=name is the default
+        _, stdout = self.run("redshift", self.main_spy)
+        assert "`_print::println[str]`(msg$0)" in stdout
+        # --pretty=no-name
+        _, stdout = self.run("redshift", "--pretty=no-name", self.main_spy)
+        assert "`_print::println[str]`(LocalDirect(msg$0))" in stdout
+
+        # -P0 turns off fqn as well
+        _, stdout = self.run("redshift", "-P0", self.main_spy)
+        assert "`_print::println[str]::p`(LocalDirect(msg$0))" in stdout
+
+        _, stdout = self.run("redshift", "-Pall", self.main_spy)
+        assert "`_print::println[str]`(msg$0)" in stdout
 
     def test_redshift_spy_output(self):
         _, stdout = self.run("redshift", self.main_spy)
@@ -564,7 +593,7 @@ class TestMain:
         return res.output.splitlines()
 
     def test_shell_completion_protocol(self):
-        assert self.run_completion("spy bu", 1) == ["build"]
+        assert self.run_completion("spy bu", 1) == ["build"]  # codespell:ignore bu
 
     def test_shell_completion_aliases(self):
         # each alias of 'redshift | rs' is offered separately

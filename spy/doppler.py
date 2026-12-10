@@ -201,6 +201,7 @@ class DopplerFrame(ASTFrame):
     """
 
     shifted_expr: dict[ast.Expr, ast.Expr]
+    shifted_stmts: dict[ast.Stmt, list[ast.Stmt]]
     shifted_block_bodies: dict[ast.BlockExpr, list[ast.Stmt]]
     opimpl: dict[ast.Node, W_OpImpl]
     error_mode: ErrorMode
@@ -209,6 +210,7 @@ class DopplerFrame(ASTFrame):
         assert w_func.color == "red"
         super().__init__(vm, w_func, args_w=None)
         self.shifted_expr = {}
+        self.shifted_stmts = {}
         self.shifted_block_bodies = {}
         self.opimpl = {}
         assert error_mode != "warn"
@@ -269,11 +271,17 @@ class DopplerFrame(ASTFrame):
     # ==== statements ====
 
     def shift_stmt(self, stmt: ast.Stmt) -> list[ast.Stmt]:
+        # shift a stmt and record it into shifted_stmts. Needed by DesugaredStmt.
+        stmts = self._shift_stmt(stmt)
+        self.shifted_stmts[stmt] = stmts
+        return stmts
+
+    def _shift_stmt(self, stmt: ast.Stmt) -> list[ast.Stmt]:
         try:
             stmts = magic_dispatch(self, "shift_stmt", stmt)
             # sanity check: after redshifting, ALL nodes should be typed
-            for stmt in stmts:
-                stmt.assert_fully_typed("this is probably a bug in redshift")
+            for new_stmt in stmts:
+                new_stmt.assert_fully_typed("this is probably a bug in redshift")
             return stmts
         except SPyError as err:
             if self.error_mode == "lazy" and err.match(W_StaticError):
@@ -417,6 +425,64 @@ class DopplerFrame(ASTFrame):
 
     def shift_block(self, block: ast.Block) -> ast.Block:
         return block.replace(body=self.shift_body(block.body))
+
+    def shift_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> list[ast.Stmt]:
+        # shift the lowered part as normal
+        new_lowered = self.shift_body(stmt.lowered)
+
+        # shift the surface:  want to preserve the structure, but replace inner stmts
+        # and exprs with their shifted versions. This way we can show e.g. a "for" loop
+        # with a redshifted body.
+        surface = stmt.surface.stmt
+        new_surface = magic_dispatch(self, "shift_surface", surface)
+        if new_surface is None:
+            # might happen in lazy error mode: if we got a StaticError and we turned it
+            # into a `raise`, some of the surface nodes might be missing. In this case,
+            # the only reasonable thing to do is to drop the surface entirely and just
+            # return a lowered `raise`.  See test_for_lazy_error_in_iter.
+            return new_lowered
+        return [stmt.replace(lowered=new_lowered, surface=ast.OpaqueStmt(new_surface))]
+
+    def shift_surface_For(self, surface: ast.For) -> Optional[ast.Stmt]:
+        if surface.iter not in self.shifted_expr or not all(
+            user_stmt in self.shifted_stmts for user_stmt in surface.body.body
+        ):
+            # got some lazy error, nothing to do
+            return None
+        new_body: list[ast.Stmt] = []
+        for user_stmt in surface.body.body:
+            new_body += self.shifted_stmts[user_stmt]
+        return surface.replace(
+            iter=self.shifted_expr[surface.iter],
+            body=surface.body.replace(body=new_body),
+        )
+
+    def shift_surface_AugAssign(self, surface: ast.AugAssign) -> Optional[ast.Stmt]:
+        if surface.value not in self.shifted_expr:
+            # got some lazy error, nothing to do
+            return None
+        return surface.replace(value=self.shifted_expr[surface.value])
+
+    def shift_surface_AugSetAttr(self, surface: ast.AugSetAttr) -> Optional[ast.Stmt]:
+        if (
+            surface.target not in self.shifted_expr
+            or surface.value not in self.shifted_expr
+        ):
+            return None
+        return surface.replace(
+            target=self.shifted_expr[surface.target],
+            value=self.shifted_expr[surface.value],
+        )
+
+    def shift_surface_AugSetItem(self, surface: ast.AugSetItem) -> Optional[ast.Stmt]:
+        exprs = [surface.target, *surface.args, surface.value]
+        if not all(expr in self.shifted_expr for expr in exprs):
+            return None
+        return surface.replace(
+            target=self.shifted_expr[surface.target],
+            args=[self.shifted_expr[arg] for arg in surface.args],
+            value=self.shifted_expr[surface.value],
+        )
 
     def shift_stmt_If(self, if_node: ast.If) -> list[ast.Stmt]:
         newtest = self.eval_and_shift(if_node.test, varname="@if")

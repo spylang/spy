@@ -744,6 +744,11 @@ class AbstractFrame:
     def exec_stmt_StmtExpr(self, stmt: ast.StmtExpr) -> None:
         self.eval_expr(stmt.value)
 
+    def exec_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> None:
+        # ignore the surface, just execute the lowered part
+        for lowered in stmt.lowered:
+            self.exec_stmt(lowered)
+
     def exec_stmt_If(self, if_node: ast.If) -> None:
         wam_cond = self.eval_expr(if_node.test, varname="@if")
         assert isinstance(wam_cond.w_val, W_Bool)
