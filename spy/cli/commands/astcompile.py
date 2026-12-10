@@ -28,7 +28,7 @@ class _astcompile_mixin:
             help="Output format (ast, spy [source], or html)",
             click_type=click.Choice(["ast", "spy", "html"]),
         ),
-    ] = "ast"
+    ] = "spy"
 
     spyast_js: Annotated[
         SpyastJs,

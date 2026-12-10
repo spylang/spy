@@ -123,7 +123,33 @@ class TestMain:
         assert stdout.startswith("Module(")
 
     def test_astcompile(self):
-        _, stdout = self.run("astcompile", self.main_spy)
+        src = """
+        def main() -> None:
+            for i in range(3):
+                print(i)
+        """
+        f = self.write("test.spy", src)
+        _, stdout = self.run("astcompile", f)
+        expected = """
+        def main() -> None:
+            for i$0 in range(3):
+                print(i$0)
+        """
+        assert stdout.strip() == textwrap.dedent(expected).strip()
+
+        _, stdout = self.run("astcompile", "--pretty=no-for", f)
+        expected = """
+        def main() -> None:
+            _$iter$0 = range(3).__fastiter__()
+            while _$iter$0.__continue_iteration__():
+                i$0 = _$iter$0.__item__()
+                _$iter$0 = _$iter$0.__next__()
+                print(i$0)
+        """
+        assert stdout.strip() == textwrap.dedent(expected).strip()
+
+    def test_astcompile_ast(self):
+        _, stdout = self.run("astcompile", "--format", "ast", self.main_spy)
         assert stdout.startswith("Module(")
         assert "stage='astcompiled'" in stdout
 
@@ -132,19 +158,6 @@ class TestMain:
         out = self.tmpdir.join("build", "main_astcompile.html")
         assert out.exists()
         assert f"Written {out}" in stdout
-
-    def test_astcompile_spy_output(self):
-        src = """
-        def main() -> None:
-            for i in range(3):
-                print(i)
-        """
-        f = self.write("test.spy", src)
-        _, stdout = self.run("astcompile", "--format", "spy", f)
-        # `for` should be desugared to `while` in the astcompiled tree
-        assert "for " not in stdout
-        assert "while " in stdout
-        assert stdout.startswith("def main() -> None:")
 
     def test_execute(self):
         argsets = [["execute"], []]  # No subcommand is equivalent to execute command
