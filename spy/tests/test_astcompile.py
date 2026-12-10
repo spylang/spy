@@ -272,12 +272,19 @@ class TestASTCompile:
         def foo(obj: dynamic, val: i32) -> None:
             obj.x += val
         """)
-        expected = """
+
+        expected_pretty = """
+        def foo(obj: dynamic, val: i32) -> None:
+            obj$0.x += val$0
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
         def foo(obj: dynamic, val: i32) -> None:
             _$t$0 = obj$0
             _$t$0.x = _$t$0.x + val$0
         """
-        self.assert_dump(expected)
+        self.assert_dump(expected_unpretty, pretty=("no-aug",))
 
     def test_interactive_name_resolution(self):
         self.compile_src("""

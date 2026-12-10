@@ -463,6 +463,17 @@ class DopplerFrame(ASTFrame):
             return None
         return surface.replace(value=self.shifted_expr[surface.value])
 
+    def shift_surface_AugSetAttr(self, surface: ast.AugSetAttr) -> Optional[ast.Stmt]:
+        if (
+            surface.target not in self.shifted_expr
+            or surface.value not in self.shifted_expr
+        ):
+            return None
+        return surface.replace(
+            target=self.shifted_expr[surface.target],
+            value=self.shifted_expr[surface.value],
+        )
+
     def shift_stmt_If(self, if_node: ast.If) -> list[ast.Stmt]:
         newtest = self.eval_and_shift(if_node.test, varname="@if")
         newthen = self.shift_block(if_node.then)

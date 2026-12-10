@@ -599,7 +599,28 @@ class ASTCompiler:
                 ),
             ),
         ]
-        return self.compile_stmts(desugared)
+
+        # build the DesugaredStmt
+        # 1. lowered
+        lowered = self.compile_stmts(desugared)
+        assign_temp, set_attr = lowered
+        assert isinstance(assign_temp, ast.AssignLocal)
+        assert isinstance(set_attr, ast.SetAttr)
+
+        # 2. surface
+        binop = set_attr.value
+        assert isinstance(binop, ast.BinOp)
+        surface = stmt.replace(target=assign_temp.expr.value, value=binop.right)
+
+        # 3. DesugaredStmt
+        return [
+            ast.DesugaredStmt(
+                loc=stmt.loc,
+                rule="aug",
+                surface=ast.OpaqueStmt(surface),
+                lowered=lowered,
+            )
+        ]
 
     def compile_stmt_AugSetItem(self, stmt: ast.AugSetItem) -> list[ast.Stmt]:
         # we have:

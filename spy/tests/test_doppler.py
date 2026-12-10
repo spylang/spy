@@ -155,6 +155,31 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, pretty=("no-aug",))
 
+    def test_augsetattr_resugared(self):
+        src = """
+        from unsafe import raw_ptr
+
+        @struct
+        class Box:
+            value: i32
+
+        def foo(b: raw_ptr[Box]) -> None:
+            b.value += 1 + 2
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(b: `unsafe::raw_ptr[test::Box]`) -> None:
+            b$0.value += 3
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(b: `unsafe::raw_ptr[test::Box]`) -> None:
+            _$t$0: `unsafe::raw_ptr[test::Box]` = b$0
+            `unsafe::ptr_setfield[i32]::impl`(_$t$0, 'value', 0, `unsafe::ptr_getfield[i32]::byval`(_$t$0, 'value', 0) + 3)
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
+
     def test_op_between_red_and_blue(self):
         src = """
         def foo(x: i32) -> i32:
