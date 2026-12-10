@@ -3,10 +3,10 @@ import traceback
 
 import pytest
 
+from spy.analyze.importing import ImportAnalyzer
 from spy.backend.spy import ALL_PRETTY_RULES, SPyBackend, resolve_pretty_rules
 from spy.tests.support import CompilerTest, only_interp
 from spy.util import print_diff
-from spy.vm.function import W_ASTFunc
 from spy.vm.vm import SPyVM
 
 
@@ -15,7 +15,7 @@ def run_sanity_check_fixture(tmpdir_factory):
     Run SPy backend sanity check at the end of the test session.
 
     This is called by the fixture in conftest.py. It checks all sources
-    compiled during the test run and fails if any unsupported AST nodes
+    astcompiled during the test run and fails if any unsupported AST nodes
     are found.
     """
     sources = list(CompilerTest.ALL_COMPILED_SOURCES)
@@ -34,31 +34,32 @@ def run_sanity_check_fixture(tmpdir_factory):
         srcfile.write(src)
 
         try:
-            vm.import_(modname)
+            importer = ImportAnalyzer(vm, modname)
+            importer.astcompile_all()
+            mod = importer.getmod(modname)
         except Exception:
             continue
 
-        for fqn, w_obj in vm.fqns_by_modname(modname):
-            if isinstance(w_obj, W_ASTFunc) and w_obj.funcdef.color == "red":
-                try:
-                    b.dump_w_func(fqn, w_obj)
-                except NotImplementedError as exc:
-                    tb = traceback.extract_tb(exc.__traceback__)
-                    tb_lines = traceback.format_list(tb[-4:])
+        b.modname = modname
+        try:
+            b.emit_decls(mod.decls)
+        except NotImplementedError as exc:
+            tb = traceback.extract_tb(exc.__traceback__)
+            tb_lines = traceback.format_list(tb[-4:])
 
-                    print()
-                    print("=" * 70)
-                    print("SPy Backend Sanity Check FAILED")
-                    print("=" * 70)
-                    print("Traceback (last 4 entries):")
-                    for line in tb_lines:
-                        print(line, end="")
-                    print(f"\033[91m{exc.__class__.__name__}: {exc}\033[0m")
-                    print()
-                    print("Source code that triggered the error:")
-                    print(src)
-                    print("=" * 70)
-                    pytest.fail(f"SPy backend sanity check failed: {exc}")
+            print()
+            print("=" * 70)
+            print("SPy Backend Sanity Check FAILED")
+            print("=" * 70)
+            print("Traceback (last 4 entries):")
+            for line in tb_lines:
+                print(line, end="")
+            print(f"\033[91m{exc.__class__.__name__}: {exc}\033[0m")
+            print()
+            print("Source code that triggered the error:")
+            print(src)
+            print("=" * 70)
+            pytest.fail(f"SPy backend sanity check failed: {exc}")
 
 
 @only_interp

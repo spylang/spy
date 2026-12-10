@@ -102,7 +102,7 @@ class SPyBackend:
         self.wl = self.out.wl
         # these are initialized by dump_w_func
         self.w_func: W_ASTFunc = None  # type: ignore
-        self.vars_declared: set[str] = None  # type: ignore
+        self.vars_declared: set[str] = set()
         self.modname = ""  # set by dump_mod
         self.scope_stack: list[FrameInfo] = []
 
@@ -227,6 +227,19 @@ class SPyBackend:
 
     # ==============
 
+    def emit_decls(self, decls: list[ast.Decl]) -> None:
+        """
+        Emit all the decls of a module, separated by a blank line. Consecutive
+        imports are not separated.
+        """
+        prev: Optional[ast.Decl] = None
+        for decl in decls:
+            both_imports = isinstance(prev, ast.Import) and isinstance(decl, ast.Import)
+            if prev is not None and not both_imports:
+                self.out.wl()
+            self.emit_decl(decl)
+            prev = decl
+
     def emit_decl(self, decl: ast.Decl) -> None:
         magic_dispatch(self, "emit_decl", decl)
 
@@ -268,6 +281,18 @@ class SPyBackend:
             raise TypeError("Unexpected operator call", fqn)
 
     # declarations
+
+    def emit_decl_Import(self, decl: ast.Import) -> None:
+        ref = decl.ref
+        if ref.attr is None:
+            line = f"import {ref.modname}"
+            name = ref.modname
+        else:
+            line = f"from {ref.modname} import {ref.attr}"
+            name = ref.attr
+        if decl.asname != name:
+            line += f" as {decl.asname}"
+        self.wl(line)
 
     def emit_decl_GlobalFuncDef(self, decl: ast.GlobalFuncDef) -> None:
         self.emit_stmt(decl.funcdef)

@@ -61,9 +61,7 @@ async def astcompile(args: ASTCompile_Args) -> None:
     elif args.format == "spy":
         b = SPyBackend(vm, pretty=pretty)
         b.modname = modname
-        for decl in mod.decls:
-            b.emit_decl(decl)
-            b.out.wl()
+        b.emit_decls(mod.decls)
         print(highlight_src("spy", b.out.build().rstrip()))
     elif args.format == "html":
         hb = HTMLBackend(args.spyast_js)

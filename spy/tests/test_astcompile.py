@@ -93,9 +93,7 @@ class TestASTCompile:
         mod = importer.getmod("test")
         b = SPyBackend(self.vm)
         b.modname = "test"
-        for decl in mod.decls:
-            b.emit_decl(decl)
-            b.out.wl()
+        b.emit_decls(mod.decls)
         got = b.out.build().strip()
         expected = textwrap.dedent(expected).strip()
         if got != expected:
@@ -209,6 +207,34 @@ class TestASTCompile:
 
         def foo() -> i32:
             return x
+        """
+        self.assert_dump_decls(expected)
+
+    def test_local_vardef_decls(self):
+        self.write_src("""
+        def foo() -> i32:
+            var x: i32 = 1
+            return x
+        """)
+        expected = """
+        def foo() -> i32:
+            x$0: i32 = 1
+            return x$0
+        """
+        self.assert_dump_decls(expected)
+
+    def test_import(self):
+        self.write_src("""
+        import math
+        import math as m
+        from math import sqrt
+        from math import sqrt as sq
+        """)
+        expected = """
+        import math
+        import math as m
+        from math import sqrt
+        from math import sqrt as sq
         """
         self.assert_dump_decls(expected)
 
