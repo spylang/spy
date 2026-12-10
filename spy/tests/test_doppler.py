@@ -618,6 +618,41 @@ class TestDoppler:
         """
         self.assert_dump(expected, funcname="foo")
 
+    def test_force_inline_renames_DesgugaredStmt(self):
+        # both foo and total have three locals: s, i, n
+        # when we inline, {s,i,n}$0 must be renamed to {s,i,n}$1
+        #
+        # NOTE: this tests that we do the rename inside the DesugaredStmt. It's purely
+        # cosmetic, as DesugaredStmt is never executed and only used to pretty print.
+        # See the comment about "memo mechanism" in rename_syms.
+        self.redshift("""
+        from __spy__ import force_inline
+
+        @force_inline
+        def total(n: i32) -> None:
+            var s: i32 = 0
+            for i in range(n):
+                s = s + i
+
+        def foo() -> None:
+            var s: i32 = 100
+            var i: i32 = 101
+            var n: i32 = 102
+            total(4)
+        """)
+        expected = """
+        def foo() -> None:
+            s$0: i32 = 100
+            i$0: i32 = 101
+            n$0: i32 = 102
+            n$1: i32 = 4
+            s$1: i32 = 0
+            for i$1 in `range::__new__::impl1#1`(n$1):
+                s$1 = s$1 + i$1
+            None
+        """
+        self.assert_dump(expected, funcname="foo")
+
     def test_force_inline_in_metafunc(self):
         # see also test_force_inline.py:test_metafunc
         self.redshift("""
