@@ -277,6 +277,19 @@ class SPyVM:
         self.modules_w[w_mod.name] = w_mod
         self.globals_set(w_mod.fqn, w_mod)
 
+    def unregister_module(self, w_mod: W_Module) -> None:
+        """
+        Undo register_module(), including the globals owned by the module, so
+        that the module can be imported again (used when an import fails
+        halfway, e.g. in the REPL).
+        """
+        del self.modules_w[w_mod.name]
+        for fqn in list(self._globals_w):
+            if fqn.modname == w_mod.name:
+                w_val = self._globals_w.pop(fqn)
+                self._reverse_globals.pop(w_val, None)
+                self.irtags.pop(fqn, None)
+
     def make_module(self, reg: ModuleRegistry) -> None:
         w_mod = W_Module(reg.fqn.modname, None)
         self.register_module(w_mod)
