@@ -120,6 +120,28 @@ class TestDoppler:
         """
         self.assert_dump(expected)
 
+    def test_augassign_resugared(self):
+        # (1 + 2) must be shown redshifted, as in test_for_resugared
+        src = """
+        def foo(x: i32) -> i32:
+            x += 1 + 2
+            return x
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(x: i32) -> i32:
+            x$0 += 3
+            return x$0
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
+        def foo(x: i32) -> i32:
+            x$0: i32 = x$0 + 3
+            return x$0
+        """
+        self.assert_dump(expected_unpretty, pretty=("no-aug",))
+
     def test_for_no_pretty(self):
         src = """
         def foo() -> i32:

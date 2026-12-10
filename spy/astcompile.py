@@ -539,7 +539,31 @@ class ASTCompiler:
                 right=stmt.value,
             ),
         )
-        return self.compile_stmt(desugared)
+
+        # build the DesugaredStmt
+        # 1. lowered
+        lowered = self.compile_stmt(desugared)
+        (assign,) = lowered
+        if not isinstance(assign, (ast.AssignLocal, ast.AssignCell)):
+            # assignment to a const: there is no `x = x + v` to resugar
+            return lowered
+
+        # 2. surface
+        binop = assign.expr.value
+        assert isinstance(binop, ast.BinOp)
+        surface = stmt.replace(
+            target=ast.StrLiteral(target_loc, assign.expr.sym.slot_name),
+            value=binop.right,
+        )
+        # 3. DesugaredStmt
+        return [
+            ast.DesugaredStmt(
+                loc=stmt.loc,
+                rule="aug",
+                surface=ast.OpaqueStmt(surface),
+                lowered=lowered,
+            )
+        ]
 
     def compile_stmt_AugSetAttr(self, stmt: ast.AugSetAttr) -> list[ast.Stmt]:
         # we have:

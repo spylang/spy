@@ -41,6 +41,7 @@ Each rule is applied left to right, starting from "everything pretty":
   op       operators vs function calls: e.g. `a + b` vs `operator::i32_add`(a, b)
   raise    `raise E(...)` vs calls to `operator::raise`
   for      `for` loops vs the `while` loops they are lowered to
+  aug      `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name

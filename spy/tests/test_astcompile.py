@@ -244,12 +244,20 @@ class TestASTCompile:
             x += 1
             return x
         """)
-        expected = """
+
+        expected_pretty = """
+        def foo(x: i32) -> i32:
+            x$0 += 1
+            return x$0
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
         def foo(x: i32) -> i32:
             x$0 = x$0 + 1
             return x$0
         """
-        self.assert_dump(expected)
+        self.assert_dump(expected_unpretty, pretty=("no-aug",))
 
     def test_augsetitem(self):
         self.compile_src("""

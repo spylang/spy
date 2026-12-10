@@ -430,30 +430,38 @@ class DopplerFrame(ASTFrame):
         # shift the lowered part as normal
         new_lowered = self.shift_body(stmt.lowered)
 
-        # for the surface, we want to preserve the structure, but replace inner stmts
-        # with their shifted versions. This way we can show e.g. a "for" loop with a
-        # redshifted body.
+        # shift the surface:  want to preserve the structure, but replace inner stmts
+        # and exprs with their shifted versions. This way we can show e.g. a "for" loop
+        # with a redshifted body.
         surface = stmt.surface.stmt
-        assert isinstance(surface, ast.For)
-
-        # This is needed for lazy error mode: if we got a StaticError and we turned it
-        # into a `raise`, some of the surface nodes might be missing. In this case, the
-        # only reasonable thing to do is to drop the surface entirely and just return a
-        # lowered `raise`.  See test_for_lazy_error_in_iter.
-        can_rebuild = surface.iter in self.shifted_expr and all(
-            user_stmt in self.shifted_stmts for user_stmt in surface.body.body
-        )
-        if not can_rebuild:
+        new_surface = magic_dispatch(self, "shift_surface", surface)
+        if new_surface is None:
+            # might happen in lazy error mode: if we got a StaticError and we turned it
+            # into a `raise`, some of the surface nodes might be missing. In this case,
+            # the only reasonable thing to do is to drop the surface entirely and just
+            # return a lowered `raise`.  See test_for_lazy_error_in_iter.
             return new_lowered
+        return [stmt.replace(lowered=new_lowered, surface=ast.OpaqueStmt(new_surface))]
 
+    def shift_surface_For(self, surface: ast.For) -> Optional[ast.Stmt]:
+        if surface.iter not in self.shifted_expr or not all(
+            user_stmt in self.shifted_stmts for user_stmt in surface.body.body
+        ):
+            # got some lazy error, nothing to do
+            return None
         new_body: list[ast.Stmt] = []
         for user_stmt in surface.body.body:
             new_body += self.shifted_stmts[user_stmt]
-        new_surface = surface.replace(
+        return surface.replace(
             iter=self.shifted_expr[surface.iter],
             body=surface.body.replace(body=new_body),
         )
-        return [stmt.replace(lowered=new_lowered, surface=ast.OpaqueStmt(new_surface))]
+
+    def shift_surface_AugAssign(self, surface: ast.AugAssign) -> Optional[ast.Stmt]:
+        if surface.value not in self.shifted_expr:
+            # got some lazy error, nothing to do
+            return None
+        return surface.replace(value=self.shifted_expr[surface.value])
 
     def shift_stmt_If(self, if_node: ast.If) -> list[ast.Stmt]:
         newtest = self.eval_and_shift(if_node.test, varname="@if")
