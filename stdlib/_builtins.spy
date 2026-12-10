@@ -1,5 +1,7 @@
 from operator import OpSpec
 
+import _math
+
 
 @blue.metafunc
 def abs(m_x):
@@ -80,28 +82,41 @@ def round(m_x, *args_m):
     return OpSpec.NULL
 
 
+def _check_int_range(y: f64) -> None:
+    # the bounds are the ones of an int (i32)
+    if y >= 2147483648.0 or y < -2147483648.0:
+        raise OverflowError("rounded value does not fit in an int")
+
+
 def _round_f64(x: f64) -> int:
-    # banker's rounding (round half to even), like Python
-    t = i32(x)  # truncation toward zero
-    r = x - f64(t)
-    if r > 0.5:
-        return t + 1
-    if r < -0.5:
-        return t - 1
-    if r == 0.5:
-        if t % 2 == 0:
-            return t
-        return t + 1
-    if r == -0.5:
-        if t % 2 == 0:
-            return t
-        return t - 1
-    return t
+    # round half to even, like CPython
+    if x != x:
+        raise ValueError("cannot convert float NaN to integer")
+    y = _math.rint(x)  # inf stays inf, and is rejected by the check
+    _check_int_range(y)
+    return i32(y)
 
 
 def _round_f64_ndigits(x: f64, n: int) -> f64:
-    p = 10.0 ** f64(n)
-    return f64(_round_f64(x * p)) / p
+    # NaN and inf are returned unchanged
+    if x - x != 0.0:
+        return x
+    # Beyond +-308, 10.0 ** n is not a finite float. Scaling by it is a no-op
+    # for n > 308 (up to tiny subnormals) and gives 0 for n < -308.
+    if n > 308:
+        return x
+    if n < -308:
+        return 0.0 * x
+    if n >= 0:
+        p = 10.0 ** f64(n)
+        y = x * p
+        # when y is not finite or is already an integer, there is nothing
+        # to round. Do not go through an int: y can be huge.
+        if y - y != 0.0 or _math.fabs(y) >= 4503599627370496.0:  # 2**52
+            return x
+        return _math.rint(y) / p
+    p = 10.0 ** f64(-n)
+    return _math.rint(x / p) * p
 
 
 def _round_int(x: int) -> int:
@@ -111,14 +126,14 @@ def _round_int(x: int) -> int:
 def _round_int_ndigits(x: int, n: int) -> int:
     if n >= 0:
         return x
+    if n < -9:
+        # 10 ** (-n) does not fit in an int, but |x| < 10 ** (-n) / 2
+        return 0
     p = 10 ** (-n)
     q = x // p
     r = x % p
-    if 2 * r > p:
-        return (q + 1) * p
-    if 2 * r < p:
-        return q * p
-    # tie: round half to even
-    if q % 2 == 0:
-        return q * p
-    return (q + 1) * p
+    # round half to even
+    if 2 * r > p or (2 * r == p and q % 2 != 0):
+        q = q + 1
+    _check_int_range(f64(q) * f64(p))  # exact: |q * p| < 2**53
+    return q * p

@@ -18,5 +18,6 @@
 #define spy__math$floor floor
 #define spy__math$pow pow
 #define spy__math$fabs fabs
+#define spy__math$rint rint
 
 #endif /* SPY_MATH_H */
