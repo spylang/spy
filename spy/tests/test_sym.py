@@ -39,12 +39,14 @@ def test_scope_clone():
     block.add(y0)
 
     x1 = make_sym("x", "x$1")
-    new_parent = Scope("foo2", "red", "function", frameinfo=frameinfo, parent=None)
-    clone = block.clone(new_parent, {x0: x1})
+    new_frameinfo = FrameInfo("test2", "red", "function")
+    new_parent = Scope("foo2", "red", "function", frameinfo=new_frameinfo, parent=None)
+    clone = block.clone(new_parent, {x0: x1}, new_frameinfo)
 
     assert clone is not block
     assert (clone.name, clone.color, clone.kind) == ("if.then", "red", "block")
-    assert clone.frameinfo is frameinfo
+    assert clone.frameinfo is new_frameinfo
+    assert block.frameinfo is frameinfo
     assert clone.parent is new_parent
     # only the symbols in `rename` are replaced, and the original is untouched
     assert clone.symbols == {"x": x1, "y": y0}

@@ -1,14 +1,15 @@
-import dataclasses
-from typing import TYPE_CHECKING, Any, Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 from fixedint import FixedInt
 
 from spy import ast
-from spy.analyze.sym import Color, Scope, Symbol
+from spy.analyze.sym import Color, Symbol
 from spy.errors import SPyError
+from spy.force_inline import inline_call
 from spy.fqn import FQN
 from spy.linearize import IMMEDIATE_EXPRS
 from spy.location import Loc
+from spy.rename import rename_syms
 from spy.util import magic_dispatch
 from spy.vm.astframe import ASTFrame
 from spy.vm.b import B
@@ -192,67 +193,6 @@ def unmake_const_maybe(vm: "SPyVM", expr: ast.Expr) -> Optional[W_Object]:
     elif isinstance(expr, ast.FQNConst):
         return vm.lookup_global(expr.fqn)
     return None
-
-
-def rename_syms(node: ast.Node, rename: dict[Symbol, Symbol]) -> ast.Node:
-    """
-    Return a deep copy of `node` in which every Symbol in `rename` is replaced by
-    its new Symbol.  Used by shift_stmt_ForUnroll.
-
-    `Scope` objects attached to `ast.Block` nodes are copied by calling
-    `block.scope.clone(rename)`.  This is needed to make sure that Block.scope info are
-    up to date, which is needed for astcompile_interactive and SPdb.
-
-    Nodes of type ast.FuncDef and ast.ClassDef are not visited: they have their own
-    frameinfo.
-
-    XXX: we should investigate whether we can re-implement AlphaRenamer on top of this.
-    """
-    slots = {old.slot_name: new.slot_name for old, new in rename.items()}
-    scopes: dict[Scope, Scope] = {}
-
-    def clone_scope(scope: Scope) -> Scope:
-        # The scope of the root of the cloned scope keeps the original parent, the
-        # nested ones are attached to the clone of their parent.
-        if scope not in scopes:
-            parent = scope.parent
-            if parent is not None:
-                parent = scopes.get(parent, parent)
-            scopes[scope] = scope.clone(parent, rename)
-        return scopes[scope]
-
-    def visit(value: Any) -> Any:
-        if isinstance(value, Symbol):
-            return rename.get(value, value)
-        elif isinstance(value, Scope):
-            return clone_scope(value)
-        elif isinstance(value, list):
-            return [visit(x) for x in value]
-        elif isinstance(value, (ast.FuncDef, ast.ClassDef)):
-            return value
-        elif isinstance(value, ast.Node):
-            if isinstance(value, ast.Block) and value.scope is not None:
-                # Block.body comes before Block.scope: clone the scope first, else the
-                # nested blocks would be attached to the original parent.
-                clone_scope(value.scope)
-            changes = {
-                f.name: visit(getattr(value, f.name)) for f in dataclasses.fields(value)
-            }
-            new = value.replace(**changes)
-            # nodes which refer to the slot by name, in addition to the Symbol
-            if isinstance(new, ast.AssignUnpack):
-                new.targets = [
-                    t.replace(value=slots.get(t.value, t.value)) for t in new.targets
-                ]
-            elif isinstance(new, ast.VarDef) and new._sym is not None:
-                new.name = new.name.replace(value=new._sym.slot_name)
-            elif isinstance(new, ast.AssignExprLocal):
-                new.target = new.target.replace(value=new.sym.slot_name)
-            return new
-        else:
-            return value
-
-    return visit(node)  # type: ignore[no-any-return]
 
 
 class DopplerFrame(ASTFrame):
@@ -532,20 +472,20 @@ class DopplerFrame(ASTFrame):
         w_items = wam_items.w_val
         assert isinstance(w_items, W_UnrollIterator)
         declared_syms = self.all_declared_syms(stmt)
+        assert stmt.body.scope is not None
+        body_frameinfo = stmt.body.scope.frameinfo
         result: list[ast.Stmt] = []
         for i, w_getter in enumerate(w_items.getters_w):
             # every copy of the body gets its own fresh locals
             rename: dict[Symbol, Symbol] = {}
             for sym in declared_syms:
-                new_slot = self._new_frameinfo.get_fresh_slot(sym.src_name)
-                new_sym = sym.replace(slot_name=new_slot)
-                # add the new slot&local to the old frame
+                # add the new slot&local to the new frame
+                new_sym = self._new_frameinfo.add_fresh_sym(sym)
+                # and to the old one
                 self.frameinfo.add(new_sym)
-                self.reset_local(new_slot)
-                # and to the new one
-                self._new_frameinfo.add(new_sym)
+                self.reset_local(new_sym.slot_name)
                 rename[sym] = new_sym
-            body = rename_syms(stmt.body, rename)
+            body = rename_syms(stmt.body, rename, body_frameinfo)
             assert isinstance(body, ast.Block)
 
             target_slot = rename[stmt.target_sym].slot_name
@@ -831,8 +771,6 @@ class DopplerFrame(ASTFrame):
         w_func: W_ASTFunc,
         real_args: list[ast.Expr],
     ) -> ast.Expr:
-        from spy.force_inline import inline_call
-
         w_callee = w_func.get_most_lowered_version()
         stage = w_callee.stage
         if stage == "redshifting":
