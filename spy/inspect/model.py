@@ -1,12 +1,12 @@
 from dataclasses import dataclass
-from typing import Iterable, Literal, Optional
+from typing import Literal, Mapping, Optional
 
 from rich.style import Style
 from rich.text import Span, Text
 
 from spy import ast
 from spy.analyze.importing import ImportAnalyzer
-from spy.backend.spy import SPyBackend, resolve_pretty_rules
+from spy.backend.spy import PrettyRule, SPyBackend
 from spy.cli.commands.colorize import colorize_mod
 from spy.doppler import ErrorMode
 from spy.fqn import FQN
@@ -97,8 +97,15 @@ class TracingBackend(SPyBackend):
     which was being emitted. This is how the right pane is linked to the source.</ai>
     """
 
-    def __init__(self, vm: SPyVM, filename: str, pretty_rules: frozenset[str]) -> None:
+    def __init__(
+        self,
+        vm: SPyVM,
+        filename: str,
+        pretty_rules: frozenset[str],
+        line_rules: Mapping[int, frozenset[str]],
+    ) -> None:
         super().__init__(vm, pretty_rules=pretty_rules)
+        self.line_rules = line_rules
         self.filename = filename
         self.loc_stack: list[Optional[int]] = []
         self.src_lines: dict[int, Optional[int]] = {}  # output line idx -> src line
@@ -113,6 +120,15 @@ class TracingBackend(SPyBackend):
                 self.src_lines[i] = cur
 
         self.wl = wl
+
+    def is_pretty(self, rule: PrettyRule) -> bool:
+        # <ai>The rules can be overridden for a single source line: use the line of
+        # the node which is being emitted.</ai>
+        line = self.loc_stack[-1] if self.loc_stack else None
+        rules = (
+            self.line_rules.get(line, self.pretty_rules) if line else self.pretty_rules
+        )
+        return rule in rules
 
     def push_loc(self, node: ast.Node) -> None:
         # <ai>Nodes coming from other files (e.g. inlined calls) keep the loc of
@@ -171,7 +187,7 @@ class InspectModel:
         )
         assert vm.ast_color_map is not None
         self.coords = colors_coordinates(self.orig_mod, vm.ast_color_map)
-        self._cache: dict[tuple[View, frozenset[str]], Rendered] = {}
+        self._cache: dict[tuple, Rendered] = {}
         self._source_cache: dict[bool, list[Text]] = {}
 
     def source(self, colorize: bool) -> list[Text]:
@@ -202,15 +218,24 @@ class InspectModel:
             result.append(text)
         return result
 
-    def render(self, view: View, pretty: Iterable[str]) -> Rendered:
-        rules = resolve_pretty_rules(pretty)
-        key = (view, rules)
+    def render(
+        self,
+        view: View,
+        rules: frozenset[str],
+        line_rules: Mapping[int, frozenset[str]] = {},
+    ) -> Rendered:
+        key = (view, rules, frozenset(line_rules.items()))
         if key not in self._cache:
-            self._cache[key] = self._render(view, rules)
+            self._cache[key] = self._render(view, rules, line_rules)
         return self._cache[key]
 
-    def _render(self, view: View, rules: frozenset[str]) -> Rendered:
-        b = TracingBackend(self.vm, self.orig_mod.filename, rules)
+    def _render(
+        self,
+        view: View,
+        rules: frozenset[str],
+        line_rules: Mapping[int, frozenset[str]],
+    ) -> Rendered:
+        b = TracingBackend(self.vm, self.orig_mod.filename, rules, line_rules)
         b.modname = self.modname
         if view == "redshift":
             b.dump_mod(self.modname)
