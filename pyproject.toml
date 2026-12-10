@@ -37,6 +37,8 @@ dev = [
     "pyodide-build==0.39.0; sys_platform != 'emscripten'",
     "pre-commit==4.6.2",
     "rodney>=0.4.0",
+    # used by `spy inspect`
+    "textual>=8.2",
 ]
 
 docs = [
