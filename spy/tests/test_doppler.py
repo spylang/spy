@@ -809,6 +809,25 @@ class TestDoppler:
             raise TypeError('Invalid cast. Expected `str`, got `i32`') # /.../test.spy:4
         """)
 
+    def test_for_lazy_error_in_iter(self):
+        # an error in `iter` turns the lowered stmts into `raise`: there is nothing
+        # left to resugar, so we must print the lowered stmts.
+        #
+        # NOTE: UnboundLocalError is a misproduct of lazy errors: the astcompiled code
+        # tries to read $_iter but it was never assigned.
+        src = """
+        def foo() -> None:
+            for x in 42:
+                pass
+        """
+        self.redshift(src, error_mode="lazy")
+        expected = """
+        def foo() -> None:
+            raise TypeError('method `i32::__fastiter__` does not exist') # /.../test.spy:3
+            raise UnboundLocalError('read from uninitialized local') # /.../test.spy:3
+        """
+        self.assert_dump(expected)
+
     def test_unroll_simple(self):
         src = """
         from __spy__ import interp_tuple

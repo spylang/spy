@@ -435,6 +435,17 @@ class DopplerFrame(ASTFrame):
         # redshifted body.
         surface = stmt.surface.stmt
         assert isinstance(surface, ast.For)
+
+        # This is needed for lazy error mode: if we got a StaticError and we turned it
+        # into a `raise`, some of the surface nodes might be missing. In this case, the
+        # only reasonable thing to do is to drop the surface entirely and just return a
+        # lowered `raise`.  See test_for_lazy_error_in_iter.
+        can_rebuild = surface.iter in self.shifted_expr and all(
+            user_stmt in self.shifted_stmts for user_stmt in surface.body.body
+        )
+        if not can_rebuild:
+            return new_lowered
+
         new_body: list[ast.Stmt] = []
         for user_stmt in surface.body.body:
             new_body += self.shifted_stmts[user_stmt]
