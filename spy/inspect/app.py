@@ -33,6 +33,7 @@ class CodePane(Widget):
     lines: reactive[list[Text]] = reactive(list, always_update=True)
     active: reactive[Optional[int]] = reactive(None)
     top: reactive[int] = reactive(0)
+    hscroll: reactive[int] = reactive(0)
 
     def __init__(self, title: str, **kwargs) -> None:  # type: ignore
         super().__init__(**kwargs)
@@ -40,16 +41,35 @@ class CodePane(Widget):
         self.styles.border = ("round", "#7a83a8")
         self.styles.border_title_color = "#e6e9f5"
         self.styles.border_title_style = "bold"
+        self.styles.border_subtitle_color = "#e0af68"
         self.styles.background = "#1a1b26"
 
     def set_title(self, title: str) -> None:
         self.border_title = title
+
+    def gutter_width(self) -> int:
+        return len(str(max(len(self.lines), 1))) + 1
+
+    def max_hscroll(self) -> int:
+        """
+        <ai>How far the active line can scroll to the left. It is 0 if the active
+        line fits in the pane: only the active line counts, because it is the one
+        the user is looking at.</ai>
+        """
+        if self.active is None or not (0 <= self.active < len(self.lines)):
+            return 0
+        avail = self.size.width - self.gutter_width()
+        return max(0, self.lines[self.active].cell_len - avail)
+
+    def effective_hscroll(self) -> int:
+        return min(self.hscroll, self.max_hscroll())
 
     def render(self) -> Text:
         height = self.size.height
         width = self.size.width
         gutter = len(str(max(len(self.lines), 1)))
         out = Text(no_wrap=True, overflow="crop")
+        hoff = self.effective_hscroll()
         for i in range(self.top, self.top + height):
             if i < 0 or i >= len(self.lines):
                 # <ai>Rows outside the text stay blank: `top` can be negative, so
@@ -62,7 +82,10 @@ class CodePane(Widget):
             line.append(
                 f"{i + 1:>{gutter}} ", style="#e0af68" if is_active else "#8089b3"
             )
-            line.append_text(self.lines[i])
+            text = self.lines[i]
+            if hoff:
+                text = text[hoff:]
+            line.append_text(text)
             if is_active:
                 line.pad_right(max(0, width - line.cell_len))
                 # <ai>stylize_before: the colorize backgrounds must win over the
@@ -101,6 +124,8 @@ class InspectApp(App):
         Binding("down", "move(1)", show=False),
         Binding("pageup", "move(-20)", show=False),
         Binding("pagedown", "move(20)", show=False),
+        Binding("left", "hscroll(-1)", show=False),
+        Binding("right", "hscroll(1)", show=False),
         Binding("home", "move(-100000)", show=False),
         Binding("end", "move(100000)", show=False),
     ]
@@ -161,12 +186,35 @@ class InspectApp(App):
             # <ai>Put the active line on the same screen row as in the right pane.</ai>
             row = self.cursor - self.right.top
             self.left.top = lineno - 1 - row
+        self.update_hscroll()
         status = (
             f"{self.model.modname}  line {self.cursor + 1}/{len(self.rendered.lines)}"
         )
         status += f"  src:{lineno}" if lineno else ""
         status += f"  pretty:{current_level(self.rules)}"
         self.query_one("#status", Static).update(status)
+
+    def update_hscroll(self) -> None:
+        # <ai>Forget the offset if the active line fits: a later long line must start
+        # from column 0. The subtitle shows if there is more text on the sides.</ai>
+        for pane in (self.left, self.right):
+            pane.hscroll = pane.effective_hscroll()
+            m = pane.max_hscroll()
+            if m == 0:
+                pane.border_subtitle = ""
+            else:
+                pane.border_subtitle = ("< " if pane.hscroll > 0 else "") + (
+                    ">" if pane.hscroll < m else ""
+                )
+
+    def action_hscroll(self, delta: int) -> None:
+        # <ai>DWIM: scroll only the panes whose active line does not fit. If both
+        # are too long, they scroll together.</ai>
+        for pane in (self.left, self.right):
+            m = pane.max_hscroll()
+            if m > 0:
+                pane.hscroll = max(0, min(m, pane.effective_hscroll() + delta))
+        self.update_hscroll()
 
     def action_move(self, delta: int) -> None:
         n = len(self.rendered.lines)
@@ -209,7 +257,8 @@ class InspectApp(App):
     def action_help(self) -> None:
         self.notify(
             "F2 colorize  F3 redshift  F4 astcompile  F5 pretty rules  F10/q quit\n"
-            "Up/Down/PgUp/PgDn/Home/End scroll the right pane",
+            "Up/Down/PgUp/PgDn/Home/End move the active line\n"
+            "Left/Right scroll horizontally the panes whose line is too long",
             title="Help",
             timeout=8,
         )
