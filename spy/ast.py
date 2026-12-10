@@ -56,7 +56,7 @@ LoweringStage = typing.Literal[
 # selectively enabled/disabled by using --pretty on the CLI. They are a SUBSET of
 # backend.spy.PrettyRule.
 
-DesugaringRule = typing.Literal["for", "aug", "inline"]
+DesugaringRule = typing.Literal["for", "aug", "inline", "print", "fstring"]
 
 # --- Typed vs untyped ASTs ---
 #

@@ -998,7 +998,61 @@ class DopplerFrame(ASTFrame):
             # see also the corresponding code in ASTFrame.eval_expr_Call.
             return self.shift_opimpl(call, w_opimpl, newargs, wam)
         else:
-            return self.shift_opimpl(call, w_opimpl, [newfunc] + newargs, wam)
+            res = self.shift_opimpl(call, w_opimpl, [newfunc] + newargs, wam)
+            return self._resugar_print_fstring_poc(call, newfunc, newargs, res, wam)
+
+    def _resugar_print_fstring_poc(
+        self,
+        call: ast.Call,
+        newfunc: ast.Expr,
+        newargs: list[ast.Expr],
+        res: ast.Expr,
+        wam: W_MetaArg,
+    ) -> ast.Expr:
+        # POC: quick&dirty resugaring of print(...) and f"..."
+        if wam.color == "blue" or not isinstance(newfunc, ast.FQNConst):
+            return res
+        fqn = newfunc.fqn
+        assert res.w_T is not None
+        if fqn == FQN("builtins::print"):
+            surface: ast.Expr = ast.Call(call.loc, newfunc, newargs, w_T=res.w_T)
+            rule: ast.DesugaringRule = "print"
+        elif fqn == FQN("__spy__::fstring"):
+            items: list[ast.StrLiteral | ast.FormattedExpr] = []
+            for orig in call.args:
+                if isinstance(orig, ast.StrLiteral):
+                    items.append(orig)
+                    continue
+                assert isinstance(orig, ast.Call) and len(orig.args) == 3
+                val, conv, spec = orig.args
+                assert isinstance(conv, ast.StrLiteral)
+                new_spec = self.shifted_expr[spec]
+                fspec: Optional[ast.JoinedStr] = None
+                if isinstance(spec, ast.StrLiteral):
+                    if spec.value:
+                        fspec = ast.JoinedStr(spec.loc, [spec])
+                else:
+                    sub = ast.FormattedExpr(spec.loc, new_spec, None, None)
+                    fspec = ast.JoinedStr(spec.loc, [sub])
+                items.append(
+                    ast.FormattedExpr(
+                        orig.loc,
+                        self.shifted_expr[val],
+                        conv.value or None,
+                        fspec,
+                    )
+                )
+            surface = ast.JoinedStr(call.loc, items, w_T=res.w_T)
+            rule = "fstring"
+        else:
+            return res
+        return ast.DesugaredExpr(
+            call.loc,
+            rule=rule,
+            surface=ast.OpaqueExpr(surface),
+            lowered=res,
+            w_T=res.w_T,
+        )
 
     def shift_expr_CallMethod(self, op: ast.CallMethod, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]

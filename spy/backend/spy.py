@@ -54,6 +54,8 @@ Rules and levels:
   for      `for` loops vs the `while` loops they are lowered to
   aug      `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
   inline   calls to @force_inline functions vs their inlined body
+  print    `print(...)` vs the calls to `_print::*`
+  fstring  `f"..."` vs the code which builds the string
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
@@ -67,7 +69,7 @@ PRETTY_LEVELS: list[list[str]] = [
     [],  # -P0
     ["name", "assign", "poison"],  # -P1
     ["fqn", "op", "raise"],  # -P2
-    ["for", "aug", "inline"],  # -P3
+    ["for", "aug", "inline", "print", "fstring"],  # -P3
 ]
 
 # sanity check that all rules are listed in PRETTY_LEVELS
@@ -754,6 +756,25 @@ class SPyBackend:
         if self.is_pretty(expr.rule):
             return self.fmt_expr(expr.surface.expr)
         return self.fmt_expr(expr.lowered)
+
+    def fmt_expr_JoinedStr(self, node: ast.JoinedStr) -> str:
+        return "f" + repr(self._fmt_joined_body(node))
+
+    def _fmt_joined_body(self, node: ast.JoinedStr) -> str:
+        # POC: quick&dirty, no escaping of quotes inside the {}
+        parts = []
+        for item in node.items:
+            if isinstance(item, ast.StrLiteral):
+                parts.append(item.value.replace("{", "{{").replace("}", "}}"))
+            else:
+                assert isinstance(item, ast.FormattedExpr)
+                s = self.fmt_expr(item.value)
+                if item.conversion:
+                    s += "!" + item.conversion
+                if item.format_spec is not None:
+                    s += ":" + self._fmt_joined_body(item.format_spec)
+                parts.append("{" + s + "}")
+        return "".join(parts)
 
     def fmt_expr_BlockExpr(self, block: ast.BlockExpr) -> str:
         b = SPyBackend(self.vm, pretty_rules=self.pretty_rules)
