@@ -487,3 +487,34 @@ class TestForceInline(CompilerTest):
             return sum_shape(10)
         """)
         assert mod.foo() == 15
+
+    def test_assert(self):
+        src = """
+        from __spy__ import force_inline
+
+        @force_inline
+        def inc(x: i32) -> i32:
+            assert x > 0, "bad"
+            return x + 1
+
+        def foo(x: i32) -> i32:
+            return inc(x)
+        """
+        mod = self.compile(src)
+        assert mod.foo(10) == 11
+
+    def test_unpack(self):
+        src = """
+        from __spy__ import force_inline
+
+        @force_inline
+        def swapsub(x: i32, y: i32) -> i32:
+            a, b = y, x
+            return a - b
+
+        def foo(x: i32, y: i32) -> i32:
+            a, b = 100, 200
+            return swapsub(x, y) + a + b
+        """
+        mod = self.compile(src)
+        assert mod.foo(10, 3) == 293

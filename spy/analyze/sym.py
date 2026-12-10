@@ -312,9 +312,15 @@ class Scope:
     def remove(self, name: str) -> None:
         del self.symbols[name]
 
-    def clone(self, parent: Optional["Scope"], rename: dict[Symbol, Symbol]) -> "Scope":
+    def clone(
+        self,
+        parent: Optional["Scope"],
+        rename: dict[Symbol, Symbol],
+        frameinfo: "FrameInfo",
+    ) -> "Scope":
         """
-        Clone this scope and rename its symbols according to the given `rename` map.
+        Clone this scope, rename its symbols according to the given `rename` map and
+        attach it to a potentially new frameinfo.
 
         NOTE: `parent.children` is NOT modified, so the cloned scope won't be visible
         there: `.children` is used only by ScopeAnalyzer to dump its own tree of scopes,
@@ -325,7 +331,7 @@ class Scope:
             self.name,
             self.color,
             self.kind,
-            frameinfo=self.frameinfo,
+            frameinfo=frameinfo,
             parent=None,  # set to None, else it modifies parent.children
         )
         new.parent = parent
@@ -437,6 +443,15 @@ class FrameInfo:
         while (slot_name := f"{base}${n}") in self._symbols:
             n += 1
         return slot_name
+
+    def add_fresh_sym(self, sym: Symbol) -> Symbol:
+        """
+        Create a copy of `sym` which has a fresh slot_name in this FrameInfo.
+        """
+        new_slot = self.get_fresh_slot(sym.src_name)
+        new_sym = sym.replace(slot_name=new_slot)
+        self.add(new_sym)
+        return new_sym
 
     def lookup(self, name: str) -> Symbol:
         return self._symbols[name]

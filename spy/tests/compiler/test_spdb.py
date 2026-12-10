@@ -479,3 +479,36 @@ class TestSPdb(CompilerTest):
         """
         mod = self.compile(src)
         mod.foo(42, session)
+
+    def test_force_inline(self):
+        # the callee's `y` is renamed to `y$1`, because the caller already has a `y$0`
+        self.backend = "doppler"
+        src = """
+        from __spy__ import force_inline
+        from _test import spdb_interact
+
+        @force_inline
+        def f(x: int, session: str) -> int:
+            res: int = 0
+            if x > 0:
+                y: int = x * 2
+                spdb_interact(session)
+                res = y
+            return res
+
+        def foo(x: int, session: str) -> int:
+            y: int = 1000
+            return f(x, session) + y
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:10
+            |         spdb_interact(session)
+            |         |____________________|
+        (spdb) y
+        type: i32
+        84
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        assert mod.foo(42, session) == 1084
