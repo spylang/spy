@@ -63,6 +63,10 @@ def rename_syms(
             return value
         elif isinstance(value, ast.OpaqueStmt):
             return ast.OpaqueStmt(visit(value.stmt, memo_write, memo_read))
+        elif isinstance(value, ast.OpaqueExpr):
+            # <ai>No memo is needed for DesugaredExpr: nobody relies on its surface
+            # sharing nodes with its lowered expr.</ai>
+            return ast.OpaqueExpr(visit(value.expr, memo_write, memo_read))
         elif isinstance(value, ast.DesugaredStmt):
             # value.surface might contain references to nodes presents in
             # value.lowered. We must ensure to keep the sharing:

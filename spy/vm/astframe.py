@@ -1003,6 +1003,10 @@ class AbstractFrame:
             self.exec_stmt(stmt)
         return self.eval_expr(block.value)
 
+    def eval_expr_DesugaredExpr(self, expr: ast.DesugaredExpr) -> W_MetaArg:
+        # <ai>ignore the surface, just evaluate the lowered part</ai>
+        return self.eval_expr(expr.lowered)
+
     def eval_expr_AssignExprLocal(self, assign: ast.AssignExprLocal) -> W_MetaArg:
         target = assign.target
         value = assign.value

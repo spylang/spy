@@ -525,6 +525,31 @@ class TestLinearize(CompilerTest):
             """
             self.assert_linearize("foo", expected)
 
+    def test_force_inline_call_is_dropped(self):
+        # <ai>the DesugaredExpr which wraps an inlined call must be transparent: no
+        # extra temporaries for the wrapper itself.</ai>
+        mod = self.compile("""
+        from __spy__ import force_inline
+
+        @force_inline
+        def inc(x: i32) -> i32:
+            return x + 1
+
+        def foo(a: i32, b: i32) -> i32:
+            return a + inc(b)
+        """)
+        assert mod.foo(2, 5) == 8
+        #
+        if self.backend == "linearize":
+            expected = """
+            def foo(a: i32, b: i32) -> i32:
+                $v0: i32 = a$0
+                x$0: i32 = b$0
+                $v1: i32 = x$0 + 1
+                return $v0 + $v1
+            """
+            self.assert_linearize("foo", expected)
+
     def test_no_spill_memloc(self):
         # raw_ref[T] and gc_ref[T] cannot be materialized as C locals, so
         # they must never be spilled. They don't have side effects anyway.

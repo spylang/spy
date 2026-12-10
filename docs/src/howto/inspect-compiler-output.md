@@ -101,6 +101,7 @@ Use `spy rs --pretty=help` to print the list of rules. These are the rules at th
 | `raise`  | `raise E(...)` | a call to `` `operator::raise` `` |
 | `for`    | `for i in X:`  | the desugared `while` loop        |
 | `aug`    | `x += v`       | `x = x + v`                       |
+| `inline` | <ai>`f(x)`</ai> | <ai>the body of `f`, if `f` is a `@force_inline` function</ai> |
 
 `fqn` changes only how names are spelled: it does not change the shape of the code. The other rules change which nodes are shown. `--full-fqn` is a short form of `--pretty=no-fqn`.
 
@@ -131,7 +132,7 @@ turns on only the rules of the levels up to `N`, and turns off all the others:
 | `-P0`   | none: the most raw output. Same as `--pretty=none` |
 | `-P1`   | `name`, `assign`, `poison`                         |
 | `-P2`   | level 1, and `fqn`, `op`, `raise`                  |
-| `-P3`   | level 2, and `for`, `aug`                          |
+| `-P3`   | level 2, and `for`, `aug`, `inline`                |
 | `-Pall` | all the rules. This is the default                 |
 
 A number which is higher than the last level is the same as `all`. The `--pretty` items

@@ -446,7 +446,8 @@ class TestDoppler:
             return [1, 3*4]
         """
         self.redshift(src)
-        self.assert_dump("""
+        self.assert_dump(
+            """
         def foo() -> dynamic:
             arg0$0: i32 = 1
             arg1$0: i32 = 12
@@ -454,7 +455,9 @@ class TestDoppler:
 `list[i32]::_push`(\
 `list[i32]::_push`(\
 `list[i32]::new`(), arg0$0), arg1$0)
-        """)
+        """,
+            pretty=("no-inline",),
+        )
 
     def test_pure_blue_call_folded(self):
         src = """
@@ -661,7 +664,7 @@ class TestDoppler:
             x$0: i32 = 10
             return x$0 + 1
         """
-        self.assert_dump(expected)
+        self.assert_dump(expected, pretty=("no-inline",))
 
     def test_force_inline_replaces_call(self):
         self.redshift("""
@@ -679,7 +682,32 @@ class TestDoppler:
             x$0: i32 = 10
             return x$0 + 1
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inline",))
+
+    def test_force_inline_resugared(self):
+        src = """
+        from __spy__ import force_inline
+
+        @force_inline
+        def inc(x: i32) -> i32:
+            return x + 1
+
+        def foo(a: i32) -> i32:
+            return inc(a + (1 + 2))
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(a: i32) -> i32:
+            return `test::inc#__bare__`(a$0 + 3)
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(a: i32) -> i32:
+            x$0: i32 = a$0 + 3
+            return x$0 + 1
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-inline",))
 
     def test_force_inline_multiple_sites_unique_names(self):
         self.redshift("""
@@ -696,7 +724,7 @@ class TestDoppler:
         def foo(a: i32, b: i32) -> i32:
             return __block__(x$0: i32 = a$0; x$0 + 1) + __block__(x$1: i32 = b$0; x$1 + 1)
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inline",))
 
     def test_force_inline_renames_DesgugaredStmt(self):
         # both foo and total have three locals: s, i, n
@@ -731,7 +759,37 @@ class TestDoppler:
                 s$1 = s$1 + i$1
             None
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inline",))
+
+    def test_force_inline_renames_DesugaredExpr(self):
+        # <ai>`inc(n)` is inlined into `total`, which is inlined into `foo`: `n$0`
+        # becomes `n$1`. We can't see the surface of the inner call in the dump,
+        # because the surface of the outer call hides it: check the AST.</ai>
+        src = """
+        from __spy__ import force_inline
+
+        @force_inline
+        def inc(x: i32) -> i32:
+            return x + 1
+
+        @force_inline
+        def total(n: i32) -> i32:
+            return inc(n)
+
+        def foo() -> i32:
+            var n: i32 = 100
+            return total(4)
+        """
+        self.redshift(src)
+        w_foo = self.vm.lookup_global(FQN("test::foo"))
+        assert isinstance(w_foo, W_ASTFunc)
+        outer, inner = w_foo.funcdef.walk(ast.DesugaredExpr)
+        assert isinstance(inner, ast.DesugaredExpr)
+        surface = inner.surface.expr
+        assert isinstance(surface, ast.Call)
+        arg = surface.args[0]
+        assert isinstance(arg, ast.NameLocalDirect)
+        assert arg.sym.slot_name == "n$1"
 
     def test_force_inline_in_metafunc(self):
         # see also test_force_inline.py:test_metafunc
@@ -754,7 +812,7 @@ class TestDoppler:
             x$0: i32 = 21
             return x$0 + x$0
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inline",))
 
     def test_nested_force_inline(self):
         self.redshift("""
@@ -778,7 +836,7 @@ class TestDoppler:
             x$2: i32 = x$1 + 1
             return x$2 + 1
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inline",))
 
     def test_pure_builtin_method(self):
         self.redshift("""

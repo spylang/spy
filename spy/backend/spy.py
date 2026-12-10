@@ -53,6 +53,7 @@ Rules and levels:
   -P3
   for      `for` loops vs the `while` loops they are lowered to
   aug      `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
+  inline   calls to @force_inline functions vs their inlined body
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
@@ -66,7 +67,7 @@ PRETTY_LEVELS: list[list[str]] = [
     [],  # -P0
     ["name", "assign", "poison"],  # -P1
     ["fqn", "op", "raise"],  # -P2
-    ["for", "aug"],  # -P3
+    ["for", "aug", "inline"],  # -P3
 ]
 
 # sanity check that all rules are listed in PRETTY_LEVELS
@@ -417,11 +418,15 @@ class SPyBackend:
         This is safe only for stmts whose expr is the only thing which is evaluated by
         the stmt itsels, like StmtExpr, Return and Assign.
         """
-        while isinstance(expr, ast.BlockExpr):
-            for stmt in expr.body:
-                self.emit_stmt(stmt)
-            expr = expr.value
-        return expr
+        while True:
+            if isinstance(expr, ast.DesugaredExpr) and not self.is_pretty(expr.rule):
+                expr = expr.lowered
+            elif isinstance(expr, ast.BlockExpr):
+                for stmt in expr.body:
+                    self.emit_stmt(stmt)
+                expr = expr.value
+            else:
+                return expr
 
     def emit_stmt_Return(self, ret: ast.Return) -> None:
         value = self.emit_BlockExpr_inline_maybe(ret.value)
@@ -744,6 +749,11 @@ class SPyBackend:
         if unary.value.precedence < unary.precedence:
             v = f"({v})"
         return f"{unary.op}{v}"
+
+    def fmt_expr_DesugaredExpr(self, expr: ast.DesugaredExpr) -> str:
+        if self.is_pretty(expr.rule):
+            return self.fmt_expr(expr.surface.expr)
+        return self.fmt_expr(expr.lowered)
 
     def fmt_expr_BlockExpr(self, block: ast.BlockExpr) -> str:
         b = SPyBackend(self.vm, pretty_rules=self.pretty_rules)

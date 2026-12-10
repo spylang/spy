@@ -56,7 +56,7 @@ LoweringStage = typing.Literal[
 # selectively enabled/disabled by using --pretty on the CLI. They are a SUBSET of
 # backend.spy.PrettyRule.
 
-DesugaringRule = typing.Literal["for", "aug"]
+DesugaringRule = typing.Literal["for", "aug", "inline"]
 
 # --- Typed vs untyped ASTs ---
 #
@@ -1179,6 +1179,15 @@ class OpaqueStmt:
     stmt: Stmt
 
 
+@dataclass
+class OpaqueExpr:
+    """
+    <ai>Like OpaqueStmt, but for an Expr. Used by DesugaredExpr.</ai>
+    """
+
+    expr: Expr
+
+
 @astnode("<= redshifted")
 class DesugaredStmt(Stmt):
     """
@@ -1192,6 +1201,24 @@ class DesugaredStmt(Stmt):
     rule: DesugaringRule
     surface: OpaqueStmt
     lowered: list[Stmt]
+
+
+@astnode("<= redshifted")
+class DesugaredExpr(Expr):
+    """
+    <ai>An expr which can be pretty printed. It is the Expr version of DesugaredStmt.
+
+    `rule` says which desugaring rule it applies (e.g. "inline").
+    `surface` keeps the pretty version.
+    `lowered` is the expr which is actually evaluated. Its type is the type of the
+    DesugaredExpr.</ai>
+    """
+
+    # <ai>the surface is printed as it is, it never needs parentheses</ai>
+    precedence = 100
+    rule: DesugaringRule
+    surface: OpaqueExpr
+    lowered: Expr
 
 
 @astnode
