@@ -1,9 +1,5 @@
 from operator import OpSpec
 
-# ===== ATTENTION =======
-# this file is used for _slice.spy (which uses min and max)
-# which forbids using tuple (see the comment in _slice.spy)
-
 
 @blue.metafunc
 def abs(m_x):
