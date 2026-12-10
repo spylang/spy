@@ -4,7 +4,13 @@ import traceback
 import pytest
 
 from spy.analyze.importing import ImportAnalyzer
-from spy.backend.spy import ALL_PRETTY_RULES, SPyBackend, resolve_pretty_rules
+from spy.backend.spy import (
+    ALL_PRETTY_RULES,
+    PRETTY_LEVELS,
+    SPyBackend,
+    pretty_level_to_items,
+    resolve_pretty_rules,
+)
 from spy.tests.support import CompilerTest, only_interp
 from spy.util import print_diff
 from spy.vm.vm import SPyVM
@@ -632,3 +638,14 @@ def test_resolve_pretty_rules():
         resolve_pretty_rules(["xyz"])
     with pytest.raises(ValueError, match="unknown rule `no-xyz`"):
         resolve_pretty_rules(["no-xyz"])
+
+
+def test_pretty_level_to_items():
+    def rules(level: str) -> frozenset[str]:
+        return resolve_pretty_rules(pretty_level_to_items(level))
+
+    ALL = frozenset(ALL_PRETTY_RULES)
+    assert rules("0") == set()
+    assert rules("1") == {"name", "assign", "poison"}
+    assert rules("2") == {"name", "assign", "poison", "fqn", "op", "raise"}
+    assert rules("all") == ALL

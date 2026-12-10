@@ -33,20 +33,56 @@ Each rule is applied left to right, starting from "everything pretty":
   no-RULE  disable pretty printing of RULE
   all      enable all RULEs
   none     disable all RULEs
+  -P<N>    enable all RULEs up to level <N>
+  -Pall    enable all RULEs
 
-  fqn      short names vs full FQNs: e.g. `i32` vs `builtins::i32`
+  -P1
   name     plain names vs resolved nodes: e.g. `x` vs `LocalDirect(x)`
   assign   plain assignments vs resolved nodes: e.g. `x = v` vs `AssignLocal(x := v)`
   poison   the offending source text instead of `PoisonExpr(...)`
+
+  -P2
+  fqn      short names vs full FQNs: e.g. `i32` vs `builtins::i32`
   op       operators vs function calls: e.g. `a + b` vs `operator::i32_add`(a, b)
   raise    `raise E(...)` vs calls to `operator::raise`
+
+  -P3
   for      `for` loops vs the `while` loops they are lowered to
   aug      `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
-  --pretty=none,fqn         enable only fqn\
+  --pretty=none,fqn         enable only fqn
+  -P0                       disable everything (very unreadable)
+  -P1                       enable name, assign, poison
 """
+
+
+PRETTY_LEVELS: list[list[str]] = [
+    [],  # -P0
+    ["name", "assign", "poison"],  # -P1
+    ["fqn", "op", "raise"],  # -P2
+    ["for", "aug"],  # -P3
+]
+
+# sanity check that all rules are listed in PRETTY_LEVELS
+assert sorted(r for level in PRETTY_LEVELS for r in level) == sorted(ALL_PRETTY_RULES)
+
+
+def pretty_level_to_items(level: str) -> list[str]:
+    """
+    <ai>Convert the argument of `-P` into a list of items for resolve_pretty_rules.
+    `level` is either "all" or a non-negative integer. A level which is higher than
+    the highest rule level is the same as "all".
+
+    Raise ValueError if `level` is not valid.</ai>
+    """
+    if level == "all":
+        return ["all"]
+    if not level.isdigit():
+        raise ValueError(f"invalid pretty level `{level}` (use a number or `all`)")
+    n = int(level)
+    return ["none"] + [rule for rules in PRETTY_LEVELS[: n + 1] for rule in rules]
 
 
 def resolve_pretty_rules(items: Iterable[str] = ()) -> frozenset[str]:

@@ -85,25 +85,24 @@ def main() -> None:
     `_print::println[i32]`(`calc::calc`(1, 2))
 ```
 
-To turn off every rule, use `--unpretty`. This is the same as `--pretty=none`.
+To turn off every rule, use `-P0`. This is the same as `--pretty=none`. See [Use pretty levels](#use-pretty-levels).
 
 ## The rules
 
 Use `spy rs --pretty=help` to print the list of rules. These are the rules at the moment:
 
-| Rule | Pretty form | Without the rule |
-|------|-------------|--------------|
-| `fqn` | `i32` | `` `builtins::i32` `` |
-| `name` | `x` | `LocalDirect(x)` |
-| `assign` | `x = v` | `AssignLocal(x := v)` |
+| Rule     | Pretty form    | Raw form                          |
+|----------|----------------|-----------------------------------|
+| `name`   | `x`            | `LocalDirect(x)`                  |
+| `assign` | `x = v`        | `AssignLocal(x := v)`             |
 | `poison` | the source text of the wrong expression | `PoisonExpr(...)` |
-| `op` | `a + b` | `` `operator::i32_add`(a, b) `` |
-| `raise` | `raise E(...)` | a call to `` `operator::raise` `` |
-| `for` | `for i in X:` | the desugared `while` loop |
+| `fqn`    | `i32`          | `` `builtins::i32` ``             |
+| `op`     | `a + b`        | `` `operator::i32_add`(a, b) ``   |
+| `raise`  | `raise E(...)` | a call to `` `operator::raise` `` |
+| `for`    | `for i in X:`  | the desugared `while` loop        |
+| `aug`    | `x += v`       | `x = x + v`                       |
 
 `fqn` changes only how names are spelled: it does not change the shape of the code. The other rules change which nodes are shown. `--full-fqn` is a short form of `--pretty=no-fqn`.
-
-<ai>The `for` rule works after `spy redshift` too: the loop is shown in its `for` form, but its iterable and its body are the redshifted ones. This is not true for `spy redshift --linearize`. The linearize pass removes the `for` form, so it always shows the `while` loop.</ai>
 
 ## Combine the rules
 
@@ -121,9 +120,21 @@ Some examples:
 
 You can also repeat the option: `--pretty=no-fqn --pretty=no-name` is the same as `--pretty=no-fqn,no-name`.
 
-/// note | The order of the aliases
-`--unpretty` and `--full-fqn` are shortcuts for `none` and `no-fqn`. The command line
-does not keep the order between different options, so the shortcuts have a fixed
-position: `none` is always first and `no-fqn` is always last. Use the `--pretty` list
-when the order matters.
-///
+## Use pretty levels
+
+The rules are grouped in *levels*, from the rules which are the most important for
+readability to the ones which are the least important. `-P<N>` (or `--pretty-level=<N>`)
+turns on only the rules of the levels up to `N`, and turns off all the others:
+
+| Option  | Rules which are turned on                          |
+|-------- |----------------------------------------------------|
+| `-P0`   | none: the most raw output. Same as `--pretty=none` |
+| `-P1`   | `name`, `assign`, `poison`                         |
+| `-P2`   | level 1, and `fqn`, `op`, `raise`                  |
+| `-P3`   | level 2, and `for`, `aug`                          |
+| `-Pall` | all the rules. This is the default                 |
+
+A number which is higher than the last level is the same as `all`. The `--pretty` items
+are applied on top of the level, so `-P1 --pretty=fqn` turns on the rules of level 1,
+and then turns on `fqn`. Use `-P` with a number or `all`: a bare `-P` does not work,
+because the option needs a value.

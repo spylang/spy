@@ -5,7 +5,7 @@ from typing import Annotated, Optional
 import click
 from typer import Argument, BadParameter, Option
 
-from spy.backend.spy import PRETTY_HELP, resolve_pretty_rules
+from spy.backend.spy import PRETTY_HELP, pretty_level_to_items, resolve_pretty_rules
 from spy.doppler import ErrorMode
 
 
@@ -144,10 +144,15 @@ class _pretty_mixin:
         ),
     ] = None
 
-    unpretty: Annotated[
-        bool,
-        Option("--unpretty", help="Same as --pretty=none"),
-    ] = False
+    pretty_level: Annotated[
+        Optional[str],
+        Option(
+            "--pretty-level",
+            "-P",
+            help="Pretty level: a number or `all`. -P0 is the most raw output, -Pall "
+            "is the default. Use --pretty=help to list the levels",
+        ),
+    ] = None
 
     full_fqn: Annotated[
         bool,
@@ -156,19 +161,20 @@ class _pretty_mixin:
 
     def get_pretty_args(self) -> list[str]:
         """
-        Return the list of items to pass to SPyBackend as `pretty`. `--unpretty` and
-        `--full-fqn` are CLI aliases for `--pretty=none` and `--pretty=no-fqn`.
+        Return the list of items to pass to SPyBackend as `pretty`. `--pretty-level`
+        and `--full-fqn` are CLI aliases for a list of items.
 
         Typer does not preserve the relative order of different options, so the aliases
-        have a fixed position: `none` comes first and `no-fqn` last. For example
-        `--unpretty --pretty=fqn` means `--pretty=none,fqn`.
+        have a fixed position: the level comes first and `no-fqn` last. For example
+        `-P0 --pretty=fqn` means `--pretty=none,fqn`.
         """
-        items = [r for v in self.pretty or [] for r in v.split(",")]
-        if self.unpretty:
-            items.insert(0, "none")
-        if self.full_fqn:
-            items.append("no-fqn")
+        items: list[str] = []
         try:
+            if self.pretty_level is not None:
+                items += pretty_level_to_items(self.pretty_level)
+            items += [r for v in self.pretty or [] for r in v.split(",")]
+            if self.full_fqn:
+                items.append("no-fqn")
             # resolve the rules here to report errors eagerly. The SPyBackend will
             # resolve them again, too bad.
             resolve_pretty_rules(items)

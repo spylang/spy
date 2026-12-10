@@ -208,6 +208,13 @@ class TestMain:
         _, stdout = self.run("redshift", "--pretty=no-name", self.main_spy)
         assert "`_print::println[str]`(LocalDirect(msg$0))" in stdout
 
+        # -P0
+        _, stdout = self.run("redshift", "-P0", self.main_spy)
+        assert "`_print::println[str]`(LocalDirect(msg$0))" in stdout
+
+        _, stdout = self.run("redshift", "-Pall", self.main_spy)
+        assert "`_print::println[str]`(msg$0)" in stdout
+
     def test_redshift_spy_output(self):
         _, stdout = self.run("redshift", self.main_spy)
         assert stdout.startswith("def main() -> None:")
