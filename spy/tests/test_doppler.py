@@ -180,6 +180,26 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
 
+    def test_augsetitem_resugared(self):
+        src = """
+        def foo(lst: list[i32]) -> None:
+            lst[1 + 1] += 1 + 2
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(lst: `list[i32]`) -> None:
+            lst$0[2] += 3
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(lst: `list[i32]`) -> None:
+            _$t$0: `list[i32]` = lst$0
+            _$a$0: i32 = 2
+            `list[i32]::_setitem_int`(_$t$0, _$a$0, `list[i32]::_getitem_int`(_$t$0, _$a$0) + 3)
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
+
     def test_op_between_red_and_blue(self):
         src = """
         def foo(x: i32) -> i32:

@@ -256,16 +256,24 @@ class TestASTCompile:
 
     def test_augsetitem(self):
         self.compile_src("""
-        def foo(items: dynamic, idx: i32, val: i32) -> None:
-            items[idx] += val
+        def foo(items: dynamic, i: i32, j: i32, val: i32) -> None:
+            items[i, j] += val
         """)
-        expected = """
-        def foo(items: dynamic, idx: i32, val: i32) -> None:
-            _$t$0 = items$0
-            _$a$0 = idx$0
-            _$t$0[_$a$0] = _$t$0[_$a$0] + val$0
+
+        expected_pretty = """
+        def foo(items: dynamic, i: i32, j: i32, val: i32) -> None:
+            items$0[i$0, j$0] += val$0
         """
-        self.assert_dump(expected)
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
+        def foo(items: dynamic, i: i32, j: i32, val: i32) -> None:
+            _$t$0 = items$0
+            _$a$0 = i$0
+            _$a$1 = j$0
+            _$t$0[_$a$0, _$a$1] = _$t$0[_$a$0, _$a$1] + val$0
+        """
+        self.assert_dump(expected_unpretty, pretty=("no-aug",))
 
     def test_augsetattr(self):
         self.compile_src("""
