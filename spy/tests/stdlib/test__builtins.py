@@ -39,3 +39,34 @@ class TestBuiltins(CompilerTest):
         assert mod.mymin_fi(2.0, 3) == 2.0
         assert mod.mymax_if(2, 3.0) == 3.0
         assert mod.mymin_if(2, 3.0) == 2.0
+
+    def test_round(self):
+        src = """
+        def r_f64(x: f64) -> int: return round(x)
+        def r_f64_n(x: f64, n: int) -> f64: return round(x, n)
+        def r_int(x: int) -> int: return round(x)
+        def r_int_n(x: int, n: int) -> int: return round(x, n)
+        """
+        mod = self.compile(src)
+        # round(x) -> int, with banker's rounding (round half to even)
+        assert mod.r_f64(2.2) == 2
+        assert mod.r_f64(2.7) == 3
+        assert mod.r_f64(-2.2) == -2
+        assert mod.r_f64(2.5) == 2
+        assert mod.r_f64(3.5) == 4
+        assert mod.r_f64(-2.5) == -2
+        assert mod.r_f64(-3.5) == -4
+        # round(x, n) -> f64
+        assert mod.r_f64_n(2.2, 1) == 2.2
+        assert mod.r_f64_n(123.456, 2) == 123.46
+        assert mod.r_f64_n(123.456, 1) == 123.5
+        assert mod.r_f64_n(123.456, 0) == 123.0
+        assert mod.r_f64_n(123.456, -1) == 120.0
+        assert mod.r_f64_n(-123.456, 2) == -123.46
+        # round on ints
+        assert mod.r_int(42) == 42
+        assert mod.r_int_n(123, 2) == 123
+        assert mod.r_int_n(123, -1) == 120
+        assert mod.r_int_n(125, -1) == 120
+        assert mod.r_int_n(135, -1) == 140
+        assert mod.r_int_n(-125, -1) == -120

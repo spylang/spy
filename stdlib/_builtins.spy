@@ -51,3 +51,74 @@ def _max[T](x: T, y: T) -> T:
     if x > y:
         return x
     return y
+
+
+@blue.metafunc
+def round(m_x, *args_m):
+    """Round a number to a given precision in decimal digits.
+
+    The return value is an integer if ndigits is omitted, otherwise it
+    has the same type as the number.  ndigits may be negative.
+
+    Ties are rounded to the even value (banker's rounding).  Unlike
+    CPython, round(x, ndigits) on floats scales by 10**ndigits, so
+    halfway cases such as round(2.675, 2) give 2.68 instead of 2.67.
+    """
+    T = m_x.static_type
+    if len(args_m) == 0:
+        if T == f64:
+            return OpSpec(_round_f64, [m_x])
+        if T == int:
+            return OpSpec(_round_int, [m_x])
+    elif len(args_m) == 1:
+        (m_n,) = args_m
+        if m_n.static_type == int:
+            if T == f64:
+                return OpSpec(_round_f64_ndigits, [m_x, m_n])
+            if T == int:
+                return OpSpec(_round_int_ndigits, [m_x, m_n])
+    return OpSpec.NULL
+
+
+def _round_f64(x: f64) -> int:
+    # banker's rounding (round half to even), like Python
+    t = i32(x)  # truncation toward zero
+    r = x - f64(t)
+    if r > 0.5:
+        return t + 1
+    if r < -0.5:
+        return t - 1
+    if r == 0.5:
+        if t % 2 == 0:
+            return t
+        return t + 1
+    if r == -0.5:
+        if t % 2 == 0:
+            return t
+        return t - 1
+    return t
+
+
+def _round_f64_ndigits(x: f64, n: int) -> f64:
+    p = 10.0 ** f64(n)
+    return f64(_round_f64(x * p)) / p
+
+
+def _round_int(x: int) -> int:
+    return x
+
+
+def _round_int_ndigits(x: int, n: int) -> int:
+    if n >= 0:
+        return x
+    p = 10 ** (-n)
+    q = x // p
+    r = x % p
+    if 2 * r > p:
+        return (q + 1) * p
+    if 2 * r < p:
+        return q * p
+    # tie: round half to even
+    if q % 2 == 0:
+        return q * p
+    return (q + 1) * p
