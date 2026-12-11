@@ -628,6 +628,9 @@ class CFuncWriter:
         elif irtag.tag == "simd.anyall":
             return self.fmt_simd_anyall(fqn, call, irtag)
 
+        elif irtag.tag == "simd.reinterpret":
+            return self.fmt_simd_reinterpret(fqn, call)
+
         elif irtag.tag == "ptr.getfield":
             return self.fmt_ptr_getfield(fqn, call, irtag)
 
@@ -949,6 +952,15 @@ class CFuncWriter:
         return C.Literal(
             f"({{ {c_simdtype} _spy_v = {c_v}; {c_bool} _spy_r = {cond}; _spy_r; }})"
         )
+
+    def fmt_simd_reinterpret(self, fqn: FQN, call: ast.Call) -> C.Expr:
+        # v.reinterpret_as(T): a value cast between vector types of the same
+        # size is a bit-level reinterpretation
+        assert len(call.args) == 1
+        c_v = self.fmt_expr(call.args[0])
+        assert call.w_T is not None
+        c_targettype = self.ctx.w2c(call.w_T)
+        return C.Cast(c_targettype, c_v)
 
     def fmt_ptr_getfield(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
         assert isinstance(call.args[1], ast.StrLiteral)

@@ -1017,3 +1017,189 @@ class TestSIMD(CompilerTest):
             ("this is `i32`", "x"),
         )
         self.compile_raises(src, "not_simd", errors)
+
+    def test_reinterpret_float_bits(self):
+        src = """
+        from _simd import SIMD
+
+        def f32_to_u32(x: f32) -> u32:
+            v = SIMD[f32, 4].splat(x)
+            return v.reinterpret_as(u32)[0]
+
+        def u32_to_f32(x: u32) -> f32:
+            v = SIMD[u32, 4].splat(x)
+            return v.reinterpret_as(f32)[0]
+
+        def f64_to_u64(x: f64) -> u64:
+            v = SIMD[f64, 2].splat(x)
+            return v.reinterpret_as(u64)[0]
+
+        def u64_to_f64(x: u64) -> f64:
+            v = SIMD[u64, 2].splat(x)
+            return v.reinterpret_as(f64)[0]
+
+        def bits_of_one() -> u32:
+            v = SIMD[f32, 4].splat(1.0)
+            return v.reinterpret_as(u32)[0]
+
+        def sign_of_minus_zero() -> u32:
+            v = SIMD[f32, 4].splat(-0.0)
+            return v.reinterpret_as(u32)[0]
+
+        def mixed_lanes() -> tuple[u32, u32, u32, u32]:
+            v = SIMD[f32, 4](1.0, -1.0, 0.5, -0.0)
+            w = v.reinterpret_as(u32)
+            return w[0], w[1], w[2], w[3]
+        """
+        mod = self.compile(src)
+        assert mod.f32_to_u32(1.0) == 1065353216  # 0x3f800000
+        assert mod.u32_to_f32(1065353216) == 1.0
+        assert mod.f64_to_u64(1.0) == 4607182418800017408  # 0x3ff0000000000000
+        assert mod.u64_to_f64(4607182418800017408) == 1.0
+        assert mod.f64_to_u64(-1.0) == 13830554455654793216  # 0xbff0000000000000
+        assert mod.bits_of_one() == 1065353216
+        assert mod.sign_of_minus_zero() == 2147483648  # 0x80000000
+        assert mod.mixed_lanes() == (
+            1065353216,  # 0x3f800000
+            3212836864,  # 0xbf800000
+            1056964608,  # 0x3f000000
+            2147483648,  # 0x80000000
+        )
+
+    def test_reinterpret_int_sign(self):
+        src = """
+        from _simd import SIMD
+
+        def i8_to_u8(x: i8) -> u8:
+            return SIMD[i8, 4].splat(x).reinterpret_as(u8)[0]
+
+        def u8_to_i8(x: u8) -> i8:
+            return SIMD[u8, 4].splat(x).reinterpret_as(i8)[0]
+
+        def i32_to_u32(x: i32) -> u32:
+            return SIMD[i32, 4].splat(x).reinterpret_as(u32)[0]
+
+        def u32_to_i32(x: u32) -> i32:
+            return SIMD[u32, 4].splat(x).reinterpret_as(i32)[0]
+
+        def i64_to_u64(x: i64) -> u64:
+            return SIMD[i64, 4].splat(x).reinterpret_as(u64)[0]
+
+        def u64_to_i64(x: u64) -> i64:
+            return SIMD[u64, 4].splat(x).reinterpret_as(i64)[0]
+        """
+        mod = self.compile(src)
+        assert mod.i8_to_u8(-1) == 255
+        assert mod.u8_to_i8(255) == -1
+        assert mod.i8_to_u8(-128) == 128
+        assert mod.u8_to_i8(128) == -128
+        assert mod.i32_to_u32(-1) == 4294967295
+        assert mod.u32_to_i32(4294967295) == -1
+        assert mod.i32_to_u32(-2147483648) == 2147483648
+        assert mod.u32_to_i32(2147483648) == -2147483648
+        assert mod.i64_to_u64(-1) == 18446744073709551615
+        assert mod.u64_to_i64(18446744073709551615) == -1
+        assert mod.i64_to_u64(-(2**63)) == 2**63
+        assert mod.u64_to_i64(2**63) == -(2**63)
+
+    def test_reinterpret_identity_and_roundtrip(self):
+        src = """
+        from _simd import SIMD
+
+        def identity[T, N](x: T) -> T:
+            return SIMD[T, N].splat(x).reinterpret_as(T)[0]
+
+        def rt_i32_u32[N](x: i32) -> i32:
+            v = SIMD[i32, N].splat(x)
+            return v.reinterpret_as(u32).reinterpret_as(i32)[0]
+
+        def rt_i8_u8[N](x: i8) -> i8:
+            v = SIMD[i8, N].splat(x)
+            return v.reinterpret_as(u8).reinterpret_as(i8)[0]
+
+        def rt_f32_u32[N](x: f32) -> f32:
+            v = SIMD[f32, N].splat(x)
+            return v.reinterpret_as(u32).reinterpret_as(f32)[0]
+
+        def rt_f64_u64[N](x: f64) -> f64:
+            v = SIMD[f64, N].splat(x)
+            return v.reinterpret_as(u64).reinterpret_as(f64)[0]
+
+        id_i32_1 = identity[i32, 1]
+        id_i32_2 = identity[i32, 2]
+        id_i32_4 = identity[i32, 4]
+        id_i32_8 = identity[i32, 8]
+        id_f64_4 = identity[f64, 4]
+        rt32_1 = rt_i32_u32[1]
+        rt32_2 = rt_i32_u32[2]
+        rt32_4 = rt_i32_u32[4]
+        rt32_8 = rt_i32_u32[8]
+        rt8_4 = rt_i8_u8[4]
+        rtf_4 = rt_f32_u32[4]
+        rtd_8 = rt_f64_u64[8]
+        """
+        mod = self.compile(src)
+        assert mod.id_i32_1(-5) == -5
+        assert mod.id_i32_2(7) == 7
+        assert mod.id_i32_4(-1) == -1
+        assert mod.id_i32_8(123456) == 123456
+        assert mod.id_f64_4(2.5) == 2.5
+        assert mod.rt32_1(-1) == -1
+        assert mod.rt32_2(-1) == -1
+        assert mod.rt32_4(-1) == -1
+        assert mod.rt32_8(2147483647) == 2147483647
+        assert mod.rt8_4(-128) == -128
+        assert mod.rtf_4(2.5) == 2.5
+        assert mod.rtd_8(-1.5) == -1.5
+
+    @only_interp
+    def test_reinterpret_rejections(self):
+        src = """
+        from _simd import SIMD
+
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def width_mismatch() -> u8:
+            v = SIMD[i32, 4].zeros()
+            return v.reinterpret_as(u8)[0]
+
+        def simd_target() -> u32:
+            v = SIMD[i32, 4].zeros()
+            return v.reinterpret_as(SIMD[u32, 4])[0]
+
+        def non_dtype_target() -> i32:
+            v = SIMD[i32, 4].zeros()
+            return v.reinterpret_as(Point)[0]
+
+        def scalar_receiver() -> u32:
+            x: i32 = 0
+            return x.reinterpret_as(u32)
+        """
+
+        errors = expect_errors(
+            "cannot reinterpret `SIMD[i32, 4]` as `SIMD[u8, 4]`: "
+            "lane byte-width mismatch",
+            ("this is `SIMD[i32, 4]`", "v"),
+        )
+        self.compile_raises(src, "width_mismatch", errors)
+
+        errors = expect_errors(
+            "expected a lane dtype, got a SIMD type",
+            ("this is `SIMD[u32, 4]`", "SIMD[u32, 4]"),
+        )
+        self.compile_raises(src, "simd_target", errors)
+
+        errors = expect_errors(
+            "SIMD element type must be a numeric primitive, got `test::Point`",
+            ("this is `test::Point`", "Point"),
+        )
+        self.compile_raises(src, "non_dtype_target", errors)
+
+        errors = expect_errors(
+            "method `i32::reinterpret_as` does not exist",
+            ("this is `i32`", "x"),
+        )
+        self.compile_raises(src, "scalar_receiver", errors)
