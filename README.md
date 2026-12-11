@@ -52,7 +52,7 @@ At the moment, the only supported installation method for SPy is by doing an
 Three methods are available: **pip**, **uv**, or **Pixi**. SPy requires two
 kinds of dependencies: Python dependencies (managed by pip/uv/Pixi) and a
 native library, [bdw-gc](https://www.hboehm.info/gc/) (the
-Boehm-Demers-Weiser garbage collector). With pip, both Python 3.12 and
+Boehm-Demers-Weiser garbage collector). With pip, both Python >=3.13 and
 bdw-gc must be installed beforehand by other means. With uv, Python is
 managed automatically but bdw-gc still needs to be installed separately.
 With Pixi, all dependencies — including bdw-gc — are handled
@@ -76,7 +76,7 @@ make -C spy/libspy
 
 ### pip
 
-**Prerequisites:** Python 3.12, pip >= 25.1 (to support PEP 735 Dependency Groups), and bdw-gc (`libgc-dev` on Debian/Ubuntu).
+**Prerequisites:** Python >= 3.13, pip >= 25.1 (to support PEP 735 Dependency Groups), and bdw-gc (`libgc-dev` on Debian/Ubuntu).
 
 ```sh
 python3 -m venv .venv

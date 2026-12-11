@@ -46,7 +46,7 @@ To install bdw-gc yourself (the uv and pip methods):
     make -C spy/libspy
     ```
 === "pip"
-    Prerequisites: Python 3.12, pip >= 25.1 (for PEP 735 dependency groups) and
+    Prerequisites: Python >=3.13, pip >= 25.1 (for PEP 735 dependency groups) and
     bdw-gc (see above).
 
     ```bash
