@@ -13,7 +13,7 @@ from spy.util import magic_dispatch, shortrepr
 from spy.vm.b import TYPES, B
 from spy.vm.function import W_ASTFunc, W_Func
 from spy.vm.irtag import IRTag
-from spy.vm.modules._simd import W_SimdType
+from spy.vm.modules._simd import SIMD_INT_DTYPES, W_SimdType
 from spy.vm.modules.posix import W__FILE
 from spy.vm.modules.unsafe.misc import sizeof
 from spy.vm.modules.unsafe.ptr import W_Ptr, W_PtrType
@@ -622,6 +622,12 @@ class CFuncWriter:
         elif irtag.tag == "simd.select":
             return self.fmt_simd_select(fqn, call)
 
+        elif irtag.tag == "simd.reduce":
+            return self.fmt_simd_reduce(fqn, call, irtag)
+
+        elif irtag.tag == "simd.anyall":
+            return self.fmt_simd_anyall(fqn, call, irtag)
+
         elif irtag.tag == "ptr.getfield":
             return self.fmt_ptr_getfield(fqn, call, irtag)
 
@@ -888,6 +894,61 @@ class CFuncWriter:
             C.BinOp("&", C.UnaryOp("~", c_m), C.Cast(c_mask_t, c_b)),
         )
         return C.Cast(c_op_t, blend)
+
+    def fmt_simd_reduce(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
+        # v.reduce_add() etc.: an unrolled left-to-right fold inside a GNU statement expression
+        assert len(call.args) == 1
+        w_simdtype = call.args[0].w_T
+        assert isinstance(w_simdtype, W_SimdType)
+        w_dtype = w_simdtype.w_dtype
+        N = w_simdtype.length
+        op = irtag.data["op"]
+        c_v = self.fmt_expr(call.args[0])
+        c_simdtype = self.ctx.w2c(w_simdtype)
+        c_dtype = self.ctx.w2c(w_dtype)
+        decl = f"{c_simdtype} _spy_v = {c_v}; "
+
+        if op in ("add", "mul"):
+            c_op = "+" if op == "add" else "*"
+            if w_dtype in SIMD_INT_DTYPES:
+                # signed overflow is UB in C: accumulate in the unsigned
+                # counterpart of the lane type and cast back at the end
+                w_utype = self.ctx.vm.make_unsigned_type(w_dtype)
+                c_utype = self.ctx.w2c(w_utype)
+                lanes = [f"({c_utype})_spy_v[{i}]" for i in range(N)]
+            else:
+                lanes = [f"_spy_v[{i}]" for i in range(N)]
+            expr = lanes[0]
+            for lane in lanes[1:]:
+                expr = f"({expr} {c_op} {lane})"
+            if w_dtype in SIMD_INT_DTYPES:
+                expr = f"({c_dtype})({expr})"
+            return C.Literal(f"({{ {decl}{expr}; }})")
+
+        # min/max: a NaN lane never wins unless it is lane 0
+        c_cmp = "<" if op == "min" else ">"
+        stmts = f"{c_dtype} _spy_acc = _spy_v[0]; "
+        for i in range(1, N):
+            stmts += (
+                f"_spy_acc = _spy_v[{i}] {c_cmp} _spy_acc ? _spy_v[{i}] : _spy_acc; "
+            )
+        return C.Literal(f"({{ {decl}{stmts}_spy_acc; }})")
+
+    def fmt_simd_anyall(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
+        # v.any() / v.all(): lane != 0 for every dtype (NaN counts as non-zero)
+        assert len(call.args) == 1
+        w_simdtype = call.args[0].w_T
+        assert isinstance(w_simdtype, W_SimdType)
+        N = w_simdtype.length
+        op = irtag.data["op"]
+        c_v = self.fmt_expr(call.args[0])
+        c_simdtype = self.ctx.w2c(w_simdtype)
+        c_bool = self.ctx.w2c(B.w_bool)
+        c_op = "||" if op == "any" else "&&"
+        cond = f" {c_op} ".join(f"_spy_v[{i}] != 0" for i in range(N))
+        return C.Literal(
+            f"({{ {c_simdtype} _spy_v = {c_v}; {c_bool} _spy_r = {cond}; _spy_r; }})"
+        )
 
     def fmt_ptr_getfield(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
         assert isinstance(call.args[1], ast.StrLiteral)

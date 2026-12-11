@@ -5,7 +5,7 @@ This module implements the low-level internal `_simd` VM module, exposing `SIMD`
 import math
 import operator
 from ctypes import c_float as float32
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Sequence
 
 from spy.errors import SPyError
 from spy.fqn import FQN
@@ -16,7 +16,7 @@ from spy.vm.irtag import IRTag
 from spy.vm.modules.unsafe.misc import sizeof
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
-from spy.vm.primitive import W_I32, W_Dynamic
+from spy.vm.primitive import W_I32, W_Bool, W_Dynamic
 from spy.vm.registry import ModuleRegistry
 from spy.vm.struct import W_StructType
 
@@ -446,8 +446,48 @@ class W_Simd(W_Object):
 
         return W_OpSpec(w_select)
 
+    # ===== horizontal reductions: vector -> scalar =====
 
-# ===== arithmetic, comparison and select =====
+    @builtin_method("reduce_add", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REDUCE_ADD(
+        vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg
+    ) -> W_OpSpec:
+        return _simd_reduce_meta(vm, wam_self, "add", args_wam)
+
+    @builtin_method("reduce_mul", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REDUCE_MUL(
+        vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg
+    ) -> W_OpSpec:
+        return _simd_reduce_meta(vm, wam_self, "mul", args_wam)
+
+    @builtin_method("reduce_min", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REDUCE_MIN(
+        vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg
+    ) -> W_OpSpec:
+        return _simd_reduce_meta(vm, wam_self, "min", args_wam)
+
+    @builtin_method("reduce_max", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REDUCE_MAX(
+        vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg
+    ) -> W_OpSpec:
+        return _simd_reduce_meta(vm, wam_self, "max", args_wam)
+
+    @builtin_method("any", color="blue", kind="metafunc")
+    @staticmethod
+    def w_ANY(vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg) -> W_OpSpec:
+        return _simd_anyall_meta(vm, wam_self, "any", args_wam)
+
+    @builtin_method("all", color="blue", kind="metafunc")
+    @staticmethod
+    def w_ALL(vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg) -> W_OpSpec:
+        return _simd_anyall_meta(vm, wam_self, "all", args_wam)
+
+
+# ===== arithmetic, comparison, select and reductions =====
 
 
 def _float_div(a: float, b: float) -> float:
@@ -572,6 +612,85 @@ def _simd_cmp_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
         return W_Simd(w_mask_simdtype, lanes_w)
 
     return W_OpSpec(w_cmp)
+
+
+# ===== horizontal reductions =====
+
+# Fold functions on raw lane values. min/max follow Python's semantics, so a
+# NaN lane never wins the reduction unless it is lane 0.
+_REDUCE_FUNCS: dict[str, Any] = {
+    "add": operator.add,
+    "mul": operator.mul,
+    "min": min,
+    "max": max,
+}
+
+
+def _reduce_no_args_check(
+    vm: "SPyVM", wam_self: W_MetaArg, name: str, args_wam: Sequence[W_MetaArg]
+) -> None:
+    if args_wam:
+        w_simdtype = wam_self.w_static_T
+        assert isinstance(w_simdtype, W_SimdType)
+        t = w_simdtype.fqn.human_name(vm)
+        err = SPyError(
+            "W_TypeError",
+            f"`{t}.{name}()` takes no arguments, got {len(args_wam)}",
+        )
+        err.add("error", f"this is `{t}`", wam_self.loc)
+        raise err
+
+
+def _simd_reduce_meta(
+    vm: "SPyVM", wam_self: W_MetaArg, op: str, args_wam: Sequence[W_MetaArg]
+) -> W_OpSpec:
+    """
+    v.reduce_add() etc.: a left-to-right fold over the lanes, starting from
+    lane 0. Integer arithmetic wraps; float arithmetic is rounded to the lane
+    dtype at each step, so that the interpreter and the C backend are
+    bit-identical.
+    """
+    w_simdtype = wam_self.w_static_T
+    assert isinstance(w_simdtype, W_SimdType)
+    _reduce_no_args_check(vm, wam_self, f"reduce_{op}", args_wam)
+    w_dtype = w_simdtype.w_dtype
+    lane_ctor: Any = w_dtype.pyclass
+    fold = _REDUCE_FUNCS[op]
+    SIMD_T = Annotated[W_Simd, w_simdtype]
+    T = Annotated[W_Object, w_dtype]
+    irtag = IRTag("simd.reduce", op=op)
+
+    @vm.register_builtin_func(w_simdtype.fqn, f"reduce_{op}", irtag=irtag)
+    def w_reduce(vm: "SPyVM", w_v: SIMD_T) -> T:
+        acc = w_v.lanes_w[0]
+        for w_lane in w_v.lanes_w[1:]:
+            acc = lane_ctor(fold(_lane_value(acc), _lane_value(w_lane)))
+        return acc
+
+    return W_OpSpec(w_reduce, [wam_self])
+
+
+def _simd_anyall_meta(
+    vm: "SPyVM", wam_self: W_MetaArg, op: str, args_wam: Sequence[W_MetaArg]
+) -> W_OpSpec:
+    """
+    v.any() / v.all(): True if at least one / every lane is non-zero.
+    """
+    w_simdtype = wam_self.w_static_T
+    assert isinstance(w_simdtype, W_SimdType)
+    _reduce_no_args_check(vm, wam_self, op, args_wam)
+    SIMD_T = Annotated[W_Simd, w_simdtype]
+    irtag = IRTag("simd.anyall", op=op)
+
+    @vm.register_builtin_func(w_simdtype.fqn, op, irtag=irtag)
+    def w_anyall(vm: "SPyVM", w_v: SIMD_T) -> W_Bool:
+        if op == "any":
+            res = any(_lane_value(w_lane) != 0 for w_lane in w_v.lanes_w)
+        else:
+            res = all(_lane_value(w_lane) != 0 for w_lane in w_v.lanes_w)
+        return B.w_True if res else B.w_False
+
+    return W_OpSpec(w_anyall, [wam_self])
 
 
 @SIMD.builtin_func(color="blue", kind="generic")

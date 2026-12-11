@@ -730,3 +730,290 @@ class TestSIMD(CompilerTest):
         check_error("bad_size", "SIMD[i32, 2]")
         check_error("bad_width", "SIMD[i8, 4]")
         check_error("bad_float", "SIMD[f32, 4]")
+
+    def test_reduce_all_dtypes(self):
+        src = """
+        from _simd import SIMD
+
+        def r_add[T, N](start: T, step: T) -> T:
+            return SIMD[T, N].iota(start, step).reduce_add()
+
+        def r_mul[T, N](x: T) -> T:
+            return SIMD[T, N].splat(x).reduce_mul()
+
+        def r_min[T, N](start: T, step: T) -> T:
+            return SIMD[T, N].iota(start, step).reduce_min()
+
+        def r_max[T, N](start: T, step: T) -> T:
+            return SIMD[T, N].iota(start, step).reduce_max()
+
+        add_i8_4 = r_add[i8, 4]
+        add_u8_4 = r_add[u8, 4]
+        add_i32_4 = r_add[i32, 4]
+        add_u32_4 = r_add[u32, 4]
+        add_i64_4 = r_add[i64, 4]
+        add_u64_4 = r_add[u64, 4]
+        add_f32_4 = r_add[f32, 4]
+        add_f64_4 = r_add[f64, 4]
+
+        mul_i8_4 = r_mul[i8, 4]
+        mul_u8_4 = r_mul[u8, 4]
+        mul_i32_4 = r_mul[i32, 4]
+        mul_u32_4 = r_mul[u32, 4]
+        mul_i64_4 = r_mul[i64, 4]
+        mul_u64_4 = r_mul[u64, 4]
+        mul_f32_4 = r_mul[f32, 4]
+        mul_f64_4 = r_mul[f64, 4]
+
+        min_i8_4 = r_min[i8, 4]
+        min_u8_4 = r_min[u8, 4]
+        min_i32_4 = r_min[i32, 4]
+        min_u32_4 = r_min[u32, 4]
+        min_i64_4 = r_min[i64, 4]
+        min_u64_4 = r_min[u64, 4]
+        min_f32_4 = r_min[f32, 4]
+        min_f64_4 = r_min[f64, 4]
+
+        max_i8_4 = r_max[i8, 4]
+        max_u8_4 = r_max[u8, 4]
+        max_i32_4 = r_max[i32, 4]
+        max_u32_4 = r_max[u32, 4]
+        max_i64_4 = r_max[i64, 4]
+        max_u64_4 = r_max[u64, 4]
+        max_f32_4 = r_max[f32, 4]
+        max_f64_4 = r_max[f64, 4]
+        """
+        mod = self.compile(src)
+        # iota(2, 3) with N=4 is (2, 5, 8, 11): sum 26, product of splat(2) is 16
+        assert mod.add_i8_4(2, 3) == 26
+        assert mod.add_u8_4(2, 3) == 26
+        assert mod.add_i32_4(2, 3) == 26
+        assert mod.add_u32_4(2, 3) == 26
+        assert mod.add_i64_4(2, 3) == 26
+        assert mod.add_u64_4(2, 3) == 26
+        assert mod.add_f32_4(2.0, 3.0) == 26.0
+        assert mod.add_f64_4(2.0, 3.0) == 26.0
+
+        assert mod.mul_i8_4(2) == 16
+        assert mod.mul_u8_4(2) == 16
+        assert mod.mul_i32_4(2) == 16
+        assert mod.mul_u32_4(2) == 16
+        assert mod.mul_i64_4(2) == 16
+        assert mod.mul_u64_4(2) == 16
+        assert mod.mul_f32_4(2.0) == 16.0
+        assert mod.mul_f64_4(2.0) == 16.0
+
+        # iota(5, -1) with N=4 is (5, 4, 3, 2)
+        assert mod.min_i8_4(5, -1) == 2
+        assert mod.min_u8_4(5, 1) == 5
+        assert mod.min_i32_4(5, -1) == 2
+        assert mod.min_u32_4(5, 1) == 5
+        assert mod.min_i64_4(5, -1) == 2
+        assert mod.min_u64_4(5, 1) == 5
+        assert mod.min_f32_4(5.0, -1.0) == 2.0
+        assert mod.min_f64_4(5.0, -1.0) == 2.0
+
+        assert mod.max_i8_4(5, -1) == 5
+        assert mod.max_u8_4(5, 1) == 8
+        assert mod.max_i32_4(5, -1) == 5
+        assert mod.max_u32_4(5, 1) == 8
+        assert mod.max_i64_4(5, -1) == 5
+        assert mod.max_u64_4(5, 1) == 8
+        assert mod.max_f32_4(5.0, -1.0) == 5.0
+        assert mod.max_f64_4(5.0, -1.0) == 5.0
+
+    def test_reduce_all_lengths(self):
+        src = """
+        from _simd import SIMD
+
+        def r_add[T, N](start: T, step: T) -> T:
+            return SIMD[T, N].iota(start, step).reduce_add()
+
+        def r_min[T, N](start: T, step: T) -> T:
+            return SIMD[T, N].iota(start, step).reduce_min()
+
+        def r_max[T, N](start: T, step: T) -> T:
+            return SIMD[T, N].iota(start, step).reduce_max()
+
+        def r_mul[T, N](x: T) -> T:
+            return SIMD[T, N].splat(x).reduce_mul()
+
+        add_i32_1 = r_add[i32, 1]
+        add_i32_2 = r_add[i32, 2]
+        add_i32_8 = r_add[i32, 8]
+        add_f64_1 = r_add[f64, 1]
+        add_f64_2 = r_add[f64, 2]
+        add_f64_8 = r_add[f64, 8]
+        min_i32_1 = r_min[i32, 1]
+        max_i32_8 = r_max[i32, 8]
+        min_f64_2 = r_min[f64, 2]
+        max_f64_2 = r_max[f64, 2]
+        mul_i32_1 = r_mul[i32, 1]
+        mul_i32_8 = r_mul[i32, 8]
+        mul_f64_8 = r_mul[f64, 8]
+        """
+        mod = self.compile(src)
+        # iota(1, 1): N=1 -> (1), N=2 -> (1, 2), N=8 -> (1, ..., 8)
+        assert mod.add_i32_1(1, 1) == 1
+        assert mod.add_i32_2(1, 1) == 3
+        assert mod.add_i32_8(1, 1) == 36
+        assert mod.add_f64_1(1.0, 1.0) == 1.0
+        assert mod.add_f64_2(1.0, 1.0) == 3.0
+        assert mod.add_f64_8(1.0, 1.0) == 36.0
+        assert mod.min_i32_1(7, 3) == 7
+        assert mod.max_i32_8(1, 1) == 8
+        assert mod.min_f64_2(-2.5, 0.5) == -2.5
+        assert mod.max_f64_2(-2.5, 0.5) == -2.0
+        assert mod.mul_i32_1(9) == 9
+        assert mod.mul_i32_8(2) == 256
+        assert mod.mul_f64_8(2.0) == 256.0
+
+    def test_reduce_float_order(self):
+        # in f32, (1e8 + 1.0) rounds to 1e8, so the left-to-right fold gives
+        # 1.0, whereas a tree reduction would give 0.0
+        src = """
+        from _simd import SIMD
+
+        def left_fold_f32() -> f32:
+            v = SIMD[f32, 4](1e8, 1.0, -1e8, 1.0)
+            return v.reduce_add()
+
+        def left_fold_f64() -> f64:
+            v = SIMD[f64, 4](1e16, 1.0, -1e16, 1.0)
+            return v.reduce_add()
+        """
+        mod = self.compile(src)
+        assert mod.left_fold_f32() == 1.0
+        assert mod.left_fold_f64() == 1.0
+
+    def test_reduce_integer_wrapping(self):
+        src = """
+        from _simd import SIMD
+
+        def add_i8(a: i8, b: i8) -> i8:
+            return SIMD[i8, 2](a, b).reduce_add()
+
+        def add_u8(a: u8, b: u8) -> u8:
+            return SIMD[u8, 2](a, b).reduce_add()
+
+        def mul_i32(a: i32, b: i32) -> i32:
+            return SIMD[i32, 2](a, b).reduce_mul()
+
+        def add_i64(a: i64, b: i64) -> i64:
+            return SIMD[i64, 2](a, b).reduce_add()
+
+        def add_u64(a: u64, b: u64) -> u64:
+            return SIMD[u64, 2](a, b).reduce_add()
+
+        def mul_u64(a: u64, b: u64) -> u64:
+            return SIMD[u64, 2](a, b).reduce_mul()
+        """
+        mod = self.compile(src)
+        assert mod.add_i8(100, 100) == -56
+        assert mod.add_u8(200, 200) == 144
+        assert mod.mul_i32(2147483647, 2) == -2
+        assert mod.add_i64(-(2**63), -1) == 2**63 - 1
+        assert mod.add_u64(2**64 - 1, 1) == 0
+        assert mod.mul_u64(2**32, 2**32) == 0
+
+    def test_any_all(self):
+        src = """
+        from _simd import SIMD
+
+        def any_splat[T, N](x: T) -> bool:
+            return SIMD[T, N].splat(x).any()
+
+        def all_splat[T, N](x: T) -> bool:
+            return SIMD[T, N].splat(x).all()
+
+        def any_mixed() -> bool:
+            return SIMD[i32, 4](0, 0, -1, 0).any()
+
+        def all_mixed() -> bool:
+            return SIMD[i32, 4](0, 0, -1, 0).all()
+
+        def any_mask() -> bool:
+            return (SIMD[i32, 4].iota() < SIMD[i32, 4].splat(2)).any()
+
+        def all_mask() -> bool:
+            return (SIMD[i32, 4].iota() < SIMD[i32, 4].splat(10)).all()
+
+        def any_nan() -> bool:
+            v = SIMD[f64, 2](0.0, 1.0) / SIMD[f64, 2](0.0, 2.0)
+            return v.any()
+
+        def all_nan() -> bool:
+            v = SIMD[f64, 2](0.0, 0.0) / SIMD[f64, 2](0.0, 2.0)
+            return v.all()
+
+        any_i32_1 = any_splat[i32, 1]
+        any_i8_4 = any_splat[i8, 4]
+        any_u64_4 = any_splat[u64, 4]
+        any_f32_4 = any_splat[f32, 4]
+        any_f64_8 = any_splat[f64, 8]
+        all_i32_1 = all_splat[i32, 1]
+        all_i8_4 = all_splat[i8, 4]
+        all_u64_4 = all_splat[u64, 4]
+        all_f32_4 = all_splat[f32, 4]
+        all_f64_8 = all_splat[f64, 8]
+        """
+        mod = self.compile(src)
+        assert mod.any_i32_1(0) is False
+        assert mod.any_i32_1(7) is True
+        assert mod.all_i32_1(0) is False
+        assert mod.all_i32_1(7) is True
+
+        assert mod.any_i8_4(0) is False
+        assert mod.any_i8_4(-1) is True
+        assert mod.all_i8_4(0) is False
+        assert mod.all_i8_4(-1) is True
+        assert mod.any_u64_4(0) is False
+        assert mod.all_u64_4(1) is True
+        assert mod.any_f32_4(0.0) is False
+        assert mod.all_f32_4(1.5) is True
+        assert mod.any_f64_8(0.0) is False
+        assert mod.all_f64_8(2.5) is True
+
+        assert mod.any_mixed() is True
+        assert mod.all_mixed() is False
+        assert mod.any_mask() is True
+        assert mod.all_mask() is True
+        # a NaN lane counts as non-zero
+        assert mod.any_nan() is True
+        assert mod.all_nan() is False
+
+    @only_interp
+    def test_reduce_rejections(self):
+        src = """
+        from _simd import SIMD
+
+        def extra_arg() -> i32:
+            v = SIMD[i32, 4].zeros()
+            return v.reduce_add(1)
+
+        def extra_arg_any() -> bool:
+            v = SIMD[i32, 4].zeros()
+            return v.any(1)
+
+        def not_simd() -> i32:
+            x: i32 = 1
+            return x.reduce_add()
+        """
+
+        errors = expect_errors(
+            "`SIMD[i32, 4].reduce_add()` takes no arguments, got 1",
+            ("this is `SIMD[i32, 4]`", "v"),
+        )
+        self.compile_raises(src, "extra_arg", errors)
+
+        errors = expect_errors(
+            "`SIMD[i32, 4].any()` takes no arguments, got 1",
+            ("this is `SIMD[i32, 4]`", "v"),
+        )
+        self.compile_raises(src, "extra_arg_any", errors)
+
+        errors = expect_errors(
+            "method `i32::reduce_add` does not exist",
+            ("this is `i32`", "x"),
+        )
+        self.compile_raises(src, "not_simd", errors)
