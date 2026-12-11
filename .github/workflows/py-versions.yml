@@ -1,0 +1,37 @@
+name: Python versions
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: py${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.prerelease }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13", "3.14", "3.15"]
+        prerelease: [false]
+        # include:
+        #   - python-version: "3.16"
+        #     prerelease: true
+    env:
+      UV_PYTHON_PRERELEASE: ${{ matrix.prerelease && 'allow' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v8.1.0
+        with:
+          enable-cache: true
+      - run: uv python install ${{ matrix.python-version }}
+      - run: uv sync --locked --python ${{ matrix.python-version }}
+      - run: uv run make -C spy/libspy TARGET=wasi BUILD_TYPE=debug OUTPUT_KIND=testlib
+      - run: >
+          uv run pytest
+          spy/tests/compiler/test_basic.py -m interp
+      - run: >
+          uv run pytest
+          spy/tests/test_parser.py spy/tests/test_ast.py
+          spy/tests/test_astcompile.py spy/tests/test_magic_py_parse.py
+          spy/tests/test_doppler.py spy/tests/test_errors.py spy/tests/test_util.py
