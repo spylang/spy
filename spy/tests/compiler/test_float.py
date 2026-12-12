@@ -332,6 +332,32 @@ class TestFloat(CompilerTest):
         assert mod.float_f64(42.5) == 42.5
         assert mod.f64_f64(-1.25) == -1.25
 
+    def test_float_f64_const_is_blue(self):
+        src = """
+        @blue
+        def keep(x):
+            return x
+
+        def check() -> f64:
+            return keep(float(42.5))
+        """
+        mod = self.compile(src)
+        assert mod.check() == 42.5
+
+    def test_f64_f64_const_is_blue(self):
+        src = """
+        VALUE = 42.5
+
+        @blue
+        def keep(x):
+            return x
+
+        def check() -> f64:
+            return keep(f64(VALUE))
+        """
+        mod = self.compile(src)
+        assert mod.check() == 42.5
+
     def test_prebuilt_const(self):
         src = """
         def foo() -> f64:
