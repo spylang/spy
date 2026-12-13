@@ -8,7 +8,7 @@ import subprocess
 from typing import IO
 
 # '.' must NOT be a word delimiter: `math.sq` is completed as a whole
-COMPLETER_DELIMS = " \\t\\n()[]{}'\",:;"
+COMPLETER_DELIMS = " \t\n()[]{}'\",:;"
 
 HISTORY_LENGTH = 1000
 
