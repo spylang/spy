@@ -190,7 +190,7 @@ def rename_syms(node: ast.Node, rename: dict[Symbol, Symbol]) -> ast.Node:
 
     `Scope` objects attached to `ast.Block` nodes are copied by calling
     `block.scope.clone(rename)`.  This is needed to make sure that Block.scope info are
-    up to date, which is needed for astcompile_interactive and SPdb.
+    up to date, which is needed by SPdb (see FrameSession).
 
     Nodes of type ast.FuncDef and ast.ClassDef are not visited: they have their own
     frameinfo.

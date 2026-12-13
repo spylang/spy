@@ -11,7 +11,7 @@ Moreover, do other easy desugaring like converting `for` loops into `while` loop
 from typing import TYPE_CHECKING, Optional
 
 import spy.ast as ast
-from spy.analyze.sym import FrameInfo, Scope, Symbol
+from spy.analyze.sym import FrameInfo, Symbol
 from spy.ast import LoweringStage
 from spy.errors import WIP, SPyError
 from spy.fqn import FQN
@@ -33,33 +33,19 @@ def astcompile(
     return compiled_mod
 
 
-def astcompile_interactive(expr: ast.Expr, scope: Scope) -> ast.Expr:
-    """
-    Compile a single expression in interactive mode.  The names are looked up in the
-    given scope and its parents.  This is meant to be used by SPdb.
-    """
-    compiler = ASTCompiler(None, interactive_scope=scope)
-    compiler.push_frameinfo(scope.frameinfo)
-    return compiler.compile_expr(expr)
-
-
 class ASTCompiler:
     def __init__(
         self,
         mod: Optional[ast.Module],
         *,
         scope_analyzer: Optional["ScopeAnalyzer"] = None,
-        interactive_scope: Optional[Scope] = None,
     ) -> None:
-        # we support two compilation modes:
-        #   - AOT, the default: we pass mod and scope_analyzer, names are resolved using
-        #     scope_analyzer
-        #   - interactive, for spdb: we pass interactive_scope and we use it for
-        #     resolving names
+        # names are resolved using scope_analyzer. spdb and the REPL compile one input
+        # at a time: they pass a fake `mod` and an analyzer which analyzed the input,
+        # see `FrameSession`
         self.mod = mod
         self.frameinfo_stack: list[FrameInfo] = []
         self.sa = scope_analyzer
-        self.interactive_scope = interactive_scope
 
     def push_frameinfo(self, frameinfo: FrameInfo) -> None:
         self.frameinfo_stack.append(frameinfo)
@@ -850,8 +836,6 @@ class ASTCompiler:
             assert False, f"unexpected storage: {sym.storage!r}"
 
     def compile_expr_Name(self, name: ast.Name) -> ast.Expr:
-        if self.interactive_scope is not None:
-            return self._resolve_interactive(name)
         assert self.sa is not None
         # a name resolves either to a Symbol or to a lazy SPyError
         err = self.sa.get_poison_error_maybe(name)
@@ -874,21 +858,3 @@ class ASTCompiler:
             return ast.NameOuterCell(loc, sym, fqn=None)
         else:
             assert False, f"unexpected storage: {sym.storage!r}"
-
-    def _resolve_interactive(self, name: ast.Name) -> ast.Expr:
-        """
-        Resolve a name against self.interactive_scope. This is used by interactive
-        compilation for e.g. spdb.
-        """
-        assert self.interactive_scope is not None
-        res = self.interactive_scope.lookup(name.id)
-        if res.found:
-            assert res.sym is not None
-            # this is the equivalent of what we do in ScopeAnalyzer.resolve_read
-            new_sym = res.sym.replace(frame_depth=res.frame_depth)
-            return self._emit_name_node(name.loc, new_sym)
-
-        # not found
-        err = SPyError("W_NameError", f"name `{name.id}` is not defined")
-        err.add("error", "not found in this scope", name.loc)
-        return ast.PoisonExpr(name.loc, err)

@@ -245,7 +245,7 @@ class AbstractFrame:
         # construction of W_Traceback.entries, we use the presence of an exec_Block frame
         # in the call stack to know what is the active scope in that frame. This
         # information is then stored in TBEntry, and later used by SPdb to call
-        # astcompile_interactive.
+        # build a FrameSession.
         for stmt in block.body:
             self.exec_stmt(stmt)
 

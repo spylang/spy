@@ -13,7 +13,6 @@ from typing import IO, TYPE_CHECKING, Annotated, Any, Callable, Literal, Optiona
 
 from spy import ast
 from spy.analyze.sym import Scope
-from spy.astcompile import astcompile_interactive
 from spy.console.introspect import Introspector, is_help_request
 from spy.console.lineedit import LineEditor, is_complete, make_editor
 from spy.console.terminal import run_shell
@@ -27,9 +26,9 @@ from spy.util import record_src_in_linecache
 from spy.vm.astframe import AbstractFrame, ASTFrame
 from spy.vm.b import BUILTINS, B
 from spy.vm.classframe import ClassFrame
-from spy.vm.debugger.frameinputs import FrameInputs
 from spy.vm.debugger.longlist import print_longlist
 from spy.vm.exc import TBEntry, W_Traceback
+from spy.vm.framesession import FrameSession
 from spy.vm.modframe import ModFrame
 from spy.vm.modules.operator import OP
 from spy.vm.opspec import W_MetaArg
@@ -133,7 +132,7 @@ class SPdb(cmd.Cmd):
             editor = make_editor(self.complete, history_file)
         self.editor = editor
         # statements typed while a frame was selected, by index of frame
-        self.frame_inputs: dict[int, FrameInputs] = {}
+        self.sessions: dict[int, FrameSession] = {}
         self.use_colors = use_colors
         self.vm = vm
         self.w_tb = w_tb
@@ -444,7 +443,7 @@ Type `help COMMAND` for the details of one command.""",
             return stmt.value
         return None
 
-    def get_frame_inputs(self) -> FrameInputs:
+    def get_session(self) -> FrameSession:
         f = self.get_curframe()
         spyframe = f.spyframe
         if f.kind != "astframe" or not isinstance(spyframe, ASTFrame):
@@ -452,9 +451,11 @@ Type `help COMMAND` for the details of one command.""",
                 "W_WIP",
                 f"spdb: cannot run statements in a frame of kind `{f.kind}`",
             )
-        if self.curindex not in self.frame_inputs:
-            self.frame_inputs[self.curindex] = FrameInputs(spyframe, f.fqn.modname)
-        return self.frame_inputs[self.curindex]
+        if self.curindex not in self.sessions:
+            self.sessions[self.curindex] = FrameSession.from_scope(
+                self.vm, spyframe, f.scope, f.fqn.modname
+            )
+        return self.sessions[self.curindex]
 
     def run_input(
         self, src: str, *, only_expr: bool = False, hidden_command: str = ""
@@ -482,7 +483,6 @@ Type `help COMMAND` for the details of one command.""",
             print("\nKeyboardInterrupt", file=self.stdout)
 
     def _run_input(self, src: str, *, only_expr: bool) -> None:
-        f = self.get_curframe()
         expr = self.parse_single_expr(src)
         if only_expr and expr is None:
             raise SPyError.simple(
@@ -491,29 +491,17 @@ Type `help COMMAND` for the details of one command.""",
                 "this is not an expression",
                 Loc.here(),
             )
-        inputs = self.frame_inputs.get(self.curindex)
-        if expr is not None and (inputs is None or not inputs.inputs):
-            # no statement was typed in this frame: no need to compile again
-            # the function, we can evaluate the expression in the existing frame
-            # (the parser produces a "parsed"-stage expression, but the frame can
-            # only evaluate astcompiled nodes: run the astcompile pass on the fly,
-            # resolving names against the scope which is/was active in the frame)
-            expr = astcompile_interactive(expr, f.scope)
-            wam = f.spyframe.eval_expr(expr)
-            print_wam(self.vm, wam, file=self.stdout, use_colors=self.use_colors)
-            return
-
-        if expr is None:
+        if expr is None and not src.strip():
             # the block was already read completely by the editor
-            if not src.strip():
-                return
-        inputs = self.get_frame_inputs()
-        res = inputs.run(src, commit=expr is None)
+            return
+        session = self.get_session()
+        # an expression is evaluated without leaving a trace
+        wam = session.run(src, discard=expr is not None)
         if expr is not None:
-            assert res is not None
-            print_wam(self.vm, res, file=self.stdout, use_colors=self.use_colors)
-        elif res is not None and res.w_val is not B.w_None:
-            print_wam(self.vm, res, file=self.stdout, use_colors=self.use_colors)
+            assert wam is not None
+            print_wam(self.vm, wam, file=self.stdout, use_colors=self.use_colors)
+        elif wam is not None and wam.w_val is not B.w_None:
+            print_wam(self.vm, wam, file=self.stdout, use_colors=self.use_colors)
 
     # === tab completion and ? help ===
 

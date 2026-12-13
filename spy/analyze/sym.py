@@ -312,9 +312,18 @@ class Scope:
     def remove(self, name: str) -> None:
         del self.symbols[name]
 
-    def clone(self, parent: Optional["Scope"], rename: dict[Symbol, Symbol]) -> "Scope":
+    def clone(
+        self,
+        parent: Optional["Scope"],
+        rename: dict[Symbol, Symbol],
+        *,
+        frameinfo: Optional["FrameInfo"] = None,
+    ) -> "Scope":
         """
         Clone this scope and rename its symbols according to the given `rename` map.
+
+        <ai>By default the clone shares the frameinfo of the original. Pass `frameinfo`
+        to attach the clone to another one, e.g. a copy.</ai>
 
         NOTE: `parent.children` is NOT modified, so the cloned scope won't be visible
         there: `.children` is used only by ScopeAnalyzer to dump its own tree of scopes,
@@ -325,7 +334,7 @@ class Scope:
             self.name,
             self.color,
             self.kind,
-            frameinfo=self.frameinfo,
+            frameinfo=frameinfo or self.frameinfo,
             parent=None,  # set to None, else it modifies parent.children
         )
         new.parent = parent

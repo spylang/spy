@@ -842,3 +842,116 @@ class TestSPdb(CompilerTest):
         """
         mod = self.compile(src)
         mod.foo(session)
+
+    def test_failed_input_is_atomic(self):
+        # the whole input is one transaction: `b` is gone after the error, and `a`
+        # (typed before) is still there
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> int:
+            n = 5
+            spdb_interact(session)
+            return n
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:6
+            |     spdb_interact(session)
+            |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
+        (spdb) a = 1
+        (spdb) for i in range(3):
+        ...     b = i
+        ...     if i == 1:
+        ...         raise ValueError("boom")
+        ...
+        *** ValueError: boom
+        (spdb) b
+        *** NameError: name `b` is not defined
+        (spdb) a
+        type: i32
+        1
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        assert mod.foo(session) == 5
+
+    def test_expression_leaves_no_trace(self):
+        # a walrus in an expression does not create a local
+        src = """
+        from _test import spdb_interact
+
+        def foo(session: str) -> None:
+            spdb_interact(session)
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:5
+            |     spdb_interact(session)
+            |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
+        (spdb) (y := 3)
+        type: i32
+        3
+        (spdb) y
+        *** NameError: name `y` is not defined
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        mod.foo(session)
+
+    def test_assign_in_block_scope(self):
+        # we are stopped in the `if` block: its names are visible, and the new local
+        # is created in the function scope
+        src = """
+        from _test import spdb_interact
+
+        def foo(x: int, session: str) -> int:
+            if True:
+                z: int = x + 1
+                spdb_interact(session)
+            return x
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:7
+            |         spdb_interact(session)
+            |         |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
+        (spdb) y = z * 2
+        (spdb) y
+        type: i32
+        42
+        (spdb) z = y + 1
+        (spdb) z
+        type: i32
+        43
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        assert mod.foo(20, session) == 20
+
+    def test_def_in_selected_frame(self):
+        src = """
+        from _test import spdb_interact
+
+        def foo(x: int, session: str) -> None:
+            spdb_interact(session)
+        """
+        session = f"""
+        --- entering applevel debugger ---
+           [0] test::foo at {self.filename}:5
+            |     spdb_interact(session)
+            |     |____________________|
+        Stopped in the innermost frame (shown above): type `%help` for the list of commands, `continue` to resume.
+        (spdb) def sq(v: int) -> int:
+        ...     return v * x
+        ...
+        (spdb) sq(3)
+        type: i32
+        12
+        (spdb) continue
+        """
+        mod = self.compile(src)
+        mod.foo(4, session)
