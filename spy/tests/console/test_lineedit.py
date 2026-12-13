@@ -279,3 +279,11 @@ def test_import_backend_smoke():
         "multiline_input",
     ):
         assert callable(getattr(backend, fname)), fname
+
+
+def test_narrow_prompt() -> None:
+    # pyrepl counts one column per character: wide characters garble the line
+    from spy.console.lineedit import narrow_prompt
+
+    assert narrow_prompt("(spdb\U0001F978) ") == "(spdb) "
+    assert narrow_prompt("... ") == "... "

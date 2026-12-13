@@ -15,6 +15,7 @@ falls back to PlainEditor.
 import builtins
 import codeop
 import sys
+import unicodedata
 from pathlib import Path
 from types import ModuleType
 from typing import Callable, Optional, Protocol
@@ -38,6 +39,18 @@ def is_complete(src: str) -> bool:
     except (SyntaxError, ValueError, OverflowError):
         # we let SPy report the real error
         return True
+
+
+def narrow_prompt(prompt: str) -> str:
+    """
+    Make the prompt safe for pyrepl, which assumes that one character takes one
+    terminal column. A wide character (e.g. the emoji of the spdb prompt) takes
+    two, which shifts the cursor and garbles the line when completing or
+    redrawing it. So the prompt given to pyrepl must not contain any.
+    """
+    return "".join(
+        c for c in prompt if unicodedata.east_asian_width(c) not in ("W", "F")
+    )
 
 
 class LineEditor(Protocol):
@@ -121,7 +134,9 @@ class PyreplEditor:
                 pass  # no history yet
 
     def read_block(self, ps1: str, ps2: str, more_lines: MoreLines) -> str:
-        res = self.backend.multiline_input(more_lines, ps1, ps2, get_bytes=False)
+        res = self.backend.multiline_input(
+            more_lines, narrow_prompt(ps1), narrow_prompt(ps2), get_bytes=False
+        )
         assert isinstance(res, str)
         return res
 
