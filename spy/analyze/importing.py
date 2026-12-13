@@ -2,7 +2,7 @@ import os
 import pickle
 from collections import deque
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Iterable, Optional, Union
+from typing import TYPE_CHECKING, Optional, Union
 
 import py.path
 
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 MODULE = Union[ast.Module, "W_Module", None]
 
 # Cache version: increment this when ast.Module or FrameInfo structure changes
-SPYC_VERSION = 16
+SPYC_VERSION = 17
 
 
 @dataclass
@@ -104,7 +104,6 @@ class ImportAnalyzer:
 
     def __init__(self, vm: "SPyVM", modname: str, use_spyc: bool = True) -> None:
         self.vm = vm
-        self.root_modname = modname
         self.queue = deque([modname])
         self.mods: dict[str, MODULE] = {}
         self.deps: dict[str, OrderedSet[str]] = {}  # modname -> list_of_imports
@@ -509,26 +508,5 @@ class ImportAnalyzer:
         # remember the first Import node which referenced this module
         if node is not None:
             self.importers.setdefault(modname, node)
-
-    # ===========================================================
-    # support for a root module which is not loaded from a file
-    # (e.g. the module of a REPL session)
-
-    def load_imports(self, mod: ast.Module) -> None:
-        """
-        Compile and import the modules imported by `mod` which are not loaded
-        yet. `mod` must be the root module of this analyzer, and is itself
-        NOT loaded.
-        """
-        self.queue.clear()
-        self.deps.setdefault(self.root_modname, OrderedSet())
-        self.cur_modname = self.root_modname
-        for imp_modname in mod.implicit_imports:
-            self.record_import(self.root_modname, imp_modname, node=None)
-        self.visit(mod)
-        self.cur_modname = None
-        if self.queue:
-            self.astcompile_all()
-            self.import_all()
 
     # ===========================================================
