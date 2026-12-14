@@ -36,6 +36,8 @@ jobs:
           spy/tests/test_astcompile.py spy/tests/test_magic_py_parse.py
           spy/tests/test_doppler.py spy/tests/test_errors.py spy/tests/test_util.py
       - run: >
+          uv run pytest spy/tests/console/test_lineedit.py
+      - run: >
           uv run pytest examples/test_examples.py
       - name: Run mypy
         run: |

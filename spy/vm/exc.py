@@ -134,13 +134,14 @@ class W_Traceback(W_Object):
         #   When we encounter exec_stmt or eval_expr, we set a more precise loc info
         #   for the last recorded frame.
         #   When we encounter exec_Block, we record the active scope, which is needed by
-        #   SPdb for interactive astcompilation
+        #   SPdb for `FrameSession`
         entries = []
         for frame, lineno in frames:
             # uncomment this and the "## print" lines below to aid debugging
             ## co_name = frame.f_code.co_name
             if frame.f_code in (
                 ASTFrame.run.__code__,
+                ASTFrame.run_interactive.__code__,
                 ModFrame.run.__code__,
                 ClassFrame.run.__code__,
                 DopplerFrame.redshift.__code__,

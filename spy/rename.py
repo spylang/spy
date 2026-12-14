@@ -18,8 +18,7 @@ def rename_syms(
 
     `Scope` objects attached to `ast.Block` nodes are copied by calling
     `scope.clone(parent, rename, frameinfo)`. This is needed to make sure that
-    Block.scope info are up to date, which is needed for astcompile_interactive and
-    SPdb.
+    Block.scope info are up to date, which is needed by SPdb (see FrameSession).
 
     `frameinfo` is the FrameInfo which contains the new symbols, i.e. the one of the
     frame where the copied code will live.

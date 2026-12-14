@@ -245,7 +245,7 @@ class AbstractFrame:
         # construction of W_Traceback.entries, we use the presence of an exec_Block frame
         # in the call stack to know what is the active scope in that frame. This
         # information is then stored in TBEntry, and later used by SPdb to call
-        # astcompile_interactive.
+        # build a FrameSession.
         for stmt in block.body:
             self.exec_stmt(stmt)
 
@@ -1333,6 +1333,26 @@ class ASTFrame(AbstractFrame):
 
         except Return as e:
             return e.w_value
+
+    def run_interactive(self, block: ast.Block) -> Optional[W_MetaArg]:
+        """
+        Execute `block` in this frame. This is the entry point used by
+        spdb (see spy.vm.debugger).
+
+        If the last statement is an expression, return its value instead of
+        discarding it, so that the caller can display it.
+        """
+        stmts = block.body
+        last = stmts[-1] if stmts else None
+        if isinstance(last, ast.StmtExpr):
+            block = block.replace(body=stmts[:-1])
+        for stmt in block.body:
+            if isinstance(stmt, ast.ClassDef):
+                self.fwdecl_ClassDef(stmt)
+        self.exec_Block(block)
+        if isinstance(last, ast.StmtExpr):
+            return self.eval_expr(last.value)
+        return None
 
     def declare_arguments(self) -> None:
         w_ft = self.w_func.w_functype
