@@ -189,13 +189,12 @@ class WasmFuncWrapper:
             addr, length = res
             return WasmPtr(addr, length)
         elif isinstance(w_T, W_StructType):
-            # when you return struct-by-val from C, wasmtime automatically
-            # converts them into a list, flattening nested structs. However,
-            # for a struct with a single flat field, wasmtime returns a bare
-            # scalar instead of a one-element list.
-            if sys.platform != "emscripten":
-                if not isinstance(res, list):
-                    res = [res]
+            # when you return struct-by-val from C, wasmtime and Emscripten
+            # automatically converts them into a list, flattening nested structs
+            # However, for a struct with a single flat field, we get a bare
+            # scalar instead of a one-element sequence.
+            if isinstance(res, (int, float)):
+                res = [res]
             pyres = unflatten_struct(self.ll, w_T, res)
 
             if self.vm.is_tuple_type(w_T):

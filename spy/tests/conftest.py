@@ -87,6 +87,17 @@ def pytest_addoption(parser):
     )
 
 
+@pytest.hookimpl(trylast=True)
+def pytest_runtest_teardown(item):
+    # pytest keeps the instances of the test classes alive for the whole
+    # session, which means the vm and everything which is stored on self is
+    # collected only at the end of the process. Avoid resource leaks by clearing
+    # the variables of the test class.
+    instance = getattr(item, "instance", None)
+    if instance is not None:
+        vars(instance).clear()
+
+
 @pytest.fixture(autouse=True)
 def skip_if_no_emcc(request):
     if request.node.get_closest_marker("emscripten") and not HAVE_EMCC:
