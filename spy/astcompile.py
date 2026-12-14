@@ -826,7 +826,7 @@ class ASTCompiler:
             args=[self.compile_expr(arg) for arg in expr.args],
         )
 
-    def compile_expr_JoinedStr(self, expr: ast.JoinedStr) -> ast.Expr:
+    def compile_expr_JoinedStr(self, expr: ast.JoinedStr) -> ast.DesugaredExpr:
         # The complete pipeline is more or less:
         # 1. source:
         #     f"AAA {x!r} BBB {y}"
@@ -853,41 +853,77 @@ class ASTCompiler:
         # `conversion` is a blue param and stored as a class variable on the struct
         # type, while `format_spec` is red and passed at runtime.  See
         # stdlib/_fstring.spy.
-        args: list[ast.Expr] = []
+        #
+        # For each item, we keep track of the sf (surface) and the ll (lowered) version
+        sf_items: list[ast.StrLiteral | ast.FormattedExpr] = []
+        ll_items: list[ast.Expr] = []
         for item in expr.items:
             if isinstance(item, ast.StrLiteral):
-                args.append(item)
+                sf_items.append(item)
+                ll_items.append(item)
+            elif isinstance(item, ast.FormattedExpr):
+                sf_item, ll_item = self.compile_FormattedExpr(item)
+                ll_items.append(ll_item)
+                sf_items.append(sf_item)
             else:
-                assert isinstance(item, ast.FormattedExpr)
-                args.append(self.compile_FormattedExpr(item))
-        func = ast.FQNConst(expr.loc, FQN("__spy__::fstring"))
-        return ast.Call(expr.loc, func, args)
+                assert False
 
-    def compile_FormattedExpr(self, item: ast.FormattedExpr) -> ast.Expr:
-        loc = item.loc
-        return ast.Call(
-            loc=loc,
-            func=ast.FQNConst(loc, FQN("_fstring::f")),
-            args=[
-                self.compile_expr(item.value),
-                ast.StrLiteral(loc, item.conversion or ""),
-                self._format_spec_expr(item),
-            ],
+        # build the DesugaredExpr
+        # 1. surface:
+        surface = expr.replace(items=sf_items)
+
+        # 2. lowered: a call to __spy__::fstring(*items)
+        func = ast.FQNConst(expr.loc, FQN("__spy__::fstring"))
+        lowered = ast.Call(expr.loc, func, ll_items)
+
+        # 3. DesugaredExpr
+        return ast.DesugaredExpr(
+            loc=expr.loc,
+            rule="fstring",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
         )
 
-    def _format_spec_expr(self, item: ast.FormattedExpr) -> ast.Expr:
+    def compile_FormattedExpr(
+        self, item: ast.FormattedExpr
+    ) -> tuple[ast.FormattedExpr, ast.Expr]:
         """
-        Compile the format spec into a str expression. The spec is always a runtime
+        Compile each item of an f-string into a call to
+        `_fstring::f(value, conversion, spec)`.
+
+        Return the surface (recursively compiled) and the lowered call.
+        """
+        loc = item.loc
+        value = self.compile_expr(item.value)
+        sf_spec, ll_spec = self._format_spec_expr(item)
+        sf_item = item.replace(value=value, format_spec=sf_spec)
+        ll_item = ast.Call(
+            loc=loc,
+            func=ast.FQNConst(loc, FQN("_fstring::f")),
+            args=[value, ast.StrLiteral(loc, item.conversion or ""), ll_spec],
+        )
+        return sf_item, ll_item
+
+    def _format_spec_expr(
+        self, item: ast.FormattedExpr
+    ) -> tuple[Optional[ast.JoinedStr], ast.Expr]:
+        """
+        Compile the format spec into a str expr. The spec is always a runtime
         value: it can contain nested interpolations, e.g. f"{x:{width}}". A missing
         spec is the empty string, like in Python.
+
+        Return the surface and lowered spec.
         """
         spec = item.format_spec
         if spec is None:
-            return ast.StrLiteral(item.loc, "")
+            return None, ast.StrLiteral(item.loc, "")
         if all(isinstance(sub, ast.StrLiteral) for sub in spec.items):
             text = "".join(sub.value for sub in spec.items)  # type: ignore
-            return ast.StrLiteral(spec.loc, text)
-        return self.compile_expr_JoinedStr(spec)
+            return spec, ast.StrLiteral(spec.loc, text)
+        ll_spec = self.compile_expr_JoinedStr(spec)
+        sf_spec = ll_spec.surface.expr
+        assert isinstance(sf_spec, ast.JoinedStr)
+        return sf_spec, ll_spec
 
     def compile_expr_List(self, expr: ast.List) -> ast.Expr:
         # We use the approach as f-strings; the pipeline is more or less:

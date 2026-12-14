@@ -54,6 +54,7 @@ Rules and levels:
   for          `for` loops vs the `while` loops they are lowered to
   aug          `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
   inlined-call `f(x)` vs its inlined body
+  fstring      `f"{x}"` vs `__spy__::fstring(...)`
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
@@ -67,7 +68,7 @@ PRETTY_LEVELS: list[list[str]] = [
     [],  # -P0
     ["name", "assign", "poison"],  # -P1
     ["fqn", "op", "raise"],  # -P2
-    ["for", "aug", "inlined-call"],  # -P3
+    ["for", "aug", "inlined-call", "fstring"],  # -P3
 ]
 
 # sanity check that all rules are listed in PRETTY_LEVELS
@@ -754,6 +755,32 @@ class SPyBackend:
         if self.is_pretty(expr.rule):
             return self.fmt_expr(expr.surface.expr)
         return self.fmt_expr(expr.lowered)
+
+    def fmt_expr_JoinedStr(self, fstring: ast.JoinedStr) -> str:
+        return 'f"' + self._fmt_fstring_body(fstring) + '"'
+
+    def _fmt_fstring_body(self, fstring: ast.JoinedStr) -> str:
+        parts: list[str] = []
+        for item in fstring.items:
+            if isinstance(item, ast.StrLiteral):
+                # repr() escapes the single quote if it picks `'` as the delimiter.
+                # We use `"`, so we swap the escaping.
+                r = repr(item.value)
+                text = r[1:-1]
+                if r[0] == "'":
+                    text = text.replace("\\'", "'").replace('"', '\\"')
+                parts.append(text.replace("{", "{{").replace("}", "}}"))
+            else:
+                parts.append(self._fmt_FormattedExpr(item))
+        return "".join(parts)
+
+    def _fmt_FormattedExpr(self, item: ast.FormattedExpr) -> str:
+        value = self.fmt_expr(item.value)
+        conversion = f"!{item.conversion}" if item.conversion else ""
+        spec = ""
+        if item.format_spec is not None:
+            spec = ":" + self._fmt_fstring_body(item.format_spec)
+        return "{" + value + conversion + spec + "}"
 
     def fmt_expr_BlockExpr(self, block: ast.BlockExpr) -> str:
         b = SPyBackend(self.vm, pretty_rules=self.pretty_rules)

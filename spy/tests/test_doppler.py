@@ -200,6 +200,37 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
 
+    def test_fstring_resugared(self):
+        # (1 + 2) and (3 + 4) must be shown redshifted
+        src = """
+        def foo(x: i32, w: i32) -> str:
+            return f"a {x + (1 + 2)!r:>{w + (3 + 4)}} {{b}}"
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(x: i32, w: i32) -> str:
+            return f"a {x$0 + 3!r:>{w$0 + 7}} {{b}}"
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(x: i32, w: i32) -> str:
+            return `__spy__::fstring::impl#1`('a ', `_fstring::f::impl#1`(x$0 + 3, `__spy__::fstring::impl`('>', `_fstring::f::impl#__bare__`(w$0 + 7, ''))), ' {b}')
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-fstring",))
+
+    def test_fstring_resugared_escapes(self):
+        src = r"""
+        def foo(x: i32) -> str:
+            return f"it's \"{x}\"\n"
+        """
+        self.redshift(src)
+        expected = r"""
+        def foo(x: i32) -> str:
+            return f"it's \"{x$0}\"\n"
+        """
+        self.assert_dump(expected, funcname="foo")
+
     def test_op_between_red_and_blue(self):
         src = """
         def foo(x: i32) -> i32:

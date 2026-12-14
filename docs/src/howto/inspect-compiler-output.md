@@ -91,19 +91,20 @@ To turn off every rule, use `-P0`. This is the same as `--pretty=none`. See [Use
 
 Use `spy rs --pretty=help` to print the list of rules. These are the rules at the moment:
 
-| Rule     | Pretty form    | Raw form                          |
-|----------|----------------|-----------------------------------|
-| `name`   | `x`            | `LocalDirect(x)`                  |
-| `assign` | `x = v`        | `AssignLocal(x := v)`             |
-| `poison` | the source text of the wrong expression | `PoisonExpr(...)` |
-| `fqn`    | `i32`          | `` `builtins::i32` ``             |
-| `op`     | `a + b`        | `` `operator::i32_add`(a, b) ``   |
-| `raise`  | `raise E(...)` | a call to `` `operator::raise` `` |
-| `for`    | `for i in X:`  | the desugared `while` loop        |
-| `aug`    | `x += v`       | `x = x + v`                       |
-| `inlined-call` | `f(x)` | inlined body                   |
+| Rule           | Pretty form    | Raw form                          |
+|----------------|----------------|-----------------------------------|
+| `name`         | `x`            | `LocalDirect(x)`                  |
+| `assign`       | `x = v`        | `AssignLocal(x := v)`             |
+| `poison`       | the source text of the wrong expression | `PoisonExpr(...)` |
+| `fqn`          | `i32`          | `` `builtins::i32` ``             |
+| `op`           | `a + b`        | `` `operator::i32_add`(a, b) ``   |
+| `raise`        | `raise E(...)` | a call to `` `operator::raise` `` |
+| `for`          | `for i in X:`  | the desugared `while` loop        |
+| `aug`          | `x += v`       | `x = x + v`                       |
+| `inlined-call` | `f(x)`         | inlined body                      |
+| `fstring`      | `f"a {x}"`     | `__spy__::fstring(...)`           |
 
-`fqn` changes only how names are spelled: it does not change the shape of the code. The other rules change which nodes are shown. `--full-fqn` is a short form of `--pretty=no-fqn`.
+`--full-fqn` is a short form of `--pretty=no-fqn`.
 
 ## Combine the rules
 
@@ -132,7 +133,7 @@ turns on only the rules of the levels up to `N`, and turns off all the others:
 | `-P0`   | none: the most raw output. Same as `--pretty=none` |
 | `-P1`   | `name`, `assign`, `poison`                         |
 | `-P2`   | level 1, and `fqn`, `op`, `raise`                  |
-| `-P3`   | level 2, and `for`, `aug`, `inlined-call`          |
+| `-P3`   | level 2, and `for`, `aug`, `inlined-call`, `fstring` |
 | `-Pall` | all the rules. This is the default                 |
 
 A number which is higher than the last level is the same as `all`. The `--pretty` items

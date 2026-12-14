@@ -1010,6 +1010,32 @@ class DopplerFrame(ASTFrame):
         newargs_v = [self.shifted_expr[arg] for arg in op.args]
         return self.shift_opimpl(op, w_opimpl, [v_obj, v_meth] + newargs_v, wam)
 
+    def shift_expr_DesugaredExpr(
+        self, expr: ast.DesugaredExpr, wam: W_MetaArg
+    ) -> ast.Expr:
+        # Same as shift_stmt_DesugaredStmt: shift lowered as normal, and rebuild
+        # the surface around the shifted children.
+        new_lowered = self.shifted_expr[expr.lowered]
+        new_surface = magic_dispatch(self, "shift_surface", expr.surface.expr)
+        return expr.replace(
+            surface=ast.OpaqueExpr(new_surface),
+            lowered=new_lowered,
+            w_T=wam.w_static_T,
+        )
+
+    def shift_surface_JoinedStr(self, surface: ast.JoinedStr) -> ast.JoinedStr:
+        new_items: list[ast.StrLiteral | ast.FormattedExpr] = []
+        for item in surface.items:
+            if isinstance(item, ast.FormattedExpr):
+                spec = item.format_spec
+                if spec is not None:
+                    spec = self.shift_surface_JoinedStr(spec)
+                item = item.replace(
+                    value=self.shifted_expr[item.value], format_spec=spec
+                )
+            new_items.append(item)
+        return surface.replace(items=new_items)
+
     def eval_expr_BlockExpr(self, block: ast.BlockExpr) -> W_MetaArg:
         # shift_stmt both evaluates and shifts each statement, so we store
         # the shifted body here for use in shift_expr_BlockExpr
