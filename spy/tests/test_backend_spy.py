@@ -534,7 +534,7 @@ class TestSPyBackend(CompilerTest):
         """
         expected = """
         def foo() -> None:
-            x$0 = `__spy__::dict_literal`(10, 50, 60, 40)
+            x$0 = {10: 50, 60: 40}
         """
         self.compile(src)
         self.assert_dump(expected)

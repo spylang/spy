@@ -104,6 +104,7 @@ Use `spy rs --pretty=help` to print the list of rules. These are the rules at th
 | `inlined-call` | `f(x)`         | inlined body                      |
 | `fstring`      | `f"a {x}"`     | `__spy__::fstring(...)`           |
 | `list`         | `[a, b, c]`    | `__spy__::list_literal(a, b, c)`  |
+| `dict`         | `{a: b}`       | `__spy__::dict_literal(a, b)`     |
 
 `--full-fqn` is a short form of `--pretty=no-fqn`.
 
@@ -135,7 +136,7 @@ turns on only the rules of the levels up to `N`, and turns off all the others:
 | `-P1`   | `name`, `assign`, `poison`                         |
 | `-P2`   | level 1, and `fqn`, `op`, `raise`                  |
 | `-P3`   | level 2, and `inlined-call`                        |
-| `-P4`   | level 3, and `for`, `aug`, `fstring`, `list`       |
+| `-P4`   | level 3, and `for`, `aug`, `fstring`, `list`, `dict` |
 | `-Pall` | all the rules. This is the default                 |
 
 A number which is higher than the last level is the same as `all`. The `--pretty` items

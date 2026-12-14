@@ -1026,6 +1026,16 @@ class DopplerFrame(ASTFrame):
     def shift_surface_List(self, surface: ast.List) -> ast.List:
         return surface.replace(items=[self.shifted_expr[it] for it in surface.items])
 
+    def shift_surface_Dict(self, surface: ast.Dict) -> ast.Dict:
+        return surface.replace(
+            items=[
+                kv.replace(
+                    key=self.shifted_expr[kv.key], value=self.shifted_expr[kv.value]
+                )
+                for kv in surface.items
+            ]
+        )
+
     def shift_surface_JoinedStr(self, surface: ast.JoinedStr) -> ast.JoinedStr:
         new_items: list[ast.StrLiteral | ast.FormattedExpr] = []
         for item in surface.items:

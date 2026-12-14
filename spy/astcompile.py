@@ -951,15 +951,26 @@ class ASTCompiler:
     def compile_expr_Tuple(self, expr: ast.Tuple) -> ast.Expr:
         return expr.replace(items=[self.compile_expr(item) for item in expr.items])
 
-    def compile_expr_Dict(self, expr: ast.Dict) -> ast.Expr:
+    def compile_expr_Dict(self, expr: ast.Dict) -> ast.DesugaredExpr:
         # Same approach as list literals, see compile_expr_List:
         #     {a: 1, b: 2}  ==>  `__spy__::dict_literal`(a, 1, b, 2)
         func = ast.FQNConst(expr.loc, FQN("__spy__::dict_literal"))
-        args: list[ast.Expr] = []
+        ll_items: list[ast.Expr] = []
+        sf_items: list[ast.KeyValuePair] = []
         for item in expr.items:
-            args.append(self.compile_expr(item.key))
-            args.append(self.compile_expr(item.value))
-        return ast.Call(expr.loc, func, args)
+            key = self.compile_expr(item.key)
+            value = self.compile_expr(item.value)
+            ll_items += [key, value]
+            sf_items.append(item.replace(key=key, value=value))
+
+        surface = ast.OpaqueExpr(expr.replace(items=sf_items))
+        lowered = ast.Call(expr.loc, func, ll_items)
+        return ast.DesugaredExpr(
+            loc=expr.loc,
+            rule="dict",
+            surface=surface,
+            lowered=lowered,
+        )
 
     def compile_expr_BlockExpr(self, expr: ast.BlockExpr) -> ast.Expr:
         return expr.replace(

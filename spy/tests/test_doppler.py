@@ -500,6 +500,24 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, pretty=("no-list", "no-inlined-call"))
 
+    def test_dict(self):
+        src = """
+        def foo() -> dynamic:
+            return {1: 2 + 3, 4: 5}
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo() -> dynamic:
+            return {1: 5, 4: 5}
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_call = """
+        def foo() -> dynamic:
+            return `__spy__::dict_literal::impl`(1, 5, 4, 5)
+        """
+        self.assert_dump(expected_call, pretty=("no-dict",))
+
     def test_pure_blue_call_folded(self):
         src = """
         def foo() -> f64:
