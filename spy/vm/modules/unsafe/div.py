@@ -163,23 +163,22 @@ def w_f32_unchecked_mod(vm: "SPyVM", w_a: W_F32, w_b: W_F32) -> W_F32:
     return vm.wrap(float32(res))
 
 
+def ieee754_float_div(a: float, b: float) -> float:
+    """IEEE-754 div, as in C (Python raises ZeroDivisionError)"""
+    if b != 0:
+        return a / b
+    if a == 0 or math.isnan(a):
+        return math.nan
+    # use copysign, not < 0, to keep the sign of -0.0
+    sign = math.copysign(1.0, a) * math.copysign(1.0, b)
+    return math.copysign(float("inf"), sign)
+
+
 @UNSAFE.builtin_func
 def w_f64_ieee754_div(vm: "SPyVM", w_a: W_F64, w_b: W_F64) -> W_F64:
     a = w_a.value
     b = w_b.value
-
-    if b == 0:
-        # Python raises instead of producing an IEEE-754 result, so combine both
-        # operand signs explicitly; comparing with zero alone loses the sign of -0.0.
-        if a == 0:
-            result = float("nan")
-        else:
-            sign = math.copysign(1.0, a) * math.copysign(1.0, b)
-            result = math.copysign(float("inf"), sign)
-
-        return vm.wrap(result)
-
-    return vm.wrap(a / b)
+    return vm.wrap(ieee754_float_div(a, b))
 
 
 @UNSAFE.builtin_func

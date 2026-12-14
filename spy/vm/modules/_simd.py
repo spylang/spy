@@ -2,7 +2,6 @@
 This module implements the low-level internal `_simd` VM module, exposing `SIMD`.
 """
 
-import math
 import operator
 from ctypes import c_float as float32
 from typing import TYPE_CHECKING, Annotated, Any
@@ -13,6 +12,7 @@ from spy.vm.b import B
 from spy.vm.builtin import builtin_classmethod, builtin_method
 from spy.vm.function import FuncParam, W_Func, W_FuncType
 from spy.vm.irtag import IRTag
+from spy.vm.modules.unsafe.div import ieee754_float_div
 from spy.vm.modules.unsafe.misc import sizeof
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
@@ -449,23 +449,12 @@ class W_Simd(W_Object):
 
 # ===== arithmetic, comparison and select =====
 
-
-def _float_div(a: float, b: float) -> float:
-    # IEEE semantics, as in C (Python raises ZeroDivisionError)
-    try:
-        return a / b
-    except ZeroDivisionError:
-        if a == 0 or math.isnan(a):
-            return math.nan
-        return math.copysign(math.inf, a) * math.copysign(1.0, b)
-
-
 # (C operator, Python implementation used by the interpreter)
 _BINOPS: dict[str, tuple[str, Any]] = {
     "add": ("+", operator.add),
     "sub": ("-", operator.sub),
     "mul": ("*", operator.mul),
-    "div": ("/", _float_div),
+    "div": ("/", ieee754_float_div),
 }
 
 _CMPS: dict[str, tuple[str, Any]] = {
