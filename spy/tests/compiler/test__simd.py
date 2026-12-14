@@ -582,6 +582,31 @@ class TestSIMD(CompilerTest):
         assert mod.f_f32(6.0, 3.0) == (2.0, 0.5)
         assert mod.f_f64(6.0, 3.0) == (2.0, 0.5)
 
+    def test_f32_arithmetic_is_32bit(self):
+        # 2**24 + 1 is not representable in f32 (but it is in f64)
+        src = """
+        from _simd import SIMD
+
+        def func(x: f32, y: f32) -> tuple[f32, f32, f32]:
+            a = SIMD[f32, 2].splat(x)
+            b = SIMD[f32, 2].splat(y)
+            return (a + b)[0], (a - b)[0], (a / b)[0]
+        """
+        mod = self.compile(src)
+        assert mod.func(16777216.0, 1.0) == (16777216.0, 16777215.0, 16777216.0)
+
+    def test_f32_division_by_zero(self):
+        src = """
+        from _simd import SIMD
+
+        def func(x: f32, y: f32) -> tuple[f32, f32]:
+            q = SIMD[f32, 2](x, y) / SIMD[f32, 2].zeros()
+            return q[0], q[1]
+        """
+        mod = self.compile(src)
+        q0, q1 = mod.func(1.0, -1.0)
+        assert q0 == float("inf") and q1 == float("-inf")
+
     def test_integer_division_rejected(self):
         src = """
         from _simd import SIMD

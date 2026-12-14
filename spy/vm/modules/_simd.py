@@ -467,13 +467,21 @@ _CMPS: dict[str, tuple[str, Any]] = {
 }
 
 
-def _lane_value(w_lane: Any) -> Any:
+def _lane_binop(vm: "SPyVM", w_dtype: W_Type, dunder: str, op_py: Any) -> Any:
     """
-    Python value of a lane. Integers stay `fixedint`, so that arithmetic wraps
-    around exactly like in C.
+    Return `fn(w_x, w_y)`, which computes `x <op> y` and returns a Python value
+    suitable for the lane constructor.
     """
-    v = w_lane.value
-    return v.value if isinstance(v, float32) else v
+    # `float32` is a `ctypes.c_float`, which supports no arithmetic
+    if w_dtype is B.w_f32:
+        # f32_ieee754_div because it must not panic on zero, as in the C backend
+        fn = (
+            "spy_unsafe$f32_ieee754_div"
+            if dunder == "div"
+            else f"spy_operator$f32_{dunder}"
+        )
+        return lambda w_x, w_y: vm.ll.call(fn, vm.unwrap_f32(w_x), vm.unwrap_f32(w_y))
+    return lambda w_x, w_y: op_py(w_x.value, w_y.value)
 
 
 def get_mask_simdtype(vm: "SPyVM", w_simdtype: W_SimdType) -> W_SimdType:
@@ -526,16 +534,14 @@ def _simd_binop_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
     if dunder == "div" and w_dtype not in SIMD_FLOAT_DTYPES:
         return W_OpSpec.NULL
     lane_ctor: Any = w_dtype.pyclass
+    lane_op = _lane_binop(vm, w_dtype, dunder, op_py)
     SIMD_T = Annotated[W_Simd, w_simdtype]
 
     @vm.register_builtin_func(
         w_simdtype.fqn, f"__{dunder}__", irtag=IRTag("simd.binop", op=c_op)
     )
     def w_binop(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> SIMD_T:
-        lanes_w = [
-            lane_ctor(op_py(_lane_value(x), _lane_value(y)))
-            for x, y in zip(w_a.lanes_w, w_b.lanes_w)
-        ]
+        lanes_w = [lane_ctor(lane_op(x, y)) for x, y in zip(w_a.lanes_w, w_b.lanes_w)]
         return W_Simd(w_simdtype, lanes_w)
 
     return W_OpSpec(w_binop)
@@ -547,6 +553,7 @@ def _simd_cmp_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
     w_mask_simdtype = get_mask_simdtype(vm, w_simdtype)
     mask_ctor: Any = w_mask_simdtype.w_dtype.pyclass
     c_op, cmp_py = _CMPS[dunder]
+    lane_cmp = _lane_binop(vm, w_simdtype.w_dtype, dunder, cmp_py)
     SIMD_T = Annotated[W_Simd, w_simdtype]
     MASK_T = Annotated[W_Simd, w_mask_simdtype]
 
@@ -555,7 +562,7 @@ def _simd_cmp_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
     )
     def w_cmp(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> MASK_T:
         lanes_w = [
-            mask_ctor(-1 if cmp_py(_lane_value(x), _lane_value(y)) else 0)
+            mask_ctor(-1 if lane_cmp(x, y) else 0)
             for x, y in zip(w_a.lanes_w, w_b.lanes_w)
         ]
         return W_Simd(w_mask_simdtype, lanes_w)
