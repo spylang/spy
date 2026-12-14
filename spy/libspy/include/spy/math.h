@@ -3,7 +3,15 @@
 
 #include <math.h>
 
-#define spy__math$sqrt sqrt
+#include "spy/debug.h"
+
+static inline double
+spy__math$sqrt(double x) {
+    if (x < 0) {
+        spy_panic("ValueError", "math domain error", __FILE__, __LINE__);
+    }
+    return sqrt(x);
+}
 #define spy__math$cos cos
 #define spy__math$sin sin
 #define spy__math$tan tan

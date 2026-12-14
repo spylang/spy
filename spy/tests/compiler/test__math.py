@@ -1,5 +1,6 @@
 import math
 
+from spy.errors import SPyError
 from spy.tests.support import CompilerTest
 
 
@@ -13,6 +14,9 @@ class TestMath(CompilerTest):
         """)
         assert mod.foo(64.0) == 8
         assert mod.foo(2.0) == math.sqrt(2)
+
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(-1.0)
 
     def test_constants(self):
         mod = self.compile("""

@@ -1,6 +1,7 @@
 import math
 from typing import TYPE_CHECKING
 
+from spy.errors import SPyError
 from spy.vm.primitive import W_F64
 from spy.vm.registry import ModuleRegistry
 
@@ -21,6 +22,8 @@ def w_INIT(vm: "SPyVM") -> None:
 @MATH.builtin_func
 def w_sqrt(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
+    if x < 0:
+        raise SPyError("W_ValueError", "math domain error")
     res = math.sqrt(x)
     return vm.wrap(res)
 
