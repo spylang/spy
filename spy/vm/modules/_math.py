@@ -123,3 +123,13 @@ def w_fabs(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
     res = math.fabs(x)
     return vm.wrap(res)
+
+
+@MATH.builtin_func
+def w_rint(vm: "SPyVM", w_x: W_F64) -> W_F64:
+    """Round to the nearest integral value, ties to even, as a float."""
+    x = vm.unwrap_f64(w_x)
+    if math.isnan(x) or math.isinf(x):
+        return vm.wrap(x)
+    # keep the sign of zero, like C's rint
+    return vm.wrap(math.copysign(float(round(x)), x))
