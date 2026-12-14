@@ -68,13 +68,13 @@ jobs:
           fi
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v8.1.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
       - name: Install venv
         run: |
-          uv sync --locked
+          uv sync --locked --python 3.14
 
       - name: Linter
         run: |
@@ -145,13 +145,13 @@ jobs:
           fi
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v8.1.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
       - name: Install venv
         run: |
-          uv sync --locked
+          uv sync --locked --python 3.14
 
       - name: Linter
         run: |
