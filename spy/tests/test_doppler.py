@@ -500,6 +500,24 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, pretty=("no-list", "no-inlined-call"))
 
+    def test_tuple(self):
+        src = """
+        def foo(x: i32) -> dynamic:
+            return (1, x + (2 + 3))
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(x: i32) -> dynamic:
+            return (1, x$0 + 5)
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
+        def foo(x: i32) -> dynamic:
+            return `tuple[i32, i32]::__make__`(1, x$0 + 5)
+        """
+        self.assert_dump(expected_unpretty, pretty=("no-tuple",))
+
     def test_dict(self):
         src = """
         def foo() -> dynamic:

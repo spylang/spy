@@ -970,7 +970,16 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[tup]
         v_T = make_const(self.vm, tup.loc, wam.w_static_T)
         newitems_v = [self.shifted_expr[item] for item in tup.items]
-        return self.shift_opimpl(tup, w_opimpl, [v_T] + newitems_v, wam)
+        lowered = self.shift_opimpl(tup, w_opimpl, [v_T] + newitems_v, wam)
+        if wam.color == "blue":
+            return lowered
+        return ast.DesugaredExpr(
+            tup.loc,
+            rule="tuple",
+            surface=ast.OpaqueExpr(tup.replace(items=newitems_v)),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_Slice(self, op: ast.Slice, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]
