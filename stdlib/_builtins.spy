@@ -57,14 +57,25 @@ def _max[T](x: T, y: T) -> T:
 
 @blue.metafunc
 def round(m_x, *args_m):
-    """Round a number to a given precision in decimal digits.
+    """
+    Return `x` rounded to `ndigits` precision after the decimal point. If `ndigits`
+    is omitted or is `None`, it returns the nearest integer to its input.
 
-    The return value is an integer if ndigits is omitted, otherwise it
-    has the same type as the number.  ndigits may be negative.
+    Values are rounded to the closest multiple of 10 to the power minus `ndigits`; if
+    two multiples are equally close, rounding is done toward the even choice (so, for
+    example, both `round(0.5)` and `round(-0.5)` are 0, and `round(1.5)` is 2). Any
+    integer value is valid for ndigits (positive, zero, or negative).
 
-    Ties are rounded to the even value (banker's rounding).  Unlike
-    CPython, round(x, ndigits) on floats scales by 10**ndigits, so
-    halfway cases such as round(2.675, 2) give 2.68 instead of 2.67.
+    The return value is `int` if ndigits is omitted or `None`. Otherwise, the return
+    value has the same type as number.
+
+    **Differences from CPython**: when rounding floats, CPython rounds the exact
+    value of `x`, whereas this function scales `x` by `10**ndigits`, rounds to
+    the nearest integer, and scales back. The multiplication can introduce
+    an additional rounding error. For example, `round(2.675, 2)` returns
+    `2.67` in CPython because `2.675` is actually represented as
+    `2.67499999999999982...`. In SPy, the multiplication by 100 produces
+    exactly `267.5`, which is rounded to 268, giving `2.68`.
     """
     T = m_x.static_type
     if len(args_m) == 0:
