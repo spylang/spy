@@ -52,6 +52,8 @@ def w_tan(vm: "SPyVM", w_x: W_F64) -> W_F64:
 @MATH.builtin_func
 def w_log(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
+    if x <= 0:
+        raise SPyError("W_ValueError", "math domain error")
     res = math.log(x)
     return vm.wrap(res)
 
@@ -59,6 +61,8 @@ def w_log(vm: "SPyVM", w_x: W_F64) -> W_F64:
 @MATH.builtin_func
 def w_log10(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
+    if x <= 0:
+        raise SPyError("W_ValueError", "math domain error")
     res = math.log10(x)
     return vm.wrap(res)
 
@@ -73,6 +77,8 @@ def w_exp(vm: "SPyVM", w_x: W_F64) -> W_F64:
 @MATH.builtin_func
 def w_acos(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
+    if x < -1.0 or x > 1.0:
+        raise SPyError("W_ValueError", "math domain error")
     res = math.acos(x)
     return vm.wrap(res)
 
@@ -80,6 +86,8 @@ def w_acos(vm: "SPyVM", w_x: W_F64) -> W_F64:
 @MATH.builtin_func
 def w_asin(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
+    if x < -1.0 or x > 1.0:
+        raise SPyError("W_ValueError", "math domain error")
     res = math.asin(x)
     return vm.wrap(res)
 
@@ -117,6 +125,10 @@ def w_floor(vm: "SPyVM", w_x: W_F64) -> W_F64:
 def w_pow(vm: "SPyVM", w_x: W_F64, w_y: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
     y = vm.unwrap_f64(w_y)
+    if x == 0.0 and y < 0.0:
+        raise SPyError("W_ValueError", "math domain error")
+    if x < 0.0 and math.isfinite(y) and y % 1.0 != 0.0:
+        raise SPyError("W_ValueError", "math domain error")
     res = math.pow(x, y)
     return vm.wrap(res)
 
