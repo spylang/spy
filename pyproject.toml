@@ -21,8 +21,9 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pdbpp>=0.11.7",
-    "pytest==9.1.1",
-    "pytest-xdist==3.8.0",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pytest-xdist==3.9.0",
     "ruff~=0.17.6",
     "mypy==1.15.0",
     # the following are needed for "tests/compiler/test_cffi.py"
