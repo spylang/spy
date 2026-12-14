@@ -46,12 +46,16 @@ TRIVIALLY_SIDE_EFFECT_FREE_EXPRS = IMMEDIATE_EXPRS + (
 
 
 def is_immediate(expr: ast.Expr) -> bool:
+    if isinstance(expr, ast.DesugaredExpr):
+        return is_immediate(expr.lowered)
     if isinstance(expr, ast.Tuple):
         return all(is_immediate(item) for item in expr.items)
     return isinstance(expr, IMMEDIATE_EXPRS)
 
 
 def is_trivially_side_effect_free(vm: "SPyVM", expr: ast.Expr) -> bool:
+    if isinstance(expr, ast.DesugaredExpr):
+        return is_trivially_side_effect_free(vm, expr.lowered)
     if isinstance(expr, ast.Tuple):
         return all(is_trivially_side_effect_free(vm, item) for item in expr.items)
     if isinstance(expr, ast.Call) and isinstance(expr.func, ast.FQNConst):
