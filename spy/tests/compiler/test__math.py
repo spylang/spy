@@ -45,6 +45,11 @@ class TestMath(CompilerTest):
         assert mod.foo(0.0) == 1.0
         assert mod.foo(math.pi) == -1.0
 
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(float("inf"))
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(float("-inf"))
+
     def test_sin(self):
         mod = self.compile("""
         from _math import sin
@@ -55,6 +60,9 @@ class TestMath(CompilerTest):
         assert mod.foo(0.0) == 0.0
         assert abs(mod.foo(math.pi / 2) - 1.0) < 1e-10
 
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(float("inf"))
+
     def test_tan(self):
         mod = self.compile("""
         from _math import tan
@@ -64,6 +72,9 @@ class TestMath(CompilerTest):
         """)
         assert mod.foo(0.0) == 0.0
         assert abs(mod.foo(math.pi / 4) - 1.0) < 1e-10
+
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(float("-inf"))
 
     def test_log(self):
         mod = self.compile("""
@@ -104,6 +115,9 @@ class TestMath(CompilerTest):
         """)
         assert mod.foo(0.0) == 1.0
         assert mod.foo(1.0) == math.e
+
+        with SPyError.raises("W_OverflowError", match="math range error"):
+            mod.foo(1000.0)
 
     def test_acos(self):
         mod = self.compile("""

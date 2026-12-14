@@ -31,6 +31,8 @@ def w_sqrt(vm: "SPyVM", w_x: W_F64) -> W_F64:
 @MATH.builtin_func
 def w_cos(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
+    if math.isinf(x):
+        raise SPyError("W_ValueError", "math domain error")
     res = math.cos(x)
     return vm.wrap(res)
 
@@ -38,6 +40,8 @@ def w_cos(vm: "SPyVM", w_x: W_F64) -> W_F64:
 @MATH.builtin_func
 def w_sin(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
+    if math.isinf(x):
+        raise SPyError("W_ValueError", "math domain error")
     res = math.sin(x)
     return vm.wrap(res)
 
@@ -45,6 +49,8 @@ def w_sin(vm: "SPyVM", w_x: W_F64) -> W_F64:
 @MATH.builtin_func
 def w_tan(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
+    if math.isinf(x):
+        raise SPyError("W_ValueError", "math domain error")
     res = math.tan(x)
     return vm.wrap(res)
 
@@ -70,7 +76,10 @@ def w_log10(vm: "SPyVM", w_x: W_F64) -> W_F64:
 @MATH.builtin_func
 def w_exp(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
-    res = math.exp(x)
+    try:
+        res = math.exp(x)
+    except OverflowError:
+        raise SPyError("W_OverflowError", "math range error")
     return vm.wrap(res)
 
 

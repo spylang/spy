@@ -12,9 +12,29 @@ spy__math$sqrt(double x) {
     }
     return sqrt(x);
 }
-#define spy__math$cos cos
-#define spy__math$sin sin
-#define spy__math$tan tan
+static inline double
+spy__math$cos(double x) {
+    if (isinf(x)) {
+        spy_panic("ValueError", "math domain error", __FILE__, __LINE__);
+    }
+    return cos(x);
+}
+
+static inline double
+spy__math$sin(double x) {
+    if (isinf(x)) {
+        spy_panic("ValueError", "math domain error", __FILE__, __LINE__);
+    }
+    return sin(x);
+}
+
+static inline double
+spy__math$tan(double x) {
+    if (isinf(x)) {
+        spy_panic("ValueError", "math domain error", __FILE__, __LINE__);
+    }
+    return tan(x);
+}
 
 static inline double
 spy__math$log(double x) {
@@ -32,7 +52,14 @@ spy__math$log10(double x) {
     return log10(x);
 }
 
-#define spy__math$exp exp
+static inline double
+spy__math$exp(double x) {
+    double res = exp(x);
+    if (isinf(res) && isfinite(x)) {
+        spy_panic("OverflowError", "math range error", __FILE__, __LINE__);
+    }
+    return res;
+}
 
 static inline double
 spy__math$acos(double x) {
