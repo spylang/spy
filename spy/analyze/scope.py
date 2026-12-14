@@ -117,21 +117,41 @@ class ScopeAnalyzer:
     # modules implicitly imported by `mod` (e.g. `_list` for a list literal)
     implicit_imports: set[str]
 
-    def __init__(self, modname: str, mod: ast.Module) -> None:
+    def __init__(
+        self,
+        modname: str,
+        mod: ast.Module,
+        *,
+        builtins_scope: Optional[Scope] = None,
+        mod_scope: Optional[Scope] = None,
+    ) -> None:
+        """
+        <ai>Normally the analyzer creates the builtins and module scopes by itself.
+        The REPL analyzes a module which grows one input at a time: it passes the
+        scopes which it got from the previous inputs, see `InteractiveFrame`. Both
+        arguments must be given together, and `mod_scope.parent` must be
+        `builtins_scope`.</ai>
+        """
         self.mod = mod
         self.scope_stack = []
         self.scopes = {}
 
         # build the [builtins, module] initial scope stack
-        self.builtins_scope = Scope.from_builtins()
-        mod_frameinfo = FrameInfo(modname, "blue", "module")
-        mod_scope = Scope(
-            modname,
-            "blue",
-            "module",
-            frameinfo=mod_frameinfo,
-            parent=self.builtins_scope,
-        )
+        if mod_scope is None:
+            assert builtins_scope is None
+            self.builtins_scope = Scope.from_builtins()
+            mod_frameinfo = FrameInfo(modname, "blue", "module")
+            mod_scope = Scope(
+                modname,
+                "blue",
+                "module",
+                frameinfo=mod_frameinfo,
+                parent=self.builtins_scope,
+            )
+        else:
+            assert builtins_scope is not None
+            assert mod_scope.parent is builtins_scope
+            self.builtins_scope = builtins_scope
 
         self.scopes[mod] = mod_scope
         self.seq = {}
@@ -961,7 +981,7 @@ class ScopeAnalyzer:
         new_sym = sym.replace(varkind="var")
         scope.symbols[sym.src_name] = new_sym
         scope.frameinfo._symbols[sym.slot_name] = new_sym
-        self.valid_from[new_sym] = self.valid_from.pop(sym)
+        self.valid_from[new_sym] = self.valid_from.pop(sym, 0)
 
     def collect_AugAssign(self, node: ast.AugAssign) -> None:
         # [py.augassign]: an AugAssign does NOT implicitly declare, but counts as a
@@ -1046,7 +1066,9 @@ class ScopeAnalyzer:
             assert sym is not None
             if sym.is_local and node in self.seq:
                 seq = self.seq[node]
-                if seq < self.valid_from[sym]:
+                # <ai>a symbol which is not in valid_from comes from a previous
+                # analyzer (REPL): it is valid from the beginning.</ai>
+                if seq < self.valid_from.get(sym, 0):
                     # [class.read-outer]: make it possible to do this, like in Python:
                     #     X = 1
                     #     class Foo:
