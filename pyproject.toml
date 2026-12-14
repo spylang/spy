@@ -29,12 +29,14 @@ dev = [
     "cffi",
     "setuptools",
     "pyperclip>=1.10",
-    "pytest_pyodide==0.59.2; sys_platform != 'emscripten'",
-    "pyodide-py==0.27.7; sys_platform != 'emscripten'",
+    "pytest_pyodide==0.60.0; sys_platform != 'emscripten'",
+    # pyodide-py must match the Python version of the pyodide npm package
+    "pyodide-py==314.0.8; python_version >= '3.14' and sys_platform != 'emscripten'",
+    "pyodide-py==0.29.5; python_version < '3.14' and sys_platform != 'emscripten'",
     # provides the `pyodide` command (used to create the pyodide venv, see
     # pyodide/README.md); 0.35.x is the first version which fixes the marker
     # evaluation bug, see https://github.com/pyodide/pyodide/issues/5491
-    "pyodide-build==0.39.0; sys_platform != 'emscripten'",
+    "pyodide-build==0.39.4; sys_platform != 'emscripten'",
     "pre-commit==4.6.2",
     "rodney>=0.4.0",
 ]

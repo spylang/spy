@@ -21,7 +21,7 @@ jobs:
       UV_PYTHON_PRERELEASE: ${{ matrix.prerelease && 'allow' || '' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v8.1.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
       - run: uv python install ${{ matrix.python-version }}
@@ -35,3 +35,9 @@ jobs:
           spy/tests/test_parser.py spy/tests/test_ast.py
           spy/tests/test_astcompile.py spy/tests/test_magic_py_parse.py
           spy/tests/test_doppler.py spy/tests/test_errors.py spy/tests/test_util.py
+      - run: >
+          uv run pytest examples/test_examples.py
+      - name: Run mypy
+        run: |
+          uv run mypy
+
