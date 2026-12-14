@@ -413,7 +413,7 @@ class TestSPyBackend(CompilerTest):
         """
         expected = """
         def foo() -> dynamic:
-            return `__spy__::list_literal`(1, 2, 3)
+            return [1, 2, 3]
         """
         self.compile(src)
         self.assert_dump(expected)
@@ -433,7 +433,7 @@ class TestSPyBackend(CompilerTest):
         """
         expected = """
         def foo() -> dynamic:
-            return `__spy__::list_literal`(1, 2, 3)[:1:-1]
+            return [1, 2, 3][:1:-1]
         """
         self.compile(src)
         self.assert_dump(expected)

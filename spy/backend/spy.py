@@ -51,10 +51,13 @@ Rules and levels:
   raise        `raise E(...)` vs calls to `operator::raise`
 
   -P3
+  inlined-call `f(x)` vs its inlined body
+
+  -P4
   for          `for` loops vs the `while` loops they are lowered to
   aug          `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
-  inlined-call `f(x)` vs its inlined body
   fstring      `f"{x}"` vs `__spy__::fstring(...)`
+  list         `[a, b]` vs `__spy__::list_literal(...)`
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
@@ -68,7 +71,8 @@ PRETTY_LEVELS: list[list[str]] = [
     [],  # -P0
     ["name", "assign", "poison"],  # -P1
     ["fqn", "op", "raise"],  # -P2
-    ["for", "aug", "inlined-call", "fstring"],  # -P3
+    ["inlined-call"],  # -P3
+    ["for", "aug", "fstring", "list"],  # -P4
 ]
 
 # sanity check that all rules are listed in PRETTY_LEVELS

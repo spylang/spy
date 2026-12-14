@@ -925,7 +925,7 @@ class ASTCompiler:
         assert isinstance(sf_spec, ast.JoinedStr)
         return sf_spec, ll_spec
 
-    def compile_expr_List(self, expr: ast.List) -> ast.Expr:
+    def compile_expr_List(self, expr: ast.List) -> ast.DesugaredExpr:
         # We use the approach as f-strings; the pipeline is more or less:
         # 1. source:
         #     [1, 2]
@@ -940,7 +940,13 @@ class ASTCompiler:
         #     `list[i32]::_push`(`list[i32]::_push`(`list[i32]::new`(), 1), 2)
         func = ast.FQNConst(expr.loc, FQN("__spy__::list_literal"))
         args = [self.compile_expr(item) for item in expr.items]
-        return ast.Call(expr.loc, func, args)
+        lowered = ast.Call(expr.loc, func, args)
+        return ast.DesugaredExpr(
+            loc=expr.loc,
+            rule="list",
+            surface=ast.OpaqueExpr(expr.replace(items=args)),
+            lowered=lowered,
+        )
 
     def compile_expr_Tuple(self, expr: ast.Tuple) -> ast.Expr:
         return expr.replace(items=[self.compile_expr(item) for item in expr.items])

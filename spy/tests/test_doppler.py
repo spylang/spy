@@ -479,9 +479,15 @@ class TestDoppler:
         self.redshift(src)
         expected_pretty = """
         def foo() -> dynamic:
-            return `__spy__::list_literal::impl#1`(1, 12)
+            return [1, 12]
         """
         self.assert_dump(expected_pretty)
+
+        expected_call = """
+        def foo() -> dynamic:
+            return `__spy__::list_literal::impl#1`(1, 12)
+        """
+        self.assert_dump(expected_call, pretty=("no-list",))
 
         expected_unpretty = """
         def foo() -> dynamic:
@@ -492,7 +498,7 @@ class TestDoppler:
 `list[i32]::_push`(\
 `list[i32]::new`(), arg0$0), arg1$0)
         """
-        self.assert_dump(expected_unpretty, pretty=("no-inlined-call",))
+        self.assert_dump(expected_unpretty, pretty=("no-list", "no-inlined-call"))
 
     def test_pure_blue_call_folded(self):
         src = """
