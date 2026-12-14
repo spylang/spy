@@ -366,6 +366,10 @@ class Linearizer:
         `BlockExpr`, which is always treated as an opaque node with side effects (the
         .body and .value of BlockExpr will be re-linearized when rewritten).
         """
+        if isinstance(top, ast.DesugaredExpr):
+            # linearize ignore and drop DesugaredExpr, just visit its lowered body
+            yield from self.walk_postorder(top.lowered)
+            return
         if not isinstance(top, ast.BlockExpr):
             for child in top.get_children():
                 if isinstance(child, ast.Expr):
@@ -386,6 +390,8 @@ class Linearizer:
             return ...;
         """
         to_skip = top_exprs[0] if len(top_exprs) == 1 else None
+        while isinstance(to_skip, ast.DesugaredExpr):
+            to_skip = to_skip.lowered
         pending_spills: set[ast.Expr] = set()
         to_spill: set[ast.Expr] = set()
         for top in top_exprs:
@@ -470,6 +476,12 @@ class Linearizer:
         # stmt is itself linearized) and return the rewritten value.
         self.hoisted += self.rewrite_body(block.body)
         return self.rewrite_expr(block.value, to_spill)
+
+    def rewrite_expr_DesugaredExpr(
+        self, expr: ast.DesugaredExpr, to_spill: set[ast.Expr]
+    ) -> ast.Expr:
+        # drop DesugaredExpr and keep only the lowered nodes
+        return self.rewrite_expr(expr.lowered, to_spill)
 
     def rewrite_expr_Call(self, call: ast.Call, to_spill: set[ast.Expr]) -> ast.Expr:
         new_func = self.rewrite_expr(call.func, to_spill)

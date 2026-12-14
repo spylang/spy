@@ -854,7 +854,20 @@ class DopplerFrame(ASTFrame):
 
         result = inline_call(self.vm, op, self._new_frameinfo, w_callee, real_args)
         self._new_locals_types_w.update(result.new_locals_types_w)
-        return result.block
+
+        # "inlined-call" pretty rule:
+        #   - surface: the call to the function which we inlined
+        #   - lowered: the inlined body
+        func = make_const(self.vm, op.loc, w_func)
+        w_T = result.block.w_T
+        surface = ast.Call(op.loc, func, real_args, w_T=w_T)
+        return ast.DesugaredExpr(
+            op.loc,
+            rule="inlined-call",
+            surface=ast.OpaqueExpr(surface),
+            lowered=result.block,
+            w_T=w_T,
+        )
 
     def _shift_opimpl_args(
         self, w_opimpl: W_OpImpl, orig_args: list[ast.Expr]
