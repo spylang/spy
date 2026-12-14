@@ -1222,7 +1222,7 @@ class DesugaredExpr(Expr):
     DesugaredExpr.
     """
 
-    # XXX: 100 is fine for 'inline' but not generally correct. We should use the
+    # XXX: 100 is fine for many nodes but not generally correct. We should use the
     # precedence of surface/lowered as soon as we have a failing test
     precedence = 100
     rule: DesugaringRule
