@@ -235,13 +235,21 @@ class TestHTMLBackend:
         ret = self.get_node(d, "Return")
         expected = """
         <Return> (stmt, default)
-            value: <Call> (expr, amber)
-                func: <FQNConst> (expr, amber)
-                    fqn: <operator::i32_add> (leaf, emerald)
-                args[0]: <NameLocalDirect> (expr, amber)
-                    sym: <x$0> (leaf, emerald)
-                args[1]: <Const: W_I32(1)> (expr, amber)
-                    w_val: <W_I32(1)> (leaf, emerald)
+            value: <DesugaredExpr> (expr, amber)
+                rule: <'metafunc'> (leaf, emerald)
+                surface: <BinOp: +> (expr, amber)
+                    op: <'+'> (leaf, emerald)
+                    left: <NameLocalDirect> (expr, amber)
+                        sym: <x$0> (leaf, emerald)
+                    right: <Const: W_I32(1)> (expr, amber)
+                        w_val: <W_I32(1)> (leaf, emerald)
+                lowered: <Call> (expr, amber)
+                    func: <FQNConst> (expr, amber)
+                        fqn: <operator::i32_add> (leaf, emerald)
+                    args[0]: <NameLocalDirect> (expr, amber)
+                        sym: <x$0> (leaf, emerald)
+                    args[1]: <Const: W_I32(1)> (expr, amber)
+                        w_val: <W_I32(1)> (leaf, emerald)
         """
         self.assert_dump(ret, expected)
 
@@ -254,17 +262,29 @@ class TestHTMLBackend:
         expected = """
         <Return> (stmt, default)
             | return x + 1
-            value: <Call> (expr, amber)
+            value: <DesugaredExpr> (expr, amber)
                 | x$0 + 1
-                func: <FQNConst> (expr, amber)
-                    | `operator::i32_add`
-                    fqn: <operator::i32_add> (leaf, emerald)
-                args[0]: <NameLocalDirect> (expr, amber)
-                    | x$0
-                    sym: <x$0> (leaf, emerald)
-                args[1]: <Const: W_I32(1)> (expr, amber)
-                    | 1
-                    w_val: <W_I32(1)> (leaf, emerald)
+                rule: <'metafunc'> (leaf, emerald)
+                surface: <BinOp: +> (expr, amber)
+                    | x$0 + 1
+                    op: <'+'> (leaf, emerald)
+                    left: <NameLocalDirect> (expr, amber)
+                        | x$0
+                        sym: <x$0> (leaf, emerald)
+                    right: <Const: W_I32(1)> (expr, amber)
+                        | 1
+                        w_val: <W_I32(1)> (leaf, emerald)
+                lowered: <Call> (expr, amber)
+                    | x$0 + 1
+                    func: <FQNConst> (expr, amber)
+                        | `operator::i32_add`
+                        fqn: <operator::i32_add> (leaf, emerald)
+                    args[0]: <NameLocalDirect> (expr, amber)
+                        | x$0
+                        sym: <x$0> (leaf, emerald)
+                    args[1]: <Const: W_I32(1)> (expr, amber)
+                        | 1
+                        w_val: <W_I32(1)> (leaf, emerald)
         """
         self.assert_dump(ret, expected, show_src=True)
 

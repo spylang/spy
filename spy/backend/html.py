@@ -145,6 +145,10 @@ class HTMLBackend:
             if f.name in FIELDS_TO_IGNORE:
                 continue
             val = getattr(node, f.name)
+            if isinstance(val, spy.ast.OpaqueExpr):
+                val = val.expr
+            elif isinstance(val, spy.ast.OpaqueStmt):
+                val = val.stmt
             if isinstance(val, spy.ast.Node):
                 children.append({"attr": f.name, "node": self.node_to_dict(val)})
             elif isinstance(val, list):
