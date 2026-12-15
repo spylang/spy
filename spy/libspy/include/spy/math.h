@@ -95,5 +95,46 @@ spy__math$pow(double x, double y) {
 
 #define spy__math$fabs fabs
 #define spy__math$rint rint
+#define spy__math$copysign copysign
+#define spy__math$fma fma
+
+static inline int64_t
+spy__math$trunc(double x) {
+    if (isnan(x)) {
+        spy_panic("ValueError", "cannot convert float NaN to integer", __FILE__, __LINE__);
+    }
+    if (isinf(x)) {
+        spy_panic("OverflowError", "cannot convert float infinity to integer", __FILE__, __LINE__);
+    }
+    double t = trunc(x);
+    if (t < -9223372036854775808.0 || t >= 9223372036854775808.0) {
+        spy_panic("OverflowError", "cannot convert float to integer", __FILE__, __LINE__);
+    }
+    return (int64_t)t;
+}
+
+static inline double
+spy__math$ldexp(double x, int32_t i) {
+    double res = ldexp(x, (int)i);
+    if (isinf(res) && isfinite(x)) {
+        spy_panic("OverflowError", "math range error", __FILE__, __LINE__);
+    }
+    return res;
+}
+
+static inline bool
+spy__math$isnan(double x) {
+    return isnan(x);
+}
+
+static inline bool
+spy__math$isinf(double x) {
+    return isinf(x);
+}
+
+static inline bool
+spy__math$isfinite(double x) {
+    return isfinite(x);
+}
 
 #endif /* SPY_MATH_H */

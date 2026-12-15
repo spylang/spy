@@ -217,3 +217,97 @@ class TestMath(CompilerTest):
         assert mod.foo(3.5) == 3.5
         assert mod.foo(-3.5) == 3.5
         assert mod.foo(0.0) == 0.0
+
+    def test_trunc(self):
+        mod = self.compile("""
+        from _math import trunc
+
+        def foo(x: f64) -> i64:
+            return trunc(x)
+        """)
+        assert mod.foo(1.7) == 1
+        assert mod.foo(-1.7) == -1
+        assert mod.foo(0.5) == 0
+        assert mod.foo(-0.5) == 0
+
+        with SPyError.raises(
+            "W_ValueError", match="cannot convert float NaN to integer"
+        ):
+            mod.foo(float("nan"))
+        with SPyError.raises(
+            "W_OverflowError", match="cannot convert float infinity to integer"
+        ):
+            mod.foo(float("inf"))
+        with SPyError.raises(
+            "W_OverflowError", match="cannot convert float to integer"
+        ):
+            mod.foo(1e30)
+
+    def test_ldexp(self):
+        mod = self.compile("""
+        from _math import ldexp
+
+        def foo(x: f64, i: i32) -> f64:
+            return ldexp(x, i)
+        """)
+        assert mod.foo(1.5, 2) == 6.0
+        assert mod.foo(1.0, -1) == 0.5
+        assert mod.foo(0.0, 100) == 0.0
+
+        with SPyError.raises("W_OverflowError", match="math range error"):
+            mod.foo(1.0, 100000)
+
+    def test_copysign(self):
+        mod = self.compile("""
+        from _math import copysign
+
+        def foo(x: f64, y: f64) -> f64:
+            return copysign(x, y)
+        """)
+        assert mod.foo(1.0, -1.0) == -1.0
+        assert mod.foo(-1.0, 1.0) == 1.0
+        assert mod.foo(3.5, -0.0) == -3.5
+
+    def test_fma(self):
+        mod = self.compile("""
+        from _math import fma
+
+        def foo(x: f64, y: f64, z: f64) -> f64:
+            return fma(x, y, z)
+        """)
+        assert mod.foo(2.0, 3.0, 1.0) == 7.0
+        assert mod.foo(1.5, 2.0, -1.0) == 2.0
+
+    def test_isnan(self):
+        mod = self.compile("""
+        from _math import isnan
+
+        def foo(x: f64) -> bool:
+            return isnan(x)
+        """)
+        assert mod.foo(float("nan"))
+        assert not mod.foo(1.0)
+        assert not mod.foo(float("inf"))
+
+    def test_isinf(self):
+        mod = self.compile("""
+        from _math import isinf
+
+        def foo(x: f64) -> bool:
+            return isinf(x)
+        """)
+        assert mod.foo(float("inf"))
+        assert mod.foo(float("-inf"))
+        assert not mod.foo(1.0)
+        assert not mod.foo(float("nan"))
+
+    def test_isfinite(self):
+        mod = self.compile("""
+        from _math import isfinite
+
+        def foo(x: f64) -> bool:
+            return isfinite(x)
+        """)
+        assert mod.foo(1.0)
+        assert not mod.foo(float("inf"))
+        assert not mod.foo(float("nan"))

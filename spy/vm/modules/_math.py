@@ -2,7 +2,7 @@ import math
 from typing import TYPE_CHECKING
 
 from spy.errors import SPyError
-from spy.vm.primitive import W_F64
+from spy.vm.primitive import W_F64, W_I32, W_I64, W_Bool
 from spy.vm.registry import ModuleRegistry
 
 if TYPE_CHECKING:
@@ -157,3 +157,62 @@ def w_rint(vm: "SPyVM", w_x: W_F64) -> W_F64:
         return vm.wrap(x)
     # keep the sign of zero, like C's rint
     return vm.wrap(math.copysign(float(round(x)), x))
+
+
+@MATH.builtin_func
+def w_trunc(vm: "SPyVM", w_x: W_F64) -> W_I64:
+    x = vm.unwrap_f64(w_x)
+    if math.isnan(x):
+        raise SPyError("W_ValueError", "cannot convert float NaN to integer")
+    if math.isinf(x):
+        raise SPyError("W_OverflowError", "cannot convert float infinity to integer")
+    res = math.trunc(x)
+    if res < -(2**63) or res >= 2**63:
+        raise SPyError("W_OverflowError", "cannot convert float to integer")
+    return W_I64(res)
+
+
+@MATH.builtin_func
+def w_ldexp(vm: "SPyVM", w_x: W_F64, w_i: W_I32) -> W_F64:
+    x = vm.unwrap_f64(w_x)
+    i = vm.unwrap_i32(w_i)
+    try:
+        res = math.ldexp(x, i)
+    except OverflowError:
+        raise SPyError("W_OverflowError", "math range error")
+    return vm.wrap(res)
+
+
+@MATH.builtin_func
+def w_copysign(vm: "SPyVM", w_x: W_F64, w_y: W_F64) -> W_F64:
+    x = vm.unwrap_f64(w_x)
+    y = vm.unwrap_f64(w_y)
+    res = math.copysign(x, y)
+    return vm.wrap(res)
+
+
+@MATH.builtin_func
+def w_fma(vm: "SPyVM", w_x: W_F64, w_y: W_F64, w_z: W_F64) -> W_F64:
+    x = vm.unwrap_f64(w_x)
+    y = vm.unwrap_f64(w_y)
+    z = vm.unwrap_f64(w_z)
+    res = math.fma(x, y, z)
+    return vm.wrap(res)
+
+
+@MATH.builtin_func
+def w_isnan(vm: "SPyVM", w_x: W_F64) -> W_Bool:
+    x = vm.unwrap_f64(w_x)
+    return vm.wrap(math.isnan(x))
+
+
+@MATH.builtin_func
+def w_isinf(vm: "SPyVM", w_x: W_F64) -> W_Bool:
+    x = vm.unwrap_f64(w_x)
+    return vm.wrap(math.isinf(x))
+
+
+@MATH.builtin_func
+def w_isfinite(vm: "SPyVM", w_x: W_F64) -> W_Bool:
+    x = vm.unwrap_f64(w_x)
+    return vm.wrap(math.isfinite(x))
