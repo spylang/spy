@@ -123,11 +123,10 @@ class TestDoppler:
         expected_unpretty = """
         def foo() -> i32:
             s$0: i32 = 0
-            tmp$0: range = range(3)
-            _$iter$0: `_range::range_iterator` = `range::__fastiter__`(`range::__make__`(0, 3, 1))
-            while `_range::range_iterator::__continue_iteration__`(_$iter$0):
-                i$0: i32 = `_range::range_iterator::__item__`(_$iter$0)
-                _$iter$0 = `_range::range_iterator::__next__`(_$iter$0)
+            _$iter$0: `_range::range_iterator` = range(3).__fastiter__()
+            while _$iter$0.__continue_iteration__():
+                i$0: i32 = _$iter$0.__item__()
+                _$iter$0 = _$iter$0.__next__()
                 s$0 = s$0 + 3
             return s$0
         """
@@ -847,6 +846,24 @@ class TestDoppler:
         expected_unpretty = """
         def foo(p: `test::P`) -> i32:
             return `test::P::__get_x__`(p$0) + 3
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
+
+    def test_metafunc_callmethod(self):
+        src = """
+        def foo(s: str) -> i32:
+            return s.find("a" + "b") + (1 + 2)
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(s: str) -> i32:
+            return s$0.find('ab') + 3
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(s: str) -> i32:
+            return `_str::_find_1`(s$0, 'ab') + 3
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
