@@ -200,6 +200,37 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
 
+    def test_fstring_resugared(self):
+        # (1 + 2) and (3 + 4) must be shown redshifted
+        src = """
+        def foo(x: i32, w: i32) -> str:
+            return f"a {x + (1 + 2)!r:>{w + (3 + 4)}} {{b}}"
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(x: i32, w: i32) -> str:
+            return f"a {x$0 + 3!r:>{w$0 + 7}} {{b}}"
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(x: i32, w: i32) -> str:
+            return `__spy__::fstring::impl#1`('a ', `_fstring::f::impl#1`(x$0 + 3, `__spy__::fstring::impl`('>', `_fstring::f::impl#__bare__`(w$0 + 7, ''))), ' {b}')
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-fstring",))
+
+    def test_fstring_resugared_escapes(self):
+        src = r"""
+        def foo(x: i32) -> str:
+            return f"it's \"{x}\"\n"
+        """
+        self.redshift(src)
+        expected = r"""
+        def foo(x: i32) -> str:
+            return f"it's \"{x$0}\"\n"
+        """
+        self.assert_dump(expected, funcname="foo")
+
     def test_op_between_red_and_blue(self):
         src = """
         def foo(x: i32) -> i32:
@@ -446,7 +477,19 @@ class TestDoppler:
             return [1, 3*4]
         """
         self.redshift(src)
-        self.assert_dump("""
+        expected_pretty = """
+        def foo() -> dynamic:
+            return [1, 12]
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_call = """
+        def foo() -> dynamic:
+            return `__spy__::list_literal::impl#1`(1, 12)
+        """
+        self.assert_dump(expected_call, pretty=("no-list",))
+
+        expected_unpretty = """
         def foo() -> dynamic:
             arg0$0: i32 = 1
             arg1$0: i32 = 12
@@ -454,7 +497,44 @@ class TestDoppler:
 `list[i32]::_push`(\
 `list[i32]::_push`(\
 `list[i32]::new`(), arg0$0), arg1$0)
-        """)
+        """
+        self.assert_dump(expected_unpretty, pretty=("no-list", "no-inlined-call"))
+
+    def test_tuple(self):
+        src = """
+        def foo(x: i32) -> dynamic:
+            return (1, x + (2 + 3))
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(x: i32) -> dynamic:
+            return (1, x$0 + 5)
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
+        def foo(x: i32) -> dynamic:
+            return `tuple[i32, i32]::__make__`(1, x$0 + 5)
+        """
+        self.assert_dump(expected_unpretty, pretty=("no-tuple",))
+
+    def test_dict(self):
+        src = """
+        def foo() -> dynamic:
+            return {1: 2 + 3, 4: 5}
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo() -> dynamic:
+            return {1: 5, 4: 5}
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_call = """
+        def foo() -> dynamic:
+            return `__spy__::dict_literal::impl`(1, 5, 4, 5)
+        """
+        self.assert_dump(expected_call, pretty=("no-dict",))
 
     def test_pure_blue_call_folded(self):
         src = """
@@ -645,41 +725,34 @@ class TestDoppler:
         dumper._dump_node(blue_node, "test", [], text_color="turquoise")
         mock_write.assert_any_call("test", color=None, bg="blue")
 
-    def test_force_inline_not_dumped(self):
-        self.redshift("""
+    def test_force_inline_call(self):
+        # check that:
+        #   - whole-module don't dump @force_inline functions
+        #   - with pretty print we keep the function call BUT the args are redshifted
+        #   - with no-inlined-call we show the body
+        src = """
         from __spy__ import force_inline
 
         @force_inline
         def inc(x: i32) -> i32:
             return x + 1
 
-        def foo() -> i32:
-            return inc(10)
-        """)
-        expected = """
-        def foo() -> i32:
-            x$0: i32 = 10
+        def foo(a: i32) -> i32:
+            return inc(a + (1 + 2))
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(a: i32) -> i32:
+            return `test::inc#__bare__`(a$0 + 3)
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
+        def foo(a: i32) -> i32:
+            x$0: i32 = a$0 + 3
             return x$0 + 1
         """
-        self.assert_dump(expected)
-
-    def test_force_inline_replaces_call(self):
-        self.redshift("""
-        from __spy__ import force_inline
-
-        @force_inline
-        def inc(x: i32) -> i32:
-            return x + 1
-
-        def foo() -> i32:
-            return inc(10)
-        """)
-        expected = """
-        def foo() -> i32:
-            x$0: i32 = 10
-            return x$0 + 1
-        """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected_unpretty, pretty=("no-inlined-call",))
 
     def test_force_inline_multiple_sites_unique_names(self):
         self.redshift("""
@@ -696,7 +769,7 @@ class TestDoppler:
         def foo(a: i32, b: i32) -> i32:
             return __block__(x$0: i32 = a$0; x$0 + 1) + __block__(x$1: i32 = b$0; x$1 + 1)
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inlined-call",))
 
     def test_force_inline_renames_DesgugaredStmt(self):
         # both foo and total have three locals: s, i, n
@@ -731,9 +804,10 @@ class TestDoppler:
                 s$1 = s$1 + i$1
             None
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inlined-call",))
 
     def test_force_inline_in_metafunc(self):
+        # check that if we return a @force_inline OpSpec, we inline it
         # see also test_force_inline.py:test_metafunc
         self.redshift("""
         from __spy__ import force_inline
@@ -754,7 +828,7 @@ class TestDoppler:
             x$0: i32 = 21
             return x$0 + x$0
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inlined-call",))
 
     def test_nested_force_inline(self):
         self.redshift("""
@@ -778,7 +852,7 @@ class TestDoppler:
             x$2: i32 = x$1 + 1
             return x$2 + 1
         """
-        self.assert_dump(expected, funcname="foo")
+        self.assert_dump(expected, funcname="foo", pretty=("no-inlined-call",))
 
     def test_pure_builtin_method(self):
         self.redshift("""

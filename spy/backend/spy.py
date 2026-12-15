@@ -41,18 +41,25 @@ Shortcuts:
 
 Rules and levels:
   -P1
-  name     plain names vs resolved nodes: e.g. `x` vs `LocalDirect(x)`
-  assign   plain assignments vs resolved nodes: e.g. `x = v` vs `AssignLocal(x := v)`
-  poison   the offending source text instead of `PoisonExpr(...)`
+  name         plain names vs resolved nodes: e.g. `x` vs `LocalDirect(x)`
+  assign       plain assignments vs resolved nodes: e.g. `x = v` vs `AssignLocal(x := v)`
+  poison       the offending source text instead of `PoisonExpr(...)`
 
   -P2
-  fqn      short names vs full FQNs: e.g. `i32` vs `builtins::i32`
-  op       operators vs function calls: e.g. `a + b` vs `operator::i32_add`(a, b)
-  raise    `raise E(...)` vs calls to `operator::raise`
+  fqn          short names vs full FQNs: e.g. `i32` vs `builtins::i32`
+  op           operators vs function calls: e.g. `a + b` vs `operator::i32_add`(a, b)
+  raise        `raise E(...)` vs calls to `operator::raise`
 
   -P3
-  for      `for` loops vs the `while` loops they are lowered to
-  aug      `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
+  inlined-call `f(x)` vs its inlined body
+
+  -P4
+  for          `for` loops vs the `while` loops they are lowered to
+  aug          `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
+  fstring      `f"{x}"` vs `__spy__::fstring(...)`
+  list         `[a, b]` vs `__spy__::list_literal(...)`
+  dict         `{a: b}` vs `__spy__::dict_literal(...)`
+  tuple        `(a, b)` vs the call to `tuple[...]::__make__`
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
@@ -66,7 +73,8 @@ PRETTY_LEVELS: list[list[str]] = [
     [],  # -P0
     ["name", "assign", "poison"],  # -P1
     ["fqn", "op", "raise"],  # -P2
-    ["for", "aug"],  # -P3
+    ["inlined-call"],  # -P3
+    ["for", "aug", "fstring", "list", "dict", "tuple"],  # -P4
 ]
 
 # sanity check that all rules are listed in PRETTY_LEVELS
@@ -417,11 +425,15 @@ class SPyBackend:
         This is safe only for stmts whose expr is the only thing which is evaluated by
         the stmt itsels, like StmtExpr, Return and Assign.
         """
-        while isinstance(expr, ast.BlockExpr):
-            for stmt in expr.body:
-                self.emit_stmt(stmt)
-            expr = expr.value
-        return expr
+        while True:
+            if isinstance(expr, ast.DesugaredExpr) and not self.is_pretty(expr.rule):
+                expr = expr.lowered
+            elif isinstance(expr, ast.BlockExpr):
+                for stmt in expr.body:
+                    self.emit_stmt(stmt)
+                expr = expr.value
+            else:
+                return expr
 
     def emit_stmt_Return(self, ret: ast.Return) -> None:
         value = self.emit_BlockExpr_inline_maybe(ret.value)
@@ -744,6 +756,37 @@ class SPyBackend:
         if unary.value.precedence < unary.precedence:
             v = f"({v})"
         return f"{unary.op}{v}"
+
+    def fmt_expr_DesugaredExpr(self, expr: ast.DesugaredExpr) -> str:
+        if self.is_pretty(expr.rule):
+            return self.fmt_expr(expr.surface.expr)
+        return self.fmt_expr(expr.lowered)
+
+    def fmt_expr_JoinedStr(self, fstring: ast.JoinedStr) -> str:
+        return 'f"' + self._fmt_fstring_body(fstring) + '"'
+
+    def _fmt_fstring_body(self, fstring: ast.JoinedStr) -> str:
+        parts: list[str] = []
+        for item in fstring.items:
+            if isinstance(item, ast.StrLiteral):
+                # repr() escapes the single quote if it picks `'` as the delimiter.
+                # We use `"`, so we swap the escaping.
+                r = repr(item.value)
+                text = r[1:-1]
+                if r[0] == "'":
+                    text = text.replace("\\'", "'").replace('"', '\\"')
+                parts.append(text.replace("{", "{{").replace("}", "}}"))
+            else:
+                parts.append(self._fmt_FormattedExpr(item))
+        return "".join(parts)
+
+    def _fmt_FormattedExpr(self, item: ast.FormattedExpr) -> str:
+        value = self.fmt_expr(item.value)
+        conversion = f"!{item.conversion}" if item.conversion else ""
+        spec = ""
+        if item.format_spec is not None:
+            spec = ":" + self._fmt_fstring_body(item.format_spec)
+        return "{" + value + conversion + spec + "}"
 
     def fmt_expr_BlockExpr(self, block: ast.BlockExpr) -> str:
         b = SPyBackend(self.vm, pretty_rules=self.pretty_rules)

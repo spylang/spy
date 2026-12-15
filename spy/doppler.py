@@ -46,12 +46,16 @@ TRIVIALLY_SIDE_EFFECT_FREE_EXPRS = IMMEDIATE_EXPRS + (
 
 
 def is_immediate(expr: ast.Expr) -> bool:
+    if isinstance(expr, ast.DesugaredExpr):
+        return is_immediate(expr.lowered)
     if isinstance(expr, ast.Tuple):
         return all(is_immediate(item) for item in expr.items)
     return isinstance(expr, IMMEDIATE_EXPRS)
 
 
 def is_trivially_side_effect_free(vm: "SPyVM", expr: ast.Expr) -> bool:
+    if isinstance(expr, ast.DesugaredExpr):
+        return is_trivially_side_effect_free(vm, expr.lowered)
     if isinstance(expr, ast.Tuple):
         return all(is_trivially_side_effect_free(vm, item) for item in expr.items)
     if isinstance(expr, ast.Call) and isinstance(expr.func, ast.FQNConst):
@@ -854,7 +858,20 @@ class DopplerFrame(ASTFrame):
 
         result = inline_call(self.vm, op, self._new_frameinfo, w_callee, real_args)
         self._new_locals_types_w.update(result.new_locals_types_w)
-        return result.block
+
+        # "inlined-call" pretty rule:
+        #   - surface: the call to the function which we inlined
+        #   - lowered: the inlined body
+        func = make_const(self.vm, op.loc, w_func)
+        w_T = result.block.w_T
+        surface = ast.Call(op.loc, func, real_args, w_T=w_T)
+        return ast.DesugaredExpr(
+            op.loc,
+            rule="inlined-call",
+            surface=ast.OpaqueExpr(surface),
+            lowered=result.block,
+            w_T=w_T,
+        )
 
     def _shift_opimpl_args(
         self, w_opimpl: W_OpImpl, orig_args: list[ast.Expr]
@@ -957,7 +974,16 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[tup]
         v_T = make_const(self.vm, tup.loc, wam.w_static_T)
         newitems_v = [self.shifted_expr[item] for item in tup.items]
-        return self.shift_opimpl(tup, w_opimpl, [v_T] + newitems_v, wam)
+        lowered = self.shift_opimpl(tup, w_opimpl, [v_T] + newitems_v, wam)
+        if wam.color == "blue":
+            return lowered
+        return ast.DesugaredExpr(
+            tup.loc,
+            rule="tuple",
+            surface=ast.OpaqueExpr(tup.replace(items=newitems_v)),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_Slice(self, op: ast.Slice, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]
@@ -996,6 +1022,45 @@ class DopplerFrame(ASTFrame):
         v_meth = self.shifted_expr[op.method]
         newargs_v = [self.shifted_expr[arg] for arg in op.args]
         return self.shift_opimpl(op, w_opimpl, [v_obj, v_meth] + newargs_v, wam)
+
+    def shift_expr_DesugaredExpr(
+        self, expr: ast.DesugaredExpr, wam: W_MetaArg
+    ) -> ast.Expr:
+        # Same as shift_stmt_DesugaredStmt: shift lowered as normal, and rebuild
+        # the surface around the shifted children.
+        new_lowered = self.shifted_expr[expr.lowered]
+        new_surface = magic_dispatch(self, "shift_surface", expr.surface.expr)
+        return expr.replace(
+            surface=ast.OpaqueExpr(new_surface),
+            lowered=new_lowered,
+            w_T=wam.w_static_T,
+        )
+
+    def shift_surface_List(self, surface: ast.List) -> ast.List:
+        return surface.replace(items=[self.shifted_expr[it] for it in surface.items])
+
+    def shift_surface_Dict(self, surface: ast.Dict) -> ast.Dict:
+        return surface.replace(
+            items=[
+                kv.replace(
+                    key=self.shifted_expr[kv.key], value=self.shifted_expr[kv.value]
+                )
+                for kv in surface.items
+            ]
+        )
+
+    def shift_surface_JoinedStr(self, surface: ast.JoinedStr) -> ast.JoinedStr:
+        new_items: list[ast.StrLiteral | ast.FormattedExpr] = []
+        for item in surface.items:
+            if isinstance(item, ast.FormattedExpr):
+                spec = item.format_spec
+                if spec is not None:
+                    spec = self.shift_surface_JoinedStr(spec)
+                item = item.replace(
+                    value=self.shifted_expr[item.value], format_spec=spec
+                )
+            new_items.append(item)
+        return surface.replace(items=new_items)
 
     def eval_expr_BlockExpr(self, block: ast.BlockExpr) -> W_MetaArg:
         # shift_stmt both evaluates and shifts each statement, so we store

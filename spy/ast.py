@@ -56,7 +56,15 @@ LoweringStage = typing.Literal[
 # selectively enabled/disabled by using --pretty on the CLI. They are a SUBSET of
 # backend.spy.PrettyRule.
 
-DesugaringRule = typing.Literal["for", "aug"]
+DesugaringRule = typing.Literal[
+    "for",
+    "aug",
+    "inlined-call",
+    "fstring",
+    "list",
+    "dict",
+    "tuple",
+]
 
 # --- Typed vs untyped ASTs ---
 #
@@ -1179,6 +1187,15 @@ class OpaqueStmt:
     stmt: Stmt
 
 
+@dataclass
+class OpaqueExpr:
+    """
+    Like OpaqueStmt, but for an Expr. Used by DesugaredExpr.
+    """
+
+    expr: Expr
+
+
 @astnode("<= redshifted")
 class DesugaredStmt(Stmt):
     """
@@ -1192,6 +1209,25 @@ class DesugaredStmt(Stmt):
     rule: DesugaringRule
     surface: OpaqueStmt
     lowered: list[Stmt]
+
+
+@astnode("<= redshifted")
+class DesugaredExpr(Expr):
+    """
+    An expr which can be pretty printed. It is the Expr version of DesugaredStmt.
+
+    `rule` says which desugaring rule it applies (e.g. "inlined-call").
+    `surface` keeps the pretty version.
+    `lowered` is the expr which is actually evaluated. Its type is the type of the
+    DesugaredExpr.
+    """
+
+    # XXX: 100 is fine for many nodes but not generally correct. We should use the
+    # precedence of surface/lowered as soon as we have a failing test
+    precedence = 100
+    rule: DesugaringRule
+    surface: OpaqueExpr
+    lowered: Expr
 
 
 @astnode

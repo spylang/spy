@@ -63,7 +63,9 @@ def rename_syms(
             return value
         elif isinstance(value, ast.OpaqueStmt):
             return ast.OpaqueStmt(visit(value.stmt, memo_write, memo_read))
-        elif isinstance(value, ast.DesugaredStmt):
+        elif isinstance(value, ast.OpaqueExpr):
+            return ast.OpaqueExpr(visit(value.expr, memo_write, memo_read))
+        elif isinstance(value, (ast.DesugaredStmt, ast.DesugaredExpr)):
             # value.surface might contain references to nodes presents in
             # value.lowered. We must ensure to keep the sharing:
             #   1. visit lowered and record the new nodes
@@ -73,10 +75,10 @@ def rename_syms(
             memo: Memo = {}
             lowered = visit(value.lowered, memo_write=memo)
             surface = visit(value.surface, memo_read=memo)
-            new_stmt = value.replace(surface=surface, lowered=lowered)
+            new_node = value.replace(surface=surface, lowered=lowered)
             if memo_write is not None:
-                memo_write[value] = new_stmt
-            return new_stmt
+                memo_write[value] = new_node
+            return new_node
         elif isinstance(value, ast.Node):
             if isinstance(value, ast.Block) and value.scope is not None:
                 # Block.body comes before Block.scope: clone the scope first, else the
