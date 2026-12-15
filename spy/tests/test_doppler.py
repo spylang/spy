@@ -778,6 +778,30 @@ class TestDoppler:
         """
         self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
 
+    def test_metafunc_type_call(self):
+        # the callee is a type, but `type.__call__` is a metafunc
+        src = """
+        @struct
+        class P:
+            x: i32
+            y: i32
+
+        def foo(a: i32) -> P:
+            return P(a, a + (1 + 2))
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(a: i32) -> `test::P`:
+            return `test::P`(a$0, a$0 + 3)
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_call = """
+        def foo(a: i32) -> `test::P`:
+            return `test::P::__make__`(a$0, a$0 + 3)
+        """
+        self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
+
     def test_force_inline_multiple_sites_unique_names(self):
         self.redshift("""
         from __spy__ import force_inline

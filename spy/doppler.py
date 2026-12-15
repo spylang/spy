@@ -1013,29 +1013,22 @@ class DopplerFrame(ASTFrame):
             return self.shift_opimpl(call, w_opimpl, newargs, wam)
 
         lowered = self.shift_opimpl(call, w_opimpl, [newfunc] + newargs, wam)
-        if self.is_metafunc_const(newfunc):
-            # `call` was a call to a `@blue.metafunc`, let's resugar it:
-            #   - surface: `print(x)`
-            #   - lowered: `_print::println[i32](x)`
-            surface = call.replace(func=newfunc, args=newargs, w_T=wam.w_static_T)
-            return ast.DesugaredExpr(
-                call.loc,
-                rule="metafunc",
-                surface=ast.OpaqueExpr(surface),
-                lowered=lowered,
-                w_T=wam.w_static_T,
-            )
-        else:
-            # this is a plain call to something which is not a metafunc; common cases
-            # are W_BuiltinFunc, W_ASTFunc and W_Type. Just keep the lowered version
+        if w_opimpl.is_direct_call:
+            # A plain call to a function: nothing to resugar
             return lowered
 
-    def is_metafunc_const(self, expr: ast.Expr) -> bool:
-        if isinstance(expr, ast.FQNConst):
-            w_obj = self.vm.lookup_global(expr.fqn)
-        else:
-            return False
-        return isinstance(w_obj, W_Func) and w_obj.w_functype.kind == "metafunc"
+        # if it's not a direct call, the opimpl is the result of calling a metafunc.
+        # Let's resugar it:
+        #   - surface: `print(x)`
+        #   - lowered: `_print::println[i32](x)`
+        surface = call.replace(func=newfunc, args=newargs, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            call.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_CallMethod(self, op: ast.CallMethod, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]
