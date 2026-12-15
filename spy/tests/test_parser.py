@@ -1181,7 +1181,7 @@ class TestParser:
 
     def test_float_literals(self):
         # a bare float is a plain f64; an explicitly-prefixed f32 becomes a
-        # c_float. f32(x) is not a literal and stays a Call.
+        # float32. f32(x) is not a literal and stays a Call.
         mod = self.parse("""
         def foo() -> None:
             1.5
@@ -1213,7 +1213,7 @@ class TestParser:
                     value=Literal(value=-1.5),
                 ),
                 StmtExpr(
-                    value=Literal(value=c_float(3.5)),
+                    value=Literal(value=float32(3.5)),
                 ),
                 StmtExpr(
                     value=Call(

@@ -1,6 +1,6 @@
-from ctypes import c_float as float32
 from typing import TYPE_CHECKING, Any
 
+from spy.vm.float32 import float32
 from spy.vm.object import W_Object
 from spy.vm.primitive import W_F32, W_Bool
 
