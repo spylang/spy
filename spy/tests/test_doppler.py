@@ -948,6 +948,24 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
+    def test_metafunc_setitem(self):
+        src = """
+        def foo(l: list[i32], i: i32) -> None:
+            l[i + (1 + 2)] = i + (1 + 2)
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(l: `list[i32]`, i: i32) -> None:
+            l$0[i$0 + 3] = i$0 + 3
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(l: `list[i32]`, i: i32) -> None:
+            `list[i32]::_setitem_int`(l$0, i$0 + 3, i$0 + 3)
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
+
     def test_precedence_of_desugared_expr(self):
         src = """
         def foo(a: i32, b: i32, c: i32, s: str) -> i32:
