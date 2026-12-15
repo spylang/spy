@@ -995,7 +995,18 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[op]
         v = self.shifted_expr[op.value]
         args = [self.shifted_expr[arg] for arg in op.args]
-        return self.shift_opimpl(op, w_opimpl, [v] + args, wam)
+        # DesugaredExpr:
+        #   - surface: l[i]
+        #   - lowered: `_list[i32]::_getitem_int`(l, i)
+        lowered = self.shift_opimpl(op, w_opimpl, [v] + args, wam)
+        surface = op.replace(value=v, args=args, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            op.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_GetAttr(self, op: ast.GetAttr, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]

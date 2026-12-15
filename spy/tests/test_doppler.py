@@ -198,7 +198,9 @@ class TestDoppler:
             _$a$0: i32 = 2
             `list[i32]::_setitem_int`(_$t$0, _$a$0, `list[i32]::_getitem_int`(_$t$0, _$a$0) + 3)
         """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
+        self.assert_dump(
+            expected_unpretty, funcname="foo", pretty=("no-aug", "no-metafunc")
+        )
 
     def test_fstring_resugared(self):
         # (1 + 2) and (3 + 4) must be shown redshifted
@@ -803,6 +805,25 @@ class TestDoppler:
             return `test::P::__make__`(a$0, a$0 + 3)
         """
         self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
+
+    def test_metafunc_getitem(self):
+        src = """
+        def foo(l: list[i32], i: i32) -> i32:
+            return l[i + (1 + 2)]
+        """
+        self.redshift(src)
+
+        expected_pretty = """
+        def foo(l: `list[i32]`, i: i32) -> i32:
+            return l$0[i$0 + 3]
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(l: `list[i32]`, i: i32) -> i32:
+            return `list[i32]::_getitem_int`(l$0, i$0 + 3)
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
     def test_force_inline_multiple_sites_unique_names(self):
         self.redshift("""

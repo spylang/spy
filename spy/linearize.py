@@ -232,11 +232,16 @@ class Linearizer:
         return [stmt.replace(value=new_value)]
 
     def rewrite_stmt_VarDef(self, vardef: ast.VarDef) -> list[ast.Stmt]:
+        to_spill = self.mark_to_spill([vardef.type])
+        assert not to_spill  # the type is blue, never spilled
+        new_type = self.rewrite_expr(vardef.type, to_spill)
         if vardef.value is None:
-            return [vardef]
-        to_spill = self.mark_to_spill([vardef.value])
-        new_value = self.rewrite_expr(vardef.value, to_spill)
-        return [vardef.replace(value=new_value)]
+            new_vardef = vardef.replace(type=new_type)
+        else:
+            to_spill = self.mark_to_spill([vardef.value])
+            new_value = self.rewrite_expr(vardef.value, to_spill)
+            new_vardef = vardef.replace(type=new_type, value=new_value)
+        return [new_vardef]
 
     def rewrite_stmt_AssignLocal(self, assign: ast.AssignLocal) -> list[ast.Stmt]:
         to_spill = self.mark_to_spill([assign.expr.value])
