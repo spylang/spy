@@ -114,7 +114,7 @@ class TestDoppler:
         expected_pretty = """
         def foo() -> i32:
             s$0: i32 = 0
-            for i$0 in `range::__make__`(0, 3, 1):
+            for i$0 in range(3):
                 s$0 = s$0 + 3
             return s$0
         """
@@ -123,7 +123,7 @@ class TestDoppler:
         expected_unpretty = """
         def foo() -> i32:
             s$0: i32 = 0
-            tmp$0: range = `range::__make__`(0, 3, 1)
+            tmp$0: range = range(3)
             _$iter$0: `_range::range_iterator` = `range::__fastiter__`(`range::__make__`(0, 3, 1))
             while `_range::range_iterator::__continue_iteration__`(_$iter$0):
                 i$0: i32 = `_range::range_iterator::__item__`(_$iter$0)
@@ -317,20 +317,22 @@ class TestDoppler:
             return y
 
         """)
+
         expected = """
         def call_and() -> bool:
             tmp$0: i32 = `test::f`()
             tmp$1: bool = True
             return True
         """
-        self.assert_dump(expected, funcname="call_and")
+        self.assert_dump(expected, funcname="call_and", pretty=("no-metafunc",))
+
         expected = """
         def call_or() -> bool:
             tmp$0: i32 = `test::f`()
             tmp$1: bool = True
             return True
         """
-        self.assert_dump(expected, funcname="call_or")
+        self.assert_dump(expected, funcname="call_or", pretty=("no-metafunc",))
 
     def test_assignexpr_argument_is_not_folded(self):
         self.redshift("""
@@ -848,7 +850,7 @@ class TestDoppler:
             n$0: i32 = 102
             n$1: i32 = 4
             s$1: i32 = 0
-            for i$1 in `range::__new__::impl1#1`(n$1):
+            for i$1 in range(n$1):
                 s$1 = s$1 + i$1
             None
         """
@@ -911,13 +913,11 @@ class TestDoppler:
         def foo() -> str:
             return str(True)
         """)
-        self.assert_dump(
-            """
+        expected = """
         def foo() -> str:
             return 'True'
-        """,
-            funcname="foo",
-        )
+        """
+        self.assert_dump(expected, funcname="foo", pretty=("no-metafunc",))
 
     def test_residual_type_conversion(self):
         src = """
