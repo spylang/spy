@@ -104,26 +104,28 @@ class TestDoppler:
         # loop. However, we want to make sure that we show the redshifted inner body (as
         # opposed to the original one). In this example, (1 + 2) is redshifted to 3.
         src = """
-        def foo() -> i32:
+        from _testing_helpers import Dummy
+
+        def foo(d: Dummy) -> i32:
             var s: i32 = 0
-            for i in range(1 + 2):
+            for i in d.repeat(1 + 2):
                 s = s + (1 + 2)
             return s
         """
         self.redshift(src)
         expected_pretty = """
-        def foo() -> i32:
+        def foo(d: `_testing_helpers::Dummy`) -> i32:
             s$0: i32 = 0
-            for i$0 in `range::__make__`(0, 3, 1):
+            for i$0 in d$0.repeat(3):
                 s$0 = s$0 + 3
             return s$0
         """
         self.assert_dump(expected_pretty)
 
         expected_unpretty = """
-        def foo() -> i32:
+        def foo(d: `_testing_helpers::Dummy`) -> i32:
             s$0: i32 = 0
-            _$iter$0: `_range::range_iterator` = `range::__make__`(0, 3, 1).__fastiter__()
+            _$iter$0: `_testing_helpers::DummyIterator` = d$0.repeat(3).__fastiter__()
             while _$iter$0.__continue_iteration__():
                 i$0: i32 = _$iter$0.__item__()
                 _$iter$0 = _$iter$0.__next__()
@@ -183,21 +185,23 @@ class TestDoppler:
 
     def test_augsetitem_resugared(self):
         src = """
-        def foo(lst: list[i32]) -> None:
-            lst[1 + 1] += 1 + 2
+        from _testing_helpers import Dummy
+
+        def foo(d: Dummy) -> None:
+            d[1 + 1] += 1 + 2
         """
         self.redshift(src)
         expected_pretty = """
-        def foo(lst: `list[i32]`) -> None:
-            lst$0[2] += 3
+        def foo(d: `_testing_helpers::Dummy`) -> None:
+            d$0[2] += 3
         """
         self.assert_dump(expected_pretty, funcname="foo")
 
         expected_unpretty = """
-        def foo(lst: `list[i32]`) -> None:
-            _$t$0: `list[i32]` = lst$0
+        def foo(d: `_testing_helpers::Dummy`) -> None:
+            _$t$0: `_testing_helpers::Dummy` = d$0
             _$a$0: i32 = 2
-            `list[i32]::_setitem_int`(_$t$0, _$a$0, `list[i32]::_getitem_int`(_$t$0, _$a$0) + 3)
+            `_testing_helpers::Dummy::__setitem__`(_$t$0, _$a$0, `_testing_helpers::Dummy::__getitem__`(_$t$0, _$a$0) + 3)
         """
         self.assert_dump(
             expected_unpretty, funcname="foo", pretty=("no-aug", "no-metafunc")
@@ -565,17 +569,17 @@ class TestDoppler:
 
         def foo() -> None:
             x = add(i32)(1, 2)
-            y = add(str)("a", "b")
+            y = add(f64)(1.0, 2.0)
         """)
         self.assert_dump("""
         def foo() -> None:
             x$0: i32 = `test::add[i32]::impl`(1, 2)
-            y$0: str = `test::add[str]::impl`('a', 'b')
+            y$0: f64 = `test::add[f64]::impl`(1.0, 2.0)
 
         def `test::add[i32]::impl`(x: i32, y: i32) -> i32:
             return x$0 + y$0
 
-        def `test::add[str]::impl`(x: str, y: str) -> str:
+        def `test::add[f64]::impl`(x: f64, y: f64) -> f64:
             return x$0 + y$0
         """)
 
@@ -809,20 +813,22 @@ class TestDoppler:
 
     def test_metafunc_getitem(self):
         src = """
-        def foo(l: list[i32], i: i32) -> i32:
-            return l[i + (1 + 2)]
+        from _testing_helpers import Dummy
+
+        def foo(d: Dummy, i: i32) -> i32:
+            return d[i + (1 + 2)]
         """
         self.redshift(src)
 
         expected_pretty = """
-        def foo(l: `list[i32]`, i: i32) -> i32:
-            return l$0[i$0 + 3]
+        def foo(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return d$0[i$0 + 3]
         """
         self.assert_dump(expected_pretty, funcname="foo")
 
         expected_unpretty = """
-        def foo(l: `list[i32]`, i: i32) -> i32:
-            return `list[i32]::_getitem_int`(l$0, i$0 + 3)
+        def foo(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return `_testing_helpers::Dummy::__getitem__`(d$0, i$0 + 3)
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
@@ -851,37 +857,41 @@ class TestDoppler:
 
     def test_metafunc_callmethod(self):
         src = """
-        def foo(s: str) -> i32:
-            return s.find("a" + "b") + (1 + 2)
+        from _testing_helpers import Dummy
+
+        def foo(d: Dummy, i: i32) -> i32:
+            return d.get(i + (1 + 2)) + (1 + 2)
         """
         self.redshift(src)
         expected_pretty = """
-        def foo(s: str) -> i32:
-            return s$0.find('ab') + 3
+        def foo(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return d$0.get(i$0 + 3) + 3
         """
         self.assert_dump(expected_pretty, funcname="foo")
 
         expected_unpretty = """
-        def foo(s: str) -> i32:
-            return `_str::_find_1`(s$0, 'ab') + 3
+        def foo(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return `_testing_helpers::Dummy::get`(d$0, i$0 + 3) + 3
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
     def test_metafunc_binop(self):
         src = """
-        def foo(s: str, a: i32) -> str:
-            return s + str(a + (1 + 2))
+        from _testing_helpers import Dummy
+
+        def foo(a: Dummy, b: Dummy) -> Dummy:
+            return a + b
         """
         self.redshift(src)
         expected_pretty = """
-        def foo(s: str, a: i32) -> str:
-            return s$0 + str(a$0 + 3)
+        def foo(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return a$0 + b$0
         """
         self.assert_dump(expected_pretty, funcname="foo")
 
         expected_unpretty = """
-        def foo(s: str, a: i32) -> str:
-            return `_str::methods::__add__`(s$0, `i32::__str__`(a$0 + 3))
+        def foo(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return `_testing_helpers::Dummy::__add__`(a$0, b$0)
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
@@ -950,19 +960,21 @@ class TestDoppler:
 
     def test_metafunc_setitem(self):
         src = """
-        def foo(l: list[i32], i: i32) -> None:
-            l[i + (1 + 2)] = i + (1 + 2)
+        from _testing_helpers import Dummy
+
+        def foo(d: Dummy, i: i32) -> None:
+            d[i + (1 + 2)] = i + (1 + 2)
         """
         self.redshift(src)
         expected_pretty = """
-        def foo(l: `list[i32]`, i: i32) -> None:
-            l$0[i$0 + 3] = i$0 + 3
+        def foo(d: `_testing_helpers::Dummy`, i: i32) -> None:
+            d$0[i$0 + 3] = i$0 + 3
         """
         self.assert_dump(expected_pretty, funcname="foo")
 
         expected_unpretty = """
-        def foo(l: `list[i32]`, i: i32) -> None:
-            `list[i32]::_setitem_int`(l$0, i$0 + 3, i$0 + 3)
+        def foo(d: `_testing_helpers::Dummy`, i: i32) -> None:
+            `_testing_helpers::Dummy::__setitem__`(d$0, i$0 + 3, i$0 + 3)
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
@@ -992,24 +1004,26 @@ class TestDoppler:
 
     def test_precedence_of_desugared_expr(self):
         src = """
-        def foo(a: i32, b: i32, c: i32, s: str) -> i32:
+        from _testing_helpers import Dummy
+
+        def foo(a: i32, b: i32, c: i32, d: Dummy) -> i32:
             x = a * (b + c)
-            y = s + (s + s)
+            y = d + (d + d)
             return x
         """
         self.redshift(src)
         expected_pretty = """
-        def foo(a: i32, b: i32, c: i32, s: str) -> i32:
+        def foo(a: i32, b: i32, c: i32, d: `_testing_helpers::Dummy`) -> i32:
             x$0: i32 = a$0 * (b$0 + c$0)
-            y$0: str = s$0 + (s$0 + s$0)
+            y$0: `_testing_helpers::Dummy` = d$0 + (d$0 + d$0)
             return x$0
         """
         self.assert_dump(expected_pretty, funcname="foo")
 
         expected_call = """
-        def foo(a: i32, b: i32, c: i32, s: str) -> i32:
+        def foo(a: i32, b: i32, c: i32, d: `_testing_helpers::Dummy`) -> i32:
             x$0: i32 = a$0 * (b$0 + c$0)
-            y$0: str = `_str::methods::__add__`(s$0, `_str::methods::__add__`(s$0, s$0))
+            y$0: `_testing_helpers::Dummy` = `_testing_helpers::Dummy::__add__`(d$0, `_testing_helpers::Dummy::__add__`(d$0, d$0))
             return x$0
         """
         self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
@@ -1040,27 +1054,29 @@ class TestDoppler:
         # See the comment about "memo mechanism" in rename_syms.
         self.redshift("""
         from __spy__ import force_inline
+        from _testing_helpers import Dummy
 
         @force_inline
-        def total(n: i32) -> None:
+        def total(d: Dummy, n: i32) -> None:
             var s: i32 = 0
-            for i in range(n):
+            for i in d.repeat(n):
                 s = s + i
 
-        def foo() -> None:
+        def foo(d: Dummy) -> None:
             var s: i32 = 100
             var i: i32 = 101
             var n: i32 = 102
-            total(4)
+            total(d, 4)
         """)
         expected = """
-        def foo() -> None:
+        def foo(d: `_testing_helpers::Dummy`) -> None:
             s$0: i32 = 100
             i$0: i32 = 101
             n$0: i32 = 102
+            d$1: `_testing_helpers::Dummy` = d$0
             n$1: i32 = 4
             s$1: i32 = 0
-            for i$1 in range(n$1):
+            for i$1 in d$1.repeat(n$1):
                 s$1 = s$1 + i$1
             None
         """
