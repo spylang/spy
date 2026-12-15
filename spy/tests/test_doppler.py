@@ -178,7 +178,9 @@ class TestDoppler:
             _$t$0: `unsafe::raw_ptr[test::Box]` = b$0
             `unsafe::ptr_setfield[i32]::impl`(_$t$0, 'value', 0, `unsafe::ptr_getfield[i32]::byval`(_$t$0, 'value', 0) + 3)
         """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
+        self.assert_dump(
+            expected_unpretty, funcname="foo", pretty=("no-aug", "no-metafunc")
+        )
 
     def test_augsetitem_resugared(self):
         src = """
@@ -822,6 +824,29 @@ class TestDoppler:
         expected_unpretty = """
         def foo(l: `list[i32]`, i: i32) -> i32:
             return `list[i32]::_getitem_int`(l$0, i$0 + 3)
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
+
+    def test_metafunc_getattr(self):
+        src = """
+        @struct
+        class P:
+            x: i32
+            y: i32
+
+        def foo(p: P) -> i32:
+            return p.x + (1 + 2)
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(p: `test::P`) -> i32:
+            return p$0.x + 3
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(p: `test::P`) -> i32:
+            return `test::P::__get_x__`(p$0) + 3
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
