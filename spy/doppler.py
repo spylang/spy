@@ -975,8 +975,6 @@ class DopplerFrame(ASTFrame):
         v_T = make_const(self.vm, tup.loc, wam.w_static_T)
         newitems_v = [self.shifted_expr[item] for item in tup.items]
         lowered = self.shift_opimpl(tup, w_opimpl, [v_T] + newitems_v, wam)
-        if wam.color == "blue":
-            return lowered
         return ast.DesugaredExpr(
             tup.loc,
             rule="tuple",
