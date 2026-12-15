@@ -66,6 +66,10 @@ class Dumper(TextBuilder):
             # we don't show the Block node in dumps, to simplify the output. A block is
             # rendered as a statement list
             self.dump_list(obj.body)
+        elif isinstance(obj, spy.ast.OpaqueExpr):
+            self.dump_anything(obj.expr)
+        elif isinstance(obj, spy.ast.OpaqueStmt):
+            self.dump_anything(obj.stmt)
         elif isinstance(obj, spy.ast.Node):
             self.dump_spy_node(obj)
         elif isinstance(obj, py_ast.AST):
@@ -101,7 +105,15 @@ class Dumper(TextBuilder):
     ) -> None:
         def is_complex(obj: Any) -> bool:
             return isinstance(
-                obj, (spy.ast.Node, py_ast.AST, list, Symbol)
+                obj,
+                (
+                    spy.ast.Node,
+                    spy.ast.OpaqueExpr,
+                    spy.ast.OpaqueStmt,
+                    py_ast.AST,
+                    list,
+                    Symbol,
+                ),
             ) and not isinstance(obj, py_ast.expr_context)
 
         values = [getattr(node, field) for field in fields]
