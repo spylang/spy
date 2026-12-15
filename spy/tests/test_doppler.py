@@ -885,6 +885,24 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
+    def test_metafunc_cmpop(self):
+        src = """
+        def foo(s: str, a: i32) -> bool:
+            return s == str(a + (1 + 2))
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(s: str, a: i32) -> bool:
+            return s$0 == str(a$0 + 3)
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(s: str, a: i32) -> bool:
+            return `operator::str_eq`(s$0, `i32::__str__`(a$0 + 3))
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
+
     def test_precedence_of_desugared_expr(self):
         src = """
         def foo(a: i32, b: i32, c: i32, s: str) -> i32:
