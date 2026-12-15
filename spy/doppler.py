@@ -406,7 +406,18 @@ class DopplerFrame(ASTFrame):
         v_attr = self.shifted_expr[node.attr]
         v_value = self.shifted_expr[node.value]
         call = self.shift_opimpl(node, w_opimpl, [v_target, v_attr, v_value])
-        return [ast.StmtExpr(node.loc, call)]
+        # DesugaredStmt:
+        #   - surface: a.x = 1
+        #   - lowered: setx(a, 1)
+        surface = node.replace(target=v_target, value=v_value)
+        return [
+            ast.DesugaredStmt(
+                node.loc,
+                rule="metafunc",
+                surface=ast.OpaqueStmt(surface),
+                lowered=[ast.StmtExpr(node.loc, call)],
+            )
+        ]
 
     def shift_stmt_SetItem(self, node: ast.SetItem) -> list[ast.Stmt]:
         self.exec_stmt(node)
