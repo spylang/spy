@@ -576,7 +576,7 @@ class TestDoppler:
             return x$0 + y$0
 
         def `test::add[str]::impl`(x: str, y: str) -> str:
-            return `_str::methods::__add__`(x$0, y$0)
+            return x$0 + y$0
         """)
 
     def test_store_outer_var(self):
@@ -864,6 +864,24 @@ class TestDoppler:
         expected_unpretty = """
         def foo(s: str) -> i32:
             return `_str::_find_1`(s$0, 'ab') + 3
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
+
+    def test_metafunc_binop(self):
+        src = """
+        def foo(s: str, a: i32) -> str:
+            return s + str(a + (1 + 2))
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(s: str, a: i32) -> str:
+            return s$0 + str(a$0 + 3)
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(s: str, a: i32) -> str:
+            return `_str::methods::__add__`(s$0, `i32::__str__`(a$0 + 3))
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 

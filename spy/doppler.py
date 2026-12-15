@@ -434,7 +434,7 @@ class DopplerFrame(ASTFrame):
         # shift the lowered part as normal
         new_lowered = self.shift_body(stmt.lowered)
 
-        # shift the surface:  want to preserve the structure, but replace inner stmts
+        # shift the surface: we want to preserve the structure, but replace inner stmts
         # and exprs with their shifted versions. This way we can show e.g. a "for" loop
         # with a redshifted body.
         surface = stmt.surface.stmt
@@ -724,8 +724,14 @@ class DopplerFrame(ASTFrame):
             # to re-wrap them.
             while wam.color == "blue" and isinstance(res, ast.DesugaredExpr):
                 res = res.lowered
-            # record the color of the SHIFTED expression
-            self.record_node_color(res, wam.color)
+
+            # record the color of the SHIFTED expression, plus any DesugaredExpr which
+            # belongs to it
+            node = res
+            self.record_node_color(node, wam.color)
+            while isinstance(node, ast.DesugaredExpr):
+                node = node.lowered
+                self.record_node_color(node, wam.color)
             return res
 
     def shift_blue_op(
@@ -949,7 +955,18 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[binop]
         l = self.shifted_expr[binop.left]
         r = self.shifted_expr[binop.right]
-        return self.shift_opimpl(binop, w_opimpl, [l, r], wam)
+        # DesugaredExpr:
+        #   - surface: a + b
+        #   - lowered: operator::i32_add(a, b)
+        surface = binop.replace(left=l, right=r, w_T=wam.w_static_T)
+        lowered = self.shift_opimpl(binop, w_opimpl, [l, r], wam)
+        return ast.DesugaredExpr(
+            binop.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_CmpOp(self, op: ast.CmpOp, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]
