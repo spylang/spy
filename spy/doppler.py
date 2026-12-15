@@ -718,6 +718,12 @@ class DopplerFrame(ASTFrame):
             return make_const(self.vm, expr.loc, wam.w_val)
         else:
             res = magic_dispatch(self, "shift_expr", expr, wam)
+
+            # remove sugar from blue values: we want to see the folded result (e.g. `3`
+            # instead of `1 + 2`). In the future, we might introduce a new pretty rule
+            # to re-wrap them.
+            while wam.color == "blue" and isinstance(res, ast.DesugaredExpr):
+                res = res.lowered
             # record the color of the SHIFTED expression
             self.record_node_color(res, wam.color)
             return res
