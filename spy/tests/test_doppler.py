@@ -885,6 +885,30 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
+    def test_precedence_of_desugared_expr(self):
+        src = """
+        def foo(a: i32, b: i32, c: i32, s: str) -> i32:
+            x = a * (b + c)
+            y = s + (s + s)
+            return x
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(a: i32, b: i32, c: i32, s: str) -> i32:
+            x$0: i32 = a$0 * (b$0 + c$0)
+            y$0: str = s$0 + (s$0 + s$0)
+            return x$0
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_call = """
+        def foo(a: i32, b: i32, c: i32, s: str) -> i32:
+            x$0: i32 = a$0 * (b$0 + c$0)
+            y$0: str = `_str::methods::__add__`(s$0, `_str::methods::__add__`(s$0, s$0))
+            return x$0
+        """
+        self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
+
     def test_force_inline_multiple_sites_unique_names(self):
         self.redshift("""
         from __spy__ import force_inline

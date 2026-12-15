@@ -309,6 +309,26 @@ class SPyBackend:
             and (expr.func.fqn in self.FQN2BinOp or expr.func.fqn in self.FQN2CmpOp)
         )
 
+    def precedence_of(self, expr: ast.Expr) -> int:
+        """
+        Return the precedence of the expr.
+
+        For most nodes, it's enough to read `expr.precedence`, but for DesugaredExpr the
+        actual precedence depends on whether the corresponding pretty rule is active or
+        not.  That's why this value belongs here (where we know the state of the pretty
+        rules) instead of on ast.DesugaredExpr.
+
+        For example, you might have a DesugaredExpr which is printed as either `a + b`
+        or `operator::i32_add(a, b)`: the precedence changes in the two cases.
+        """
+        if isinstance(expr, ast.DesugaredExpr):
+            if self.is_pretty(expr.rule):
+                return self.precedence_of(expr.surface.expr)
+            return self.precedence_of(expr.lowered)
+        if self.is_pretty("op") and self.is_operator_call(expr):
+            return self.xform_call_binop(expr).precedence
+        return expr.precedence
+
     def xform_call_binop(self, call: ast.Call) -> ast.Expr:
         """
         Convert an operator::* call into the equivalent BinOp/CmpOp.
@@ -715,49 +735,51 @@ class SPyBackend:
     def fmt_expr_BinOp(self, binop: ast.BinOp) -> str:
         l = self.fmt_expr(binop.left)
         r = self.fmt_expr(binop.right)
+        lprec = self.precedence_of(binop.left)
+        rprec = self.precedence_of(binop.right)
         # a same-precedence operand on the side opposite the associativity
         # would be regrouped if we printed it without parens (e.g. `a - (b - c)`
         # must not become `a - b - c`), so we parenthesize it.
-        if binop.left.precedence < binop.precedence:
+        if lprec < binop.precedence:
             l = f"({l})"
-        elif binop.left.precedence == binop.precedence and binop.associativity == "R":
+        elif lprec == binop.precedence and binop.associativity == "R":
             l = f"({l})"
-        if binop.right.precedence < binop.precedence:
+        if rprec < binop.precedence:
             r = f"({r})"
-        elif binop.right.precedence == binop.precedence and binop.associativity == "L":
+        elif rprec == binop.precedence and binop.associativity == "L":
             r = f"({r})"
         return f"{l} {binop.op} {r}"
 
     def fmt_expr_CmpOp(self, op: ast.CmpOp) -> str:
         l = self.fmt_expr(op.left)
         r = self.fmt_expr(op.right)
-        if op.left.precedence < op.precedence:
+        if self.precedence_of(op.left) < op.precedence:
             l = f"({l})"
-        if op.right.precedence < op.precedence:
+        if self.precedence_of(op.right) < op.precedence:
             r = f"({r})"
         return f"{l} {op.op} {r}"
 
     def fmt_expr_And(self, op: ast.And) -> str:
         l = self.fmt_expr(op.left)
         r = self.fmt_expr(op.right)
-        if op.left.precedence < op.precedence:
+        if self.precedence_of(op.left) < op.precedence:
             l = f"({l})"
-        if op.right.precedence < op.precedence:
+        if self.precedence_of(op.right) < op.precedence:
             r = f"({r})"
         return f"{l} and {r}"
 
     def fmt_expr_Or(self, op: ast.Or) -> str:
         l = self.fmt_expr(op.left)
         r = self.fmt_expr(op.right)
-        if op.left.precedence < op.precedence:
+        if self.precedence_of(op.left) < op.precedence:
             l = f"({l})"
-        if op.right.precedence < op.precedence:
+        if self.precedence_of(op.right) < op.precedence:
             r = f"({r})"
         return f"{l} or {r}"
 
     def fmt_expr_UnaryOp(self, unary: ast.UnaryOp) -> str:
         v = self.fmt_expr(unary.value)
-        if unary.value.precedence < unary.precedence:
+        if self.precedence_of(unary.value) < unary.precedence:
             v = f"({v})"
         return f"{unary.op}{v}"
 
@@ -825,7 +847,7 @@ class SPyBackend:
         self, target: str, value_expr: ast.Expr, precedence: int
     ) -> str:
         value = self.fmt_expr(value_expr)
-        if value_expr.precedence < precedence:
+        if self.precedence_of(value_expr) < precedence:
             value = f"({value})"
         return f"{target} := {value}"
 
