@@ -903,6 +903,24 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
+    def test_metafunc_unaryop(self):
+        src = """
+        def foo(a: i32) -> i32:
+            return -(a + (1 + 2))
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(a: i32) -> i32:
+            return -(a$0 + 3)
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(a: i32) -> i32:
+            return `operator::i32_neg`(a$0 + 3)
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
+
     def test_precedence_of_desugared_expr(self):
         src = """
         def foo(a: i32, b: i32, c: i32, s: str) -> i32:

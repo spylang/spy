@@ -1002,7 +1002,18 @@ class DopplerFrame(ASTFrame):
     def shift_expr_UnaryOp(self, unop: ast.UnaryOp, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[unop]
         v = self.shifted_expr[unop.value]
-        return self.shift_opimpl(unop, w_opimpl, [v], wam)
+        # DesugaredExpr:
+        #   - surface: -x
+        #   - lowered: operator::i32_neg(x)
+        lowered = self.shift_opimpl(unop, w_opimpl, [v], wam)
+        surface = unop.replace(value=v, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            unop.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_Tuple(self, tup: ast.Tuple, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[tup]
