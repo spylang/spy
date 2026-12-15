@@ -1077,9 +1077,10 @@ class DopplerFrame(ASTFrame):
 
         if self.special_calls.get(call) in ("getattr", "hasattr", "setattr"):
             # see also the corresponding code in ASTFrame.eval_expr_Call.
-            return self.shift_opimpl(call, w_opimpl, newargs, wam)
+            lowered = self.shift_opimpl(call, w_opimpl, newargs, wam)
+        else:
+            lowered = self.shift_opimpl(call, w_opimpl, [newfunc] + newargs, wam)
 
-        lowered = self.shift_opimpl(call, w_opimpl, [newfunc] + newargs, wam)
         if w_opimpl.is_direct_call:
             # A plain call to a function: nothing to resugar
             return lowered
