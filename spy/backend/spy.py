@@ -54,6 +54,9 @@ Rules and levels:
   inlined-call `f(x)` vs its inlined body
 
   -P4
+  metafunc     `f(x)` vs the call chosen by the metafunc `f`, e.g. `print(x)` vs `println[i32](x)`
+
+  -P5
   for          `for` loops vs the `while` loops they are lowered to
   aug          `x += v` vs `x = x + v`, and the same for `a.x += v` and `a[i] += v`
   fstring      `f"{x}"` vs `__spy__::fstring(...)`
@@ -74,7 +77,8 @@ PRETTY_LEVELS: list[list[str]] = [
     ["name", "assign", "poison"],  # -P1
     ["fqn", "op", "raise"],  # -P2
     ["inlined-call"],  # -P3
-    ["for", "aug", "fstring", "list", "dict", "tuple"],  # -P4
+    ["metafunc"],  # -P4
+    ["for", "aug", "fstring", "list", "dict", "tuple"],  # -P5
 ]
 
 # sanity check that all rules are listed in PRETTY_LEVELS

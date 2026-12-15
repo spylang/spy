@@ -215,7 +215,7 @@ class TestDoppler:
 
         expected_unpretty = """
         def foo(x: i32, w: i32) -> str:
-            return `__spy__::fstring::impl#1`('a ', `_fstring::f::impl#1`(x$0 + 3, `__spy__::fstring::impl`('>', `_fstring::f::impl#__bare__`(w$0 + 7, ''))), ' {b}')
+            return `__spy__::fstring`('a ', `_fstring::f`(x$0 + 3, 'r', `__spy__::fstring`('>', `_fstring::f`(w$0 + 7, '', ''))), ' {b}')
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-fstring",))
 
@@ -372,8 +372,8 @@ class TestDoppler:
             x$0: i32 = 0
             `test::foo`(x$0 := 1)
             `test::foo`(2)
-            `_print::println[i32]`(x$0)
-            `_print::println[str]`('2')
+            print(x$0)
+            print(2)
         """)
 
     def test_call_blue_closure(self):
@@ -415,7 +415,7 @@ class TestDoppler:
             `test::make_foo::foo`()
 
         def `test::make_foo::fn`() -> None:
-            `_print::println[str]`('fn')
+            print('fn')
 
         def `test::make_foo::foo`() -> None:
             `test::make_foo::fn`()
@@ -485,7 +485,7 @@ class TestDoppler:
 
         expected_call = """
         def foo() -> dynamic:
-            return `__spy__::list_literal::impl#1`(1, 12)
+            return `__spy__::list_literal`(1, 12)
         """
         self.assert_dump(expected_call, pretty=("no-list",))
 
@@ -498,7 +498,10 @@ class TestDoppler:
 `list[i32]::_push`(\
 `list[i32]::new`(), arg0$0), arg1$0)
         """
-        self.assert_dump(expected_unpretty, pretty=("no-list", "no-inlined-call"))
+        self.assert_dump(
+            expected_unpretty,
+            pretty=("no-list", "no-metafunc", "no-inlined-call"),
+        )
 
     def test_tuple(self):
         src = """
@@ -530,11 +533,11 @@ class TestDoppler:
         """
         self.assert_dump(expected_pretty)
 
-        expected_call = """
+        expected_unpretty = """
         def foo() -> dynamic:
-            return `__spy__::dict_literal::impl`(1, 5, 4, 5)
+            return `__spy__::dict_literal`(1, 5, 4, 5)
         """
-        self.assert_dump(expected_call, pretty=("no-dict",))
+        self.assert_dump(expected_unpretty, pretty=("no-dict",))
 
     def test_pure_blue_call_folded(self):
         src = """
@@ -754,6 +757,27 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, pretty=("no-inlined-call",))
 
+    def test_metafunc_call(self):
+        src = """
+        def foo(x: i32) -> None:
+            print(x + (1 + 2))
+            print(x, "a")
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(x: i32) -> None:
+            print(x$0 + 3)
+            print(x$0, 'a')
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_call = """
+        def foo(x: i32) -> None:
+            `_print::println[i32]`(x$0 + 3)
+            `_print::print::impl`(x$0, 'a')
+        """
+        self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
+
     def test_force_inline_multiple_sites_unique_names(self):
         self.redshift("""
         from __spy__ import force_inline
@@ -828,7 +852,11 @@ class TestDoppler:
             x$0: i32 = 21
             return x$0 + x$0
         """
-        self.assert_dump(expected, funcname="foo", pretty=("no-inlined-call",))
+        self.assert_dump(
+            expected,
+            funcname="foo",
+            pretty=("no-metafunc", "no-inlined-call"),
+        )
 
     def test_nested_force_inline(self):
         self.redshift("""

@@ -196,24 +196,20 @@ class TestMain:
         _, stdout = self.run("redshift", "--format", "ast", self.main_spy)
         assert stdout.startswith("`main::main` = FuncDef(")
 
-    def test_redshift_full_fqn(self):
-        _, stdout = self.run("redshift", "--full-fqn", self.main_spy)
-        assert "_print::println[str]::p" in stdout
-
     def test_redshift_pretty(self):
-        # --pretty=name is the default
-        _, stdout = self.run("redshift", self.main_spy)
-        assert "`_print::println[str]`(msg$0)" in stdout
-        # --pretty=no-name
-        _, stdout = self.run("redshift", "--pretty=no-name", self.main_spy)
-        assert "`_print::println[str]`(LocalDirect(msg$0))" in stdout
+        # default is -Pall
+        _, stdout_default = self.run("redshift", self.main_spy)
+        _, stdout = self.run("redshift", "-Pall", self.main_spy)
+        assert "print(msg$0)" in stdout
+        assert stdout_default == stdout
 
-        # -P0 turns off fqn as well
+        # turn off metafunc
+        _, stdout = self.run("redshift", "--pretty=no-metafunc", self.main_spy)
+        assert "`_print::println[str]`(msg$0)" in stdout
+
+        # -P0 is fully raw
         _, stdout = self.run("redshift", "-P0", self.main_spy)
         assert "`_print::println[str]::p`(LocalDirect(msg$0))" in stdout
-
-        _, stdout = self.run("redshift", "-Pall", self.main_spy)
-        assert "`_print::println[str]`(msg$0)" in stdout
 
     def test_redshift_spy_output(self):
         _, stdout = self.run("redshift", self.main_spy)

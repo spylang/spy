@@ -57,13 +57,14 @@ LoweringStage = typing.Literal[
 # backend.spy.PrettyRule.
 
 DesugaringRule = typing.Literal[
+    "inlined-call",
+    "metafunc",
     "for",
     "aug",
-    "inlined-call",
-    "fstring",
     "list",
     "dict",
     "tuple",
+    "fstring",
 ]
 
 # --- Typed vs untyped ASTs ---
