@@ -63,9 +63,10 @@ def ansi_to_strip(line: str) -> Strip:
     return Strip(text.render(_CONSOLE)).simplify()
 
 
-def highlight_line(line: str) -> Strip:
-    # reuse the highlighter of `spy colorize` & co. instead of duplicating its rules
-    return ansi_to_strip(highlight_src("spy", line))
+def highlight_lines(lines: list[str]) -> list[str]:
+    # reuse the highlighter of `spy colorize` & co. instead of duplicating its rules.
+    # It needs the whole text, because a token (e.g. a string) can span many lines
+    return highlight_src("spy", "\n".join(lines)).split("\n")
 
 
 class PaneTitle(Static):
@@ -158,6 +159,7 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
     def set_lines(self, lines: list[str]) -> None:
         self.lines = lines
         self._strips.clear()
+        self._highlighted: Optional[list[str]] = None
         width = max((len(line) for line in lines), default=0)
         self.virtual_size = Size(width + GUTTER, len(lines))
         self.active = max(0, min(self.active, len(lines) - 1))
@@ -243,7 +245,10 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
                     ansi_to_strip(self.ansi[idx]), self.palette, errors=True
                 )
             elif self.highlight:
-                strip = recolor(highlight_line(self.lines[idx]), self.palette)
+                if self._highlighted is None:
+                    self._highlighted = highlight_lines(self.lines)
+                strip = ansi_to_strip(self._highlighted[idx])
+                strip = recolor(strip, self.palette)
             else:
                 strip = Strip([Segment(self.lines[idx])])
             self._strips[idx] = strip

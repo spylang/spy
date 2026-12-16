@@ -722,3 +722,27 @@ class TestApp:
             await pilot.press("down")  # the first annotation
             assert src.active == 5
             assert src.show_active
+
+    @pytest.mark.asyncio
+    async def test_multiline_string_highlighting(self, tmpdir: py.path.local) -> None:
+        src = """
+        def main() -> None:
+            s = \"\"\"first # not a comment
+            def in the middle 42
+            last\"\"\".strip()  # a comment
+            print(s)
+        """
+        app = self.make_app(tmpdir, src)
+        async with app.run_test() as pilot:
+            pane, rs = self.panes(app)
+            string = Style.parse(DARK.string).color
+            assert self.fg_of(pane, 2, "first") == string
+            assert self.fg_of(pane, 2, "# not") == string
+            assert self.fg_of(pane, 3, "def") == string
+            assert self.fg_of(pane, 3, "42") == string
+            assert self.fg_of(pane, 4, "last") == string
+            assert self.fg_of(pane, 4, "# a comment") == Style.parse(DARK.comment).color
+            assert self.fg_of(pane, 5, "print") == Style.parse(DARK.fg).color
+            # it survives the theme toggle
+            await pilot.press("t")
+            assert self.fg_of(pane, 3, "def") == Style.parse(LIGHT.string).color
