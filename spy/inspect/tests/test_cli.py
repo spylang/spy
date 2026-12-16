@@ -47,6 +47,8 @@ class TestCLI:
 
         monkeypatch.setattr(InspectApp, "run_async", fake_run_async)
         res = CliRunner().invoke(app, ["inspect", str(f)])
-        assert res.exit_code == 1
-        assert "TypeError" in res.stdout
-        assert started == []
+        # the error is shown by the app
+        assert res.exit_code == 0
+        assert len(started) == 1
+        failure = started[0].session.failure
+        assert failure is not None and failure.kind == "compile error"

@@ -8,7 +8,7 @@ from rich.style import Style
 from spy.backend.spy import resolve_pretty_rules
 from spy.inspect.app import GUTTER, MARK, CodePane, InspectApp, PaneTitle, StatusBar
 from spy.inspect.dialogs import HelpScreen, RuleChecklist, help_text
-from spy.inspect.palette import DARK, LIGHT
+from spy.inspect.palette import DARK, LIGHT, Palette
 from spy.inspect.rules import expand, level_name, n_levels, rules_of_level
 from spy.inspect.session import Session
 
@@ -19,6 +19,14 @@ def add(a: i32, b: i32) -> i32:
 def main() -> None:
     x = add(1, 2)
     print(x)
+"""
+
+ERR = """
+def add(a: i32, b: i32) -> i32:
+    return a + b
+
+def main() -> None:
+    print(add(1, "x"))
 """
 
 AUG = """
@@ -595,3 +603,122 @@ class TestApp:
                 assert app.global_rules == rules_of_level(n)
             assert level_name(app.global_rules) == f"P{n_levels() - 1}"
             assert f"0 .. {n_levels() - 1}" in help_text()
+
+    @pytest.mark.asyncio
+    async def test_compile_error(self, tmpdir: py.path.local) -> None:
+        src = """
+        def main() -> None:
+            x: i32 = "hello"
+            print(x)
+        """
+        app = self.make_app(tmpdir, src)
+        async with app.run_test(size=(120, 30)) as pilot:
+            srcpane, rs = self.panes(app)
+            assert app.query_one("#redshift-title", PaneTitle).text == (
+                "test.spy · compile error"
+            )
+            assert "TypeError: mismatched types" in "\n".join(rs.lines)
+            # the source pane starts on the line of the error
+            assert srcpane.active == 2
+            assert rs.linked == set(rs.linked) and len(rs.linked) > 1
+            assert "compile error" in app.query_one(StatusBar).text
+            # the commands which change the rules do nothing
+            before = list(rs.lines)
+            await pilot.press("right", "shift+left", "3", "R", "r")
+            assert app.overrides == {}
+            assert rs.lines == before
+            await pilot.press("p")
+            assert not isinstance(app.screen, RuleChecklist)
+            await pilot.press("P")
+            assert not isinstance(app.screen, RuleChecklist)
+            # the rest works
+            await pilot.press("tab", "down", "t", "m")
+            assert app.palette is LIGHT
+            await pilot.press("q")
+            await pilot.pause()
+            assert not app.is_running
+
+    @pytest.mark.asyncio
+    async def test_internal_error(
+        self, tmpdir: py.path.local, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(self: object, *args: object, **kwargs: object) -> None:
+            raise RuntimeError("bug in the compiler")
+
+        monkeypatch.setattr("spy.vm.vm.SPyVM.redshift", boom)
+        app = self.make_app(tmpdir, SRC)
+        async with app.run_test():
+            assert app.query_one("#redshift-title", PaneTitle).text == (
+                "test.spy · internal error"
+            )
+            assert "internal error" in app.query_one(StatusBar).text
+            assert "RuntimeError: bug in the compiler" in "\n".join(
+                app.redshift_pane.lines
+            )
+            assert app.source_pane.active == 0
+
+    @pytest.mark.asyncio
+    async def test_error_colors(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, ERR)
+        async with app.run_test(size=(120, 40)) as pilot:
+            src, rs = self.panes(app)
+            lines = rs.lines
+            i_static = lines.index("Static error during redshift:")
+            i_type = next(i for i, l in enumerate(lines) if l.startswith("TypeError"))
+            i_frame = next(i for i, l in enumerate(lines) if "[redshift]" in l)
+            i_note = next(
+                i for i, l in enumerate(lines) if "function defined here" in l
+            )
+            i_plain = lines.index("Traceback (most recent call last):")
+
+            def check(p: Palette) -> None:
+                assert self.fg_of(rs, i_static, "Static") == Style.parse(p.error).color
+                assert self.fg_of(rs, i_type, "TypeError") == Style.parse(p.error).color
+                assert self.fg_of(rs, i_type, "mismatched") == Style.parse(p.fg).color
+                assert (
+                    self.fg_of(rs, i_frame, "[redshift]") == Style.parse(p.frame).color
+                )
+                assert self.fg_of(rs, i_note, "function") == Style.parse(p.note).color
+                assert self.fg_of(rs, i_plain, "Traceback") == Style.parse(p.fg).color
+
+            check(DARK)
+            await pilot.press("t")
+            check(LIGHT)
+
+    @pytest.mark.asyncio
+    async def test_error_locations_are_linked(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, ERR)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            lines = rs.lines
+            # the source pane starts on the line of the error
+            assert src.active == 5
+            assert rs.linked == set(app.rendered.lines_of_src(6))
+            assert rs.active == min(rs.linked)
+            # a note which points somewhere else
+            i_note = next(
+                i for i, l in enumerate(lines) if "function defined here" in l
+            )
+            await pilot.press("up", "up", "up", "up")  # the `def add`
+            assert src.active == 1
+            assert len(rs.linked) == 3 and i_note in rs.linked
+            assert rs.active == min(rs.linked)
+            assert src.show_active and rs.show_active
+            # moving in the error pane moves the source pane
+            await pilot.press("tab")
+            while rs.active != i_note - 2:
+                await pilot.press("up")
+            await pilot.press("down", "down", "down")  # the blank line after the note
+            assert not src.show_active
+            assert rs.linked == set()
+            await pilot.press("up")
+            assert src.active == 1
+            assert src.show_active
+            i_type = next(i for i, l in enumerate(lines) if l.startswith("TypeError"))
+            await pilot.press("home")
+            while rs.active != i_type:
+                await pilot.press("down")
+            assert not src.show_active  # the message does not point to a location
+            await pilot.press("down")  # the first annotation
+            assert src.active == 5
+            assert src.show_active

@@ -27,6 +27,10 @@ class Palette:
     bg_title: str
     fg_title: str
     mark: str
+    # the colors of the error messages
+    error: str
+    note: str
+    frame: str
 
     def token_color(self, ansi_number: int, bold: bool) -> Optional[str]:
         """
@@ -39,6 +43,16 @@ class Palette:
             (3, True): self.number,
             (2, True): self.string,
             (6, False): self.comment,
+        }.get((ansi_number, bold))
+
+    def error_color(self, ansi_number: int, bold: bool) -> Optional[str]:
+        """
+        Like `token_color`, for the colors of the error messages of the compiler.
+        """
+        return {
+            (1, True): self.error,
+            (2, True): self.note,
+            (5, False): self.frame,
         }.get((ansi_number, bold))
 
     def base_style(self) -> Style:
@@ -60,6 +74,9 @@ DARK = Palette(
     bg_title="#161b22",
     fg_title="#8b949e",
     mark="#d29922",
+    error="#ff7b72",
+    note="#7ee787",
+    frame="#d2a8ff",
 )
 
 LIGHT = Palette(
@@ -77,4 +94,7 @@ LIGHT = Palette(
     bg_title="#f6f8fa",
     fg_title="#57606a",
     mark="#9a6700",
+    error="#cf222e",
+    note="#1a7f37",
+    frame="#8250df",
 )

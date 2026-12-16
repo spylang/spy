@@ -39,25 +39,33 @@ MARK = "●"
 _CONSOLE = Console(file=None, force_terminal=True, color_system="standard")
 
 
-def recolor(strip: Strip, palette: Palette) -> Strip:
+def recolor(strip: Strip, palette: Palette, *, errors: bool = False) -> Strip:
     """
     Replace the terminal colors of `strip` with the ones of `palette`. The background
     is left alone: it is applied later, line by line.
+
+    `errors` tells that the colors are the ones of the error messages and not of the
+    syntax highlighter.
     """
+    map_color = palette.error_color if errors else palette.token_color
     segments = []
     for seg in strip:
         color = None
         if seg.style and seg.style.color and seg.style.color.number is not None:
-            color = palette.token_color(seg.style.color.number, bool(seg.style.bold))
+            color = map_color(seg.style.color.number, bool(seg.style.bold))
         style = Style(color=color) if color else None
         segments.append(Segment(seg.text, style))
     return Strip(segments)
 
 
+def ansi_to_strip(line: str) -> Strip:
+    text = Text.from_ansi(line, no_wrap=True)
+    return Strip(text.render(_CONSOLE)).simplify()
+
+
 def highlight_line(line: str) -> Strip:
     # reuse the highlighter of `spy colorize` & co. instead of duplicating its rules
-    text = Text.from_ansi(highlight_src("spy", line), no_wrap=True)
-    return Strip(text.render(_CONSOLE)).simplify()
+    return ansi_to_strip(highlight_src("spy", line))
 
 
 class PaneTitle(Static):
@@ -120,9 +128,20 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
             super().__init__()
             self.pane = pane
 
-    def __init__(self, lines: list[str], *, id: str) -> None:
+    def __init__(
+        self,
+        lines: list[str],
+        *,
+        id: str,
+        highlight: bool = True,
+        ansi: Optional[list[str]] = None,
+    ) -> None:
         super().__init__(id=id)
         self.lines = lines
+        # False for text which is not SPy code, e.g. an error message
+        self.highlight = highlight
+        # the lines with the colors of an error message, which is not SPy code
+        self.ansi = ansi
         self._strips: dict[int, Strip] = {}
         self.palette = DARK
         self.active = 0
@@ -219,8 +238,15 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
     def highlighted(self, idx: int) -> Strip:
         strip = self._strips.get(idx)
         if strip is None:
-            strip = highlight_line(self.lines[idx])
-            strip = self._strips[idx] = recolor(strip, self.palette)
+            if self.ansi is not None:
+                strip = recolor(
+                    ansi_to_strip(self.ansi[idx]), self.palette, errors=True
+                )
+            elif self.highlight:
+                strip = recolor(highlight_line(self.lines[idx]), self.palette)
+            else:
+                strip = Strip([Segment(self.lines[idx])])
+            self._strips[idx] = strip
         return strip
 
     def render_line(self, y: int) -> Strip:
@@ -273,6 +299,10 @@ class InspectApp(App[None]):
         self.overrides: dict[int, frozenset[str]] = {}
         self.rendered = session.render(self.global_rules)
         self.palette = DARK
+        failure = session.failure
+        self.failed = failure is not None
+        # the name of what the right pane shows
+        self.stage = failure.kind if failure is not None else "redshift"
 
     def compose(self) -> ComposeResult:
         name = py.path.local(self.session.filename).basename
@@ -281,8 +311,13 @@ class InspectApp(App[None]):
                 yield PaneTitle(f"{name} · source", id="source-title")
                 yield CodePane(self.session.source_lines, id="source")
             with Vertical(id="redshift-box", classes="box"):
-                yield PaneTitle(f"{name} · redshift", id="redshift-title")
-                yield CodePane(self.rendered.lines, id="redshift")
+                yield PaneTitle(f"{name} · {self.stage}", id="redshift-title")
+                yield CodePane(
+                    self.rendered.lines,
+                    id="redshift",
+                    highlight=not self.failed,
+                    ansi=self.rendered.ansi,
+                )
         yield StatusBar()
 
     @property
@@ -305,6 +340,9 @@ class InspectApp(App[None]):
 
     def on_mount(self) -> None:
         self.apply_palette()
+        failure = self.session.failure
+        if failure is not None and failure.src_line is not None:
+            self.source_pane.set_active(failure.src_line - 1)
         self.sync_panes(self.source_pane)
 
     def on_code_pane_active_changed(self, event: CodePane.ActiveChanged) -> None:
@@ -350,6 +388,9 @@ class InspectApp(App[None]):
         return self.overrides.get(n, self.global_rules)
 
     def update_status(self) -> None:
+        if self.failed:
+            self.query_one(StatusBar).set_text(f"{self.stage} │ ? help")
+            return
         n = self.current_src_line()
         line = "-"
         if n is not None and self.rendered.lines_of_src(n):
@@ -458,6 +499,21 @@ class InspectApp(App[None]):
 
     def action_help(self) -> None:
         self.push_screen(HelpScreen())
+
+    RULE_ACTIONS = {
+        "line_level",
+        "global_level",
+        "set_level",
+        "edit_rules",
+        "reset_line",
+        "reset_all",
+    }
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool:
+        # there is nothing to render if the compilation failed
+        if self.failed and action in self.RULE_ACTIONS:
+            return False
+        return True
 
     def action_toggle_theme(self) -> None:
         self.palette = LIGHT if self.palette is DARK else DARK

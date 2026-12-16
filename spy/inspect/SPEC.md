@@ -166,6 +166,16 @@ intermediate representations produced by the SPy compiler.
 - The tool compiles the source code using the SPy compiler.
 - Compilation errors are displayed in a human-readable format.
 - The module is compiled once, when the tool starts.
+- If the compilation fails, the tool still starts: the right pane shows the error
+  instead of the redshifted code and its title says `compile error`. The source pane
+  works as usual and starts on the line of the error. The error is shown with the
+  same colors as in the terminal, adapted to the color theme. Each part of the error
+  which points to a location in the file (a frame of the traceback, or an annotation such
+  as "function defined here") is linked to the source line of that location, like
+  redshifted code: moving onto it in the right pane moves the source pane there, and
+  moving onto a source line highlights all the parts of the error which point to it. The
+  other lines of the error are not linked. The pretty-rule commands have no effect,
+  and the status bar says `compile error`.
 
 ### Inspection
 
@@ -175,6 +185,9 @@ intermediate representations produced by the SPy compiler.
 
 - Invalid SPy programs must not crash the tool.
 - Compiler errors are distinguished from internal tool errors.
+- An internal error while compiling is shown in the same place as a compiler error,
+  with the Python traceback and the title `internal error`, so that the two kinds cannot
+  be confused.
 
 ## Technical constraints
 
