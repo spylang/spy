@@ -155,18 +155,18 @@ def test_f32_ops_match_libspy(op: str, a: float32, b: float32) -> None:
     vm = _get_vm()
     if op == "neg":
         expected = -a
-        actual = vm.ll.call("spy_operator$f32_neg", float(a))
+        actual = vm.ll.call("spy_operator$f32_neg", a)
     else:
         py_op = _BIN_OPS[op]
         if op == "div" and b == 0:
             with pytest.raises(ZeroDivisionError):
                 py_op(a, b)
             with pytest.raises(SPyError) as excinfo:
-                vm.ll.call("spy_operator$f32_div", float(a), float(b))
+                vm.ll.call("spy_operator$f32_div", a, b)
             assert excinfo.value.etype == "W_ZeroDivisionError"
             return
         expected = py_op(a, b)
-        actual = vm.ll.call(f"spy_operator$f32_{op}", float(a), float(b))
+        actual = vm.ll.call(f"spy_operator$f32_{op}", a, b)
     if isinstance(expected, bool):
         assert expected == bool(actual)
     else:

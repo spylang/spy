@@ -141,24 +141,24 @@ def w_f64_unchecked_mod(vm: "SPyVM", w_a: W_F64, w_b: W_F64) -> W_F64:
 
 @UNSAFE.builtin_func
 def w_f32_unchecked_div(vm: "SPyVM", w_a: W_F32, w_b: W_F32) -> W_F32:
-    a = float(vm.unwrap_f32(w_a))
-    b = float(vm.unwrap_f32(w_b))
+    a = vm.unwrap_f32(w_a)
+    b = vm.unwrap_f32(w_b)
     res = vm.ll.call("spy_unsafe$f32_unchecked_div", a, b)
     return vm.wrap(float32(res))
 
 
 @UNSAFE.builtin_func
 def w_f32_unchecked_floordiv(vm: "SPyVM", w_a: W_F32, w_b: W_F32) -> W_F32:
-    a = float(vm.unwrap_f32(w_a))
-    b = float(vm.unwrap_f32(w_b))
+    a = vm.unwrap_f32(w_a)
+    b = vm.unwrap_f32(w_b)
     res = vm.ll.call("spy_unsafe$f32_unchecked_floordiv", a, b)
     return vm.wrap(float32(res))
 
 
 @UNSAFE.builtin_func
 def w_f32_unchecked_mod(vm: "SPyVM", w_a: W_F32, w_b: W_F32) -> W_F32:
-    a = float(vm.unwrap_f32(w_a))
-    b = float(vm.unwrap_f32(w_b))
+    a = vm.unwrap_f32(w_a)
+    b = vm.unwrap_f32(w_b)
     res = vm.ll.call("spy_unsafe$f32_unchecked_mod", a, b)
     return vm.wrap(float32(res))
 
@@ -183,8 +183,8 @@ def w_f64_ieee754_div(vm: "SPyVM", w_a: W_F64, w_b: W_F64) -> W_F64:
 
 @UNSAFE.builtin_func
 def w_f32_ieee754_div(vm: "SPyVM", w_a: W_F32, w_b: W_F32) -> W_F32:
-    a = float(vm.unwrap_f32(w_a))
-    b = float(vm.unwrap_f32(w_b))
+    a = vm.unwrap_f32(w_a)
+    b = vm.unwrap_f32(w_b)
     res = vm.ll.call("spy_unsafe$f32_ieee754_div", a, b)
     return vm.wrap(float32(res))
 

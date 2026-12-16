@@ -447,7 +447,7 @@ class W_F32(W_Object):
         # are still being initialized.
         from spy.vm.str import W_Str
 
-        f = float(vm.unwrap_f32(w_self))
+        f = vm.unwrap_f32(w_self)
         ptr = vm.ll.call("spy_f32_to_str", f)
         return W_Str.from_ptr(vm, ptr)
 
