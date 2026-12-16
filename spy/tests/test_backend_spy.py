@@ -175,6 +175,24 @@ class TestSPyBackend(CompilerTest):
             return a$0 and b$0 and c$0
         """)
 
+    def test_unary_ops(self):
+        mod = self.compile("""
+        def foo(a: bool, b: i32, c: i32) -> None:
+            x = not a
+            y = not (b == c)
+            z = -b
+            w = -(b + c)
+            v = ~b
+        """)
+        self.assert_dump("""
+        def foo(a: bool, b: i32, c: i32) -> None:
+            x$0 = not a$0
+            y$0 = not b$0 == c$0
+            z$0 = -b$0
+            w$0 = -(b$0 + c$0)
+            v$0 = ~b$0
+        """)
+
     def test_assignexpr_expr(self):
         mod = self.compile("""
         def foo() -> i32:

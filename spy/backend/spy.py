@@ -781,7 +781,8 @@ class SPyBackend:
         v = self.fmt_expr(unary.value)
         if self.precedence_of(unary.value) < unary.precedence:
             v = f"({v})"
-        return f"{unary.op}{v}"
+        sep = " " if unary.op == "not" else ""
+        return f"{unary.op}{sep}{v}"
 
     def fmt_expr_DesugaredExpr(self, expr: ast.DesugaredExpr) -> str:
         if self.is_pretty(expr.rule):
