@@ -766,241 +766,131 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, pretty=("no-inlined-call",))
 
-    def test_metafunc_call(self):
-        src = """
-        def foo(x: i32) -> None:
-            print(x + (1 + 2))
-            print(x, "a")
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(x: i32) -> None:
-            print(x$0 + 3)
-            print(x$0, 'a')
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_call = """
-        def foo(x: i32) -> None:
-            `_print::println[i32]`(x$0 + 3)
-            `_print::print::impl`(x$0, 'a')
-        """
-        self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_type_call(self):
-        # the callee is a type, but `type.__call__` is a metafunc
-        src = """
-        @struct
-        class P:
-            x: i32
-            y: i32
-
-        def foo(a: i32) -> P:
-            return P(a, a + (1 + 2))
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(a: i32) -> `test::P`:
-            return `test::P`(a$0, a$0 + 3)
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_call = """
-        def foo(a: i32) -> `test::P`:
-            return `test::P::__make__`(a$0, a$0 + 3)
-        """
-        self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_getitem(self):
+    def test_pretty_metafunc(self):
         src = """
         from _testing_helpers import Dummy
-
-        def foo(d: Dummy, i: i32) -> i32:
-            return d[i + (1 + 2)]
-        """
-        self.redshift(src)
-
-        expected_pretty = """
-        def foo(d: `_testing_helpers::Dummy`, i: i32) -> i32:
-            return d$0[i$0 + 3]
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_unpretty = """
-        def foo(d: `_testing_helpers::Dummy`, i: i32) -> i32:
-            return `_testing_helpers::Dummy::__getitem__`(d$0, i$0 + 3)
-        """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_getattr(self):
-        src = """
-        @struct
-        class P:
-            x: i32
-            y: i32
-
-        def foo(p: P) -> i32:
-            return p.x + (1 + 2)
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(p: `test::P`) -> i32:
-            return p$0.x + 3
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_unpretty = """
-        def foo(p: `test::P`) -> i32:
-            return `test::P::__get_x__`(p$0) + 3
-        """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_callmethod(self):
-        src = """
-        from _testing_helpers import Dummy
-
-        def foo(d: Dummy, i: i32) -> i32:
-            return d.get(i + (1 + 2)) + (1 + 2)
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(d: `_testing_helpers::Dummy`, i: i32) -> i32:
-            return d$0.get(i$0 + 3) + 3
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_unpretty = """
-        def foo(d: `_testing_helpers::Dummy`, i: i32) -> i32:
-            return `_testing_helpers::Dummy::get`(d$0, i$0 + 3) + 3
-        """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_binop(self):
-        src = """
-        from _testing_helpers import Dummy
-
-        def foo(a: Dummy, b: Dummy) -> Dummy:
-            return a + b
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
-            return a$0 + b$0
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_unpretty = """
-        def foo(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
-            return `_testing_helpers::Dummy::__add__`(a$0, b$0)
-        """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_cmpop(self):
-        src = """
-        def foo(s: str, a: i32) -> bool:
-            return s == str(a + (1 + 2))
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(s: str, a: i32) -> bool:
-            return s$0 == str(a$0 + 3)
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_unpretty = """
-        def foo(s: str, a: i32) -> bool:
-            return `operator::str_eq`(s$0, `i32::__str__`(a$0 + 3))
-        """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_unaryop(self):
-        src = """
-        def foo(a: i32) -> i32:
-            return -(a + (1 + 2))
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(a: i32) -> i32:
-            return -(a$0 + 3)
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_unpretty = """
-        def foo(a: i32) -> i32:
-            return `operator::i32_neg`(a$0 + 3)
-        """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_getattr_setattr(self):
-        src = """
         from unsafe import raw_ptr
+
+        @struct
+        class P:
+            x: i32
+            y: i32
 
         @struct
         class Box:
             value: i32
 
-        def foo(b: raw_ptr[Box]) -> i32:
+        def call(x: i32) -> None:
+            print(x + (1 + 2))
+            print(x, "a")
+
+        def type_call(a: i32) -> P:
+            return P(a, a + (1 + 2))
+
+        def getitem(d: Dummy, i: i32) -> i32:
+            return d[i + (1 + 2)]
+
+        def getattr_(p: P) -> i32:
+            return p.x + (1 + 2)
+
+        def callmethod(d: Dummy, i: i32) -> i32:
+            return d.get(i + (1 + 2)) + (1 + 2)
+
+        def binop(a: Dummy, b: Dummy) -> Dummy:
+            return a + b
+
+        def cmpop(a: Dummy, b: Dummy) -> bool:
+            return a == b
+
+        def unaryop(a: Dummy) -> Dummy:
+            return -a
+
+        def setitem(d: Dummy, i: i32) -> None:
+            d[i + (1 + 2)] = i + (1 + 2)
+
+        def setattr_(b: raw_ptr[Box]) -> None:
+            b.value = 1 + 2
+
+        def getattr_setattr(b: raw_ptr[Box]) -> i32:
             setattr(b, "value", 1 + 2)
             return getattr(b, "value")
         """
         self.redshift(src)
         expected_pretty = """
-        def foo(b: `unsafe::raw_ptr[test::Box]`) -> i32:
+        def call(x: i32) -> None:
+            print(x$0 + 3)
+            print(x$0, 'a')
+
+        def type_call(a: i32) -> `test::P`:
+            return `test::P`(a$0, a$0 + 3)
+
+        def getitem(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return d$0[i$0 + 3]
+
+        def getattr_(p: `test::P`) -> i32:
+            return p$0.x + 3
+
+        def callmethod(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return d$0.get(i$0 + 3) + 3
+
+        def binop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return a$0 + b$0
+
+        def cmpop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> bool:
+            return a$0 == b$0
+
+        def unaryop(a: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return -a$0
+
+        def setitem(d: `_testing_helpers::Dummy`, i: i32) -> None:
+            d$0[i$0 + 3] = i$0 + 3
+
+        def setattr_(b: `unsafe::raw_ptr[test::Box]`) -> None:
+            b$0.value = 3
+
+        def getattr_setattr(b: `unsafe::raw_ptr[test::Box]`) -> i32:
             setattr(b$0, 'value', 3)
             return getattr(b$0, 'value')
         """
-        self.assert_dump(expected_pretty, funcname="foo")
+        self.assert_dump(expected_pretty)
 
         expected_unpretty = """
-        def foo(b: `unsafe::raw_ptr[test::Box]`) -> i32:
+        def call(x: i32) -> None:
+            `_print::println[i32]`(x$0 + 3)
+            `_print::print::impl`(x$0, 'a')
+
+        def type_call(a: i32) -> `test::P`:
+            return `test::P::__make__`(a$0, a$0 + 3)
+
+        def getitem(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return `_testing_helpers::Dummy::__getitem__`(d$0, i$0 + 3)
+
+        def getattr_(p: `test::P`) -> i32:
+            return `test::P::__get_x__`(p$0) + 3
+
+        def callmethod(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return `_testing_helpers::Dummy::get`(d$0, i$0 + 3) + 3
+
+        def binop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return `_testing_helpers::Dummy::__add__`(a$0, b$0)
+
+        def cmpop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> bool:
+            return `_testing_helpers::Dummy::__eq__`(a$0, b$0)
+
+        def unaryop(a: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return `_testing_helpers::Dummy::__neg__`(a$0)
+
+        def setitem(d: `_testing_helpers::Dummy`, i: i32) -> None:
+            `_testing_helpers::Dummy::__setitem__`(d$0, i$0 + 3, i$0 + 3)
+
+        def setattr_(b: `unsafe::raw_ptr[test::Box]`) -> None:
+            `unsafe::ptr_setfield[i32]::impl`(b$0, 'value', 0, 3)
+
+        def getattr_setattr(b: `unsafe::raw_ptr[test::Box]`) -> i32:
             `unsafe::ptr_setfield[i32]::impl`(b$0, 'value', 0, 3)
             return `unsafe::ptr_getfield[i32]::byval`(b$0, 'value', 0)
         """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_setitem(self):
-        src = """
-        from _testing_helpers import Dummy
-
-        def foo(d: Dummy, i: i32) -> None:
-            d[i + (1 + 2)] = i + (1 + 2)
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(d: `_testing_helpers::Dummy`, i: i32) -> None:
-            d$0[i$0 + 3] = i$0 + 3
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_unpretty = """
-        def foo(d: `_testing_helpers::Dummy`, i: i32) -> None:
-            `_testing_helpers::Dummy::__setitem__`(d$0, i$0 + 3, i$0 + 3)
-        """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
-
-    def test_metafunc_setattr(self):
-        src = """
-        from unsafe import raw_ptr
-
-        @struct
-        class Box:
-            value: i32
-
-        def foo(b: raw_ptr[Box]) -> None:
-            b.value = 1 + 2
-        """
-        self.redshift(src)
-        expected_pretty = """
-        def foo(b: `unsafe::raw_ptr[test::Box]`) -> None:
-            b$0.value = 3
-        """
-        self.assert_dump(expected_pretty, funcname="foo")
-
-        expected_unpretty = """
-        def foo(b: `unsafe::raw_ptr[test::Box]`) -> None:
-            `unsafe::ptr_setfield[i32]::impl`(b$0, 'value', 0, 3)
-        """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
+        self.assert_dump(expected_unpretty, pretty=("no-metafunc",))
 
     def test_hide_autogen(self):
         src = """

@@ -67,6 +67,16 @@ class W_Dummy(W_Object):
     def w_add(vm: "SPyVM", w_self: "W_Dummy", w_other: "W_Dummy") -> "W_Dummy":
         return W_Dummy()
 
+    @builtin_method("__eq__")
+    @staticmethod
+    def w_eq(vm: "SPyVM", w_self: "W_Dummy", w_other: "W_Dummy") -> W_Bool:
+        return vm.wrap(True)
+
+    @builtin_method("__neg__")
+    @staticmethod
+    def w_neg(vm: "SPyVM", w_self: "W_Dummy") -> "W_Dummy":
+        return W_Dummy()
+
     @builtin_method("__getitem__")
     @staticmethod
     def w_getitem(vm: "SPyVM", w_self: "W_Dummy", w_i: W_I32) -> W_I32:
