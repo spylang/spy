@@ -3,13 +3,13 @@ This module implements the low-level internal `_simd` VM module, exposing `SIMD`
 """
 
 import operator
-from ctypes import c_float as float32
 from typing import TYPE_CHECKING, Annotated, Any
 
 from spy.errors import SPyError
 from spy.fqn import FQN
 from spy.vm.b import B
 from spy.vm.builtin import builtin_classmethod, builtin_method
+from spy.vm.float32 import float32
 from spy.vm.function import FuncParam, W_Func, W_FuncType
 from spy.vm.irtag import IRTag
 from spy.vm.modules.unsafe.div import ieee754_float_div
@@ -229,14 +229,10 @@ class W_Simd(W_Object):
                 start = w_start.value  # type: ignore
                 step = w_step.value  # type: ignore
                 items: list
-                if w_dtype is B.w_f32:
-                    # special case float32 because it doesn't support adding and multiplying with ints
-                    items = [
-                        float32(start.value + float32(step.value * i).value)
-                        for i in range(N)
-                    ]
-                else:
-                    items = [start + step * i for i in range(N)]
+                # for f32, `start` and `step` are `float32`: every operation
+                # is rounded to f32
+                to_lane = float32 if w_dtype is B.w_f32 else float
+                items = [start + step * to_lane(i) for i in range(N)]
                 lanes_w = [w_dtype.pyclass(x) for x in items]  # type: ignore
                 return W_Simd(w_simdtype, lanes_w)
 
@@ -467,23 +463,6 @@ _CMPS: dict[str, tuple[str, Any]] = {
 }
 
 
-def _lane_binop(vm: "SPyVM", w_dtype: W_Type, dunder: str, op_py: Any) -> Any:
-    """
-    Return `fn(w_x, w_y)`, which computes `x <op> y` and returns a Python value
-    suitable for the lane constructor.
-    """
-    # `float32` is a `ctypes.c_float`, which supports no arithmetic
-    if w_dtype is B.w_f32:
-        # f32_ieee754_div because it must not panic on zero, as in the C backend
-        fn = (
-            "spy_unsafe$f32_ieee754_div"
-            if dunder == "div"
-            else f"spy_operator$f32_{dunder}"
-        )
-        return lambda w_x, w_y: vm.ll.call(fn, vm.unwrap_f32(w_x), vm.unwrap_f32(w_y))
-    return lambda w_x, w_y: op_py(w_x.value, w_y.value)
-
-
 def get_mask_simdtype(vm: "SPyVM", w_simdtype: W_SimdType) -> W_SimdType:
     """
     The type of the mask returned by comparing two `w_simdtype` vectors,
@@ -534,14 +513,15 @@ def _simd_binop_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
     if dunder == "div" and w_dtype not in SIMD_FLOAT_DTYPES:
         return W_OpSpec.NULL
     lane_ctor: Any = w_dtype.pyclass
-    lane_op = _lane_binop(vm, w_dtype, dunder, op_py)
     SIMD_T = Annotated[W_Simd, w_simdtype]
 
     @vm.register_builtin_func(
         w_simdtype.fqn, f"__{dunder}__", irtag=IRTag("simd.binop", op=c_op)
     )
     def w_binop(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> SIMD_T:
-        lanes_w = [lane_ctor(lane_op(x, y)) for x, y in zip(w_a.lanes_w, w_b.lanes_w)]
+        lanes_w = [
+            lane_ctor(op_py(x.value, y.value)) for x, y in zip(w_a.lanes_w, w_b.lanes_w)
+        ]
         return W_Simd(w_simdtype, lanes_w)
 
     return W_OpSpec(w_binop)
@@ -553,7 +533,6 @@ def _simd_cmp_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
     w_mask_simdtype = get_mask_simdtype(vm, w_simdtype)
     mask_ctor: Any = w_mask_simdtype.w_dtype.pyclass
     c_op, cmp_py = _CMPS[dunder]
-    lane_cmp = _lane_binop(vm, w_simdtype.w_dtype, dunder, cmp_py)
     SIMD_T = Annotated[W_Simd, w_simdtype]
     MASK_T = Annotated[W_Simd, w_mask_simdtype]
 
@@ -562,7 +541,7 @@ def _simd_cmp_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
     )
     def w_cmp(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> MASK_T:
         lanes_w = [
-            mask_ctor(-1 if lane_cmp(x, y) else 0)
+            mask_ctor(-1 if cmp_py(x.value, y.value) else 0)
             for x, y in zip(w_a.lanes_w, w_b.lanes_w)
         ]
         return W_Simd(w_mask_simdtype, lanes_w)

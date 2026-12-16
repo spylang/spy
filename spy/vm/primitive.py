@@ -1,4 +1,3 @@
-from ctypes import c_float as float32
 from typing import TYPE_CHECKING, Annotated
 
 import fixedint
@@ -6,6 +5,7 @@ import fixedint
 from spy.fqn import FQN
 from spy.vm.b import OP, TYPES, B
 from spy.vm.builtin import builtin_method
+from spy.vm.float32 import float32
 from spy.vm.member import Member
 from spy.vm.object import W_Object, W_Type
 
@@ -416,9 +416,7 @@ class W_F32(W_Object):
     value: float32
 
     def __init__(self, value: float | float32 | int) -> None:
-        if isinstance(value, int):
-            value = float(value)
-        self.value = float32(value) if type(value) is float else value  # type: ignore[assignment]
+        self.value = value if isinstance(value, float32) else float32(value)
 
     @builtin_method("__new__", color="blue", kind="metafunc")
     @staticmethod
@@ -435,13 +433,13 @@ class W_F32(W_Object):
         return W_OpSpec.NULL
 
     def __repr__(self) -> str:
-        return f"W_F32({self.value.value:.7g})"
+        return f"W_F32({float(self.value):.7g})"
 
-    def spy_unwrap(self, vm: "SPyVM") -> float:
-        return self.value.value
+    def spy_unwrap(self, vm: "SPyVM") -> float32:
+        return self.value
 
     def spy_key(self, vm: "SPyVM") -> float:
-        return self.value.value
+        return float(self.value)
 
     @staticmethod
     def _w_format(vm: "SPyVM", w_self: "W_F32") -> "W_Str":

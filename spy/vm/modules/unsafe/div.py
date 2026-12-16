@@ -1,9 +1,9 @@
 import math
-from ctypes import c_float as float32
 from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 from spy.errors import SPyError
 from spy.vm.b import B
+from spy.vm.float32 import float32
 from spy.vm.modules.operator.multimethod import MultiMethodTable
 from spy.vm.opspec import W_MetaArg
 from spy.vm.primitive import W_F32, W_F64, W_I8, W_I32, W_U8, W_U32

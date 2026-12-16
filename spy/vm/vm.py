@@ -2,7 +2,6 @@ import importlib.util
 import itertools
 import sys
 import typing
-from ctypes import c_float as float32
 from types import FunctionType
 from typing import Any, Callable, Iterable, Optional, Sequence, Union, overload
 
@@ -26,6 +25,7 @@ from spy.vm.builtin import make_builtin_func
 from spy.vm.bytes import W_Bytes
 from spy.vm.debugger import spdb
 from spy.vm.exc import W_TypeError
+from spy.vm.float32 import float32
 from spy.vm.function import (
     CLOSURE,
     LocalVar,
@@ -875,7 +875,7 @@ class SPyVM:
     def unwrap_f32(self, w_value: W_Object) -> Any:
         if not isinstance(w_value, W_F32):
             raise Exception("Type mismatch")
-        return w_value.value.value
+        return w_value.value
 
     def unwrap_complex128(self, w_value: W_Object) -> Any:
         if not isinstance(w_value, W_Complex128):

@@ -1,4 +1,3 @@
-from ctypes import c_float as float32
 from types import NoneType
 from typing import TYPE_CHECKING, Never, Optional, Sequence
 
@@ -13,6 +12,7 @@ from spy.util import magic_dispatch
 from spy.vm.b import B
 from spy.vm.cell import W_Cell
 from spy.vm.exc import W_NameError, W_TypeError
+from spy.vm.float32 import float32
 from spy.vm.function import (
     CLOSURE,
     INFERRED,

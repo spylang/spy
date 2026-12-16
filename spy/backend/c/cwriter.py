@@ -297,7 +297,7 @@ class CFuncWriter:
         elif w_T is B.w_f64:
             return C.Literal(str(vm.unwrap_f64(w_val)))
         elif w_T is B.w_f32:
-            value = vm.unwrap_f32(w_val)
+            value = float(vm.unwrap_f32(w_val))
             # Python's "inf" and "nan" spellings are not C literals. Use the
             # C99 macros so folded non-finite values remain valid float constants.
             if math.isnan(value):
