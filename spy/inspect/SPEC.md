@@ -48,8 +48,22 @@ intermediate representations produced by the SPy compiler.
 
 ### Keybindings
 
-- TBD
-
+- `Up` / `Down` (also `k` / `j`): move the active line of the focused pane.
+  `PgUp` / `PgDn` and `Home` / `End` move faster.
+- `Ctrl+Left` / `Ctrl+Right` (also `,` / `.`): scroll the focused pane horizontally.
+- `Tab`: switch the focused pane.
+- `m`: maximize the focused pane, or restore the two-pane layout.
+- `Right` / `Left` (also `e` / `c`): expand / collapse the active line, see
+  "Redshift pane".
+- `Shift+Right` / `Shift+Left` (also `E` / `C`): expand / collapse the whole module.
+- `0` to `5`: set the global pretty level, like `-P<N>`.
+- `p` / `P`: open the checklist of the pretty rules, for the active line / for the
+  whole module.
+- `r`: remove the override of the active line. `R`: remove all the overrides.
+- `?`: show the help. `q`: quit.
+- Ctrl and Shift are used only together with the arrows: plain arrows act on the
+  active line, Shift acts on the whole module, Ctrl moves the view and changes
+  nothing.
 
 ### Source code pane
 
@@ -76,6 +90,20 @@ intermediate representations produced by the SPy compiler.
 - The user can change pretty rules globally or per line. The main goal is to be able to
   see step by step how a statement is lowered, by switching across pretty levels.
 
+- A line is a source line: an override of a source line applies to all the redshifted
+  lines which come from it. It works the same when the active line is in the source
+  pane.
+
+- Overrides are kept when the global rules change. A line with an override is marked
+  in the gutter. The status bar shows the global level and the level of the active
+  line.
+
+- Levels work like a tree: "expand" shows a more lowered version, "collapse" shows a
+  prettier one. One step changes one level of `--pretty`, whatever the current set of
+  rules is: expand disables all the enabled rules of the highest level which has an
+  enabled rule, collapse enables all the disabled rules of the lowest level which has a
+  disabled rule.
+
 - PLANNED: the user can change pretty rules PER NODE, once we implement node-based
   navigation
 
@@ -86,6 +114,7 @@ intermediate representations produced by the SPy compiler.
 
 - The tool compiles the source code using the SPy compiler.
 - Compilation errors are displayed in a human-readable format.
+- The module is compiled once, when the tool starts.
 
 ### Inspection
 
