@@ -2,6 +2,7 @@ import textwrap
 
 import py.path
 
+from spy.backend.spy import resolve_pretty_rules
 from spy.inspect.session import Session
 
 
@@ -32,3 +33,16 @@ class TestSession:
         ]
         # source line numbers are 1-based; the first line of `src` is empty
         assert out.src_lines == [2, 3, None, 5, 6, 7]
+
+    def test_lines_of_src(self, tmpdir: py.path.local) -> None:
+        src = """
+        def main() -> None:
+            for i in range(3):
+                print(i)
+        """
+        session = self.compile(tmpdir, src)
+        out = session.render(resolve_pretty_rules(["none"]))
+        # the `for` is lowered to many lines
+        assert len(out.lines_of_src(3)) > 1
+        assert out.lines_of_src(2) == [0]
+        assert out.lines_of_src(99) == []

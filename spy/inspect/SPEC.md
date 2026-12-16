@@ -39,6 +39,12 @@ intermediate representations produced by the SPy compiler.
   corresponding lines of the other pane. Keep in mind that there could be 1-to-many
   relationships (e.g., a single source line is lowered to multiple redshifted lines).
 
+- <ai>The active line is highlighted in both panes: strongly in the focused pane, more
+  weakly in the other one. The lines of the redshift pane which come from the active
+  source line have a secondary highlight. A line which has no corresponding line in the
+  other pane (e.g. a blank line, or a global variable which is not part of the redshift
+  output) is not linked: the other pane shows no highlight at all.</ai>
+
 - The user can temporarily maximize one pane and hide the other.
 
 - PLANNED: node-based navigation: in each moment there is an active node: the user can

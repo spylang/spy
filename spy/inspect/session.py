@@ -15,6 +15,13 @@ class Rendered:
     # for each line, the 1-based number of the source line it comes from
     src_lines: list[Optional[int]]
 
+    def lines_of_src(self, src_line: int) -> list[int]:
+        """
+        Return the (0-based) indexes of the lines which come from the given (1-based)
+        source line.
+        """
+        return [i for i, n in enumerate(self.src_lines) if n == src_line]
+
 
 class Session:
     """
@@ -41,8 +48,9 @@ class Session:
         vm.redshift(error_mode="eager")
         return cls(vm, modname, filename)
 
-    def render(self) -> Rendered:
-        rules = resolve_pretty_rules()
+    def render(self, rules: Optional[frozenset[str]] = None) -> Rendered:
+        if rules is None:
+            rules = resolve_pretty_rules()
         b = MappingBackend(self.vm, self.filename, rules)
         lines = b.build_lines(self.modname)
         while lines and lines[-1] == "":
