@@ -479,9 +479,7 @@ class InspectApp(App[None]):
             return [l for l, k in zip(out.lines, out.src_lines) if k == n]
 
         new = step_until_change(step, self.rules_of_line(n), view)
-        if new is None:
-            self.notify("No further change for this line")
-        else:
+        if new is not None:
             self.set_line_rules(n, new)
 
     def action_global_level(self, direction: int) -> None:

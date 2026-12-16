@@ -75,7 +75,8 @@ intermediate representations produced by the SPy compiler.
 - `Right` / `Left` (also `e` / `c`): expand / collapse the active line, see
   "Redshift pane".
 - `Shift+Right` / `Shift+Left` (also `E` / `C`): expand / collapse the whole module.
-- `0` to `5`: set the global pretty level, like `-P<N>`.
+- `0` to `5`: set the global pretty level, like `-P<N>`. There is one key for each level
+  of `--pretty`, so the range follows the compiler.
 - `p` / `P`: open the checklist of the pretty rules, for the active line / for the
   whole module.
 - `r`: remove the override of the active line. `R`: remove all the overrides.
@@ -153,7 +154,7 @@ intermediate representations produced by the SPy compiler.
   active line when it is changed alone, for the whole module when the global rules are
   changed. They go on to the next step which changes it, e.g. `x += 1` looks the same
   at levels 2, 3 and 4, so one step goes through all of them. If no step changes it,
-  nothing happens; for a single line the tool also shows a message.
+  nothing happens.
 
 - PLANNED: the user can change pretty rules PER NODE, once we implement node-based
   navigation
