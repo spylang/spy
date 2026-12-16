@@ -50,6 +50,16 @@ intermediate representations produced by the SPy compiler.
 
 - The user can temporarily maximize one pane and hide the other.
 
+- A status bar at the bottom of the window shows the global pretty level, and the
+  number and pretty level of the active source line, e.g. `global: P5 │ line 3: P4
+  (override) │ ? help`. A set of rules which is not one of `-P0` ... `-P5` is shown as
+  `custom`. If the active line has no redshifted code (e.g. a blank line), no level is
+  shown for it.
+
+- `?` opens a help window which lists the keybindings and the pretty levels. It is
+  closed by `?`, `Esc` or `q`. While a window (help or rule checklist) is open, the
+  other keys do not act on the panes.
+
 - PLANNED: node-based navigation: in each moment there is an active node: the user can
   go to the next/prev statement, next/prev sub-expression, etc.
 
@@ -111,11 +121,39 @@ intermediate representations produced by the SPy compiler.
   in the gutter. The status bar shows the global level and the level of the active
   line.
 
+- The rules, their levels and their descriptions are not duplicated in the tool: they
+  are read from the pretty-printing backend of the compiler, i.e. what `spy --pretty=help`
+  shows. The number of levels, and so the digit keys, follows it.
+
+- The gutter is a narrow column on the left of each pane, which does not scroll
+  horizontally. A source line with an override is marked with `●` in the source pane and
+  in all the redshift lines which come from it.
+
+- The rule checklist (`p` / `P`) shows all the rules, grouped by level and with a
+  short description. `Space` toggles the rule under the cursor, the digit keys `0` to
+  `5` select exactly the rules of that level, like `-P<N>`, `Enter` applies the choice
+  and `Esc` cancels. For `p` the result becomes the override of the active line,
+  for `P` it replaces the global rules.
+
+- Changing the rules of a line to exactly the global rules removes its override: the
+  line follows the global rules again. Rules cannot be changed for a line which has no
+  redshifted code: the tool shows a message instead.
+
+- After a change of the rules, the active source line stays the same. If the
+  redshift pane was focused, its active line stays at the same position inside the lines
+  of that source line, when possible.
+
 - Levels work like a tree: "expand" shows a more lowered version, "collapse" shows a
   prettier one. One step changes one level of `--pretty`, whatever the current set of
   rules is: expand disables all the enabled rules of the highest level which has an
   enabled rule, collapse enables all the disabled rules of the lowest level which has a
   disabled rule.
+
+- Expand and collapse skip the steps which do not change what is displayed: for the
+  active line when it is changed alone, for the whole module when the global rules are
+  changed. They go on to the next step which changes it, e.g. `x += 1` looks the same
+  at levels 2, 3 and 4, so one step goes through all of them. If no step changes it,
+  nothing happens; for a single line the tool also shows a message.
 
 - PLANNED: the user can change pretty rules PER NODE, once we implement node-based
   navigation

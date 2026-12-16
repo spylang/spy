@@ -8,17 +8,32 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.geometry import Region, Size
 from textual.message import Message
 from textual.scroll_view import ScrollView
 from textual.strip import Strip
 from textual.widgets import Static
 
+from spy.backend.spy import resolve_pretty_rules
 from spy.highlight import highlight_src
+from spy.inspect.dialogs import HelpScreen, RuleChecklist
 from spy.inspect.palette import DARK, LIGHT, Palette
+from spy.inspect.rules import (
+    collapse,
+    expand,
+    level_name,
+    n_levels,
+    rules_of_level,
+    step_until_change,
+)
 from spy.inspect.session import Session
 
 HSCROLL_STEP = 8
+
+# the gutter is a column on the left of each pane, which does not scroll horizontally
+GUTTER = 2
+MARK = "●"
 
 # used only to turn a rich Text into segments: nothing is printed
 _CONSOLE = Console(file=None, force_terminal=True, color_system="standard")
@@ -53,6 +68,24 @@ class PaneTitle(Static):
     def __init__(self, text: str, *, id: str) -> None:
         super().__init__(text, id=id)
         self.text = text
+
+    def set_palette(self, palette: Palette) -> None:
+        self.styles.background = palette.bg_title
+        self.styles.color = palette.fg_title
+
+
+class StatusBar(Static):
+    """
+    The line at the bottom of the window.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("", id="status")
+        self.text = ""
+
+    def set_text(self, text: str) -> None:
+        self.text = text
+        self.update(Content(text))
 
     def set_palette(self, palette: Palette) -> None:
         self.styles.background = palette.bg_title
@@ -97,10 +130,28 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         # case it is not highlighted, unless the pane is focused
         self.show_active = True
         self.linked: set[int] = set()
-        width = max((len(line) for line in lines), default=0)
-        self.virtual_size = Size(width, len(lines))
+        # lines which are marked in the gutter
+        self.marks: set[int] = set()
+        self.set_lines(lines)
 
     # state
+
+    def set_lines(self, lines: list[str]) -> None:
+        self.lines = lines
+        self._strips.clear()
+        width = max((len(line) for line in lines), default=0)
+        self.virtual_size = Size(width + GUTTER, len(lines))
+        self.active = max(0, min(self.active, len(lines) - 1))
+        self.refresh()
+
+    def set_marks(self, marks: set[int]) -> None:
+        self.marks = marks
+        self.refresh()
+
+    def scroll_to_active(self) -> None:
+        self.scroll_to_region(
+            Region(self.scroll_offset.x, self.active, 1, 1), animate=False
+        )
 
     def set_active(self, idx: int) -> bool:
         """
@@ -110,7 +161,7 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         if idx == self.active:
             return False
         self.active = idx
-        self.scroll_to_region(Region(self.scroll_offset.x, idx, 1, 1), animate=False)
+        self.scroll_to_active()
         self.refresh()
         return True
 
@@ -179,14 +230,19 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         if idx >= len(self.lines):
             return Strip.blank(width, self.line_style(None))
         style = self.line_style(idx)
-        strip = self.highlighted(idx).crop(scroll_x, scroll_x + width)
-        return strip.extend_cell_length(width, style).apply_style(style)
+        mark = MARK if idx in self.marks else " "
+        gutter = Segment(f"{mark:<{GUTTER}}", style + Style(color=self.palette.mark))
+        avail = max(0, width - GUTTER)
+        text = self.highlighted(idx).crop(scroll_x, scroll_x + avail)
+        text = text.extend_cell_length(avail, style).apply_style(style)
+        return Strip.join([Strip([gutter]), text])
 
 
 class InspectApp(App[None]):
     CSS = """
     CodePane { height: 1fr; }
     PaneTitle { height: 1; padding: 0 1; }
+    StatusBar { height: 1; padding: 0 1; dock: bottom; }
     .box { width: 1fr; height: 100%; }
     #source-box { border-right: solid $primary; }
     """
@@ -195,6 +251,16 @@ class InspectApp(App[None]):
         Binding("q", "quit", "Quit"),
         Binding("m", "toggle_maximize", "Maximize"),
         Binding("t", "toggle_theme", "Theme"),
+        Binding("question_mark", "help", "Help"),
+        Binding("right,e", "line_level(-1)", "Expand line", show=False),
+        Binding("left,c", "line_level(1)", "Collapse line", show=False),
+        Binding("shift+right,E", "global_level(-1)", "Expand all", show=False),
+        Binding("shift+left,C", "global_level(1)", "Collapse all", show=False),
+        *[Binding(str(n), f"set_level({n})", show=False) for n in range(n_levels())],
+        Binding("p", "edit_rules('line')", "Line rules", show=False),
+        Binding("P", "edit_rules('global')", "Global rules", show=False),
+        Binding("r", "reset_line", "Reset line", show=False),
+        Binding("R", "reset_all", "Reset all", show=False),
     ]
 
     def __init__(
@@ -202,7 +268,10 @@ class InspectApp(App[None]):
     ) -> None:
         super().__init__()
         self.session = session
-        self.rendered = session.render(rules)
+        self.global_rules = rules if rules is not None else resolve_pretty_rules()
+        # source line -> rules which replace the global ones for that line
+        self.overrides: dict[int, frozenset[str]] = {}
+        self.rendered = session.render(self.global_rules)
         self.palette = DARK
 
     def compose(self) -> ComposeResult:
@@ -214,6 +283,7 @@ class InspectApp(App[None]):
             with Vertical(id="redshift-box", classes="box"):
                 yield PaneTitle(f"{name} · redshift", id="redshift-title")
                 yield CodePane(self.rendered.lines, id="redshift")
+        yield StatusBar()
 
     @property
     def source_pane(self) -> CodePane:
@@ -231,6 +301,7 @@ class InspectApp(App[None]):
         self.redshift_pane.set_palette(self.palette)
         for title in self.titles():
             title.set_palette(self.palette)
+        self.query_one(StatusBar).set_palette(self.palette)
 
     def on_mount(self) -> None:
         self.apply_palette()
@@ -239,9 +310,12 @@ class InspectApp(App[None]):
     def on_code_pane_active_changed(self, event: CodePane.ActiveChanged) -> None:
         self.sync_panes(event.pane)
 
-    def sync_panes(self, origin: CodePane) -> None:
+    def sync_panes(self, origin: CodePane, rs_offset: int = 0) -> None:
         """
         Make the other pane follow the active line of `origin`.
+
+        If the redshift pane follows, it goes to the line number `rs_offset` among the
+        ones which come from the active source line, when possible.
         """
         src, rs = self.source_pane, self.redshift_pane
         if origin is src:
@@ -249,7 +323,7 @@ class InspectApp(App[None]):
             src.set_linked(set())
             rs.set_linked(set(targets), show_active=bool(targets))
             if targets:
-                rs.set_active(targets[0])
+                rs.set_active(targets[min(rs_offset, len(targets) - 1)])
         else:
             n = self.rendered.src_lines[rs.active]
             targets = self.rendered.lines_of_src(n) if n is not None else []
@@ -257,6 +331,133 @@ class InspectApp(App[None]):
             src.set_linked(set(), show_active=n is not None)
             if n is not None:
                 src.set_active(n - 1)
+        self.update_status()
+
+    # pretty rules
+
+    def current_src_line(self) -> Optional[int]:
+        """
+        The 1-based number of the active source line, which is the line affected by the
+        commands on "the active line". It is None if the active line of the redshift
+        pane does not come from the source.
+        """
+        rs = self.redshift_pane
+        if self.focused is rs:
+            return self.rendered.src_lines[rs.active]
+        return self.source_pane.active + 1
+
+    def rules_of_line(self, n: int) -> frozenset[str]:
+        return self.overrides.get(n, self.global_rules)
+
+    def update_status(self) -> None:
+        n = self.current_src_line()
+        line = "-"
+        if n is not None and self.rendered.lines_of_src(n):
+            line = level_name(self.rules_of_line(n))
+            if n in self.overrides:
+                line += " (override)"
+        where = f"line {n}" if n is not None else "line"
+        text = f"global: {level_name(self.global_rules)} │ {where}: {line} │ ? help"
+        self.query_one(StatusBar).set_text(text)
+
+    def apply_rules(self) -> None:
+        """
+        Draw again the redshift pane after a change of the rules, without compiling.
+        The active source line does not change.
+        """
+        src, rs = self.source_pane, self.redshift_pane
+        n = self.current_src_line()
+        old = self.rendered.lines_of_src(n) if n is not None else []
+        offset = rs.active - old[0] if rs.active in old else 0
+        self.rendered = self.session.render(self.global_rules, self.overrides)
+        rs.set_lines(self.rendered.lines)
+        src.set_marks({n - 1 for n in self.overrides})
+        rs.set_marks(
+            {i for i, n in enumerate(self.rendered.src_lines) if n in self.overrides}
+        )
+        self.sync_panes(src if n is not None else rs, offset)
+        rs.scroll_to_active()
+
+    def set_line_rules(self, n: int, rules: frozenset[str]) -> None:
+        if rules == self.global_rules:
+            self.overrides.pop(n, None)
+        else:
+            self.overrides[n] = rules
+        self.apply_rules()
+
+    def line_to_change(self) -> Optional[int]:
+        n = self.current_src_line()
+        if n is None or not self.rendered.lines_of_src(n):
+            self.notify("This line has no redshifted code", severity="warning")
+            return None
+        return n
+
+    def action_line_level(self, direction: int) -> None:
+        n = self.line_to_change()
+        if n is None:
+            return
+        step = expand if direction < 0 else collapse
+
+        def view(rules: frozenset[str]) -> object:
+            out = self.session.render(self.global_rules, {**self.overrides, n: rules})
+            return [l for l, k in zip(out.lines, out.src_lines) if k == n]
+
+        new = step_until_change(step, self.rules_of_line(n), view)
+        if new is None:
+            self.notify("No further change for this line")
+        else:
+            self.set_line_rules(n, new)
+
+    def action_global_level(self, direction: int) -> None:
+        step = expand if direction < 0 else collapse
+
+        def view(rules: frozenset[str]) -> object:
+            return self.session.render(rules, self.overrides).lines
+
+        new = step_until_change(step, self.global_rules, view)
+        if new is not None:
+            self.global_rules = new
+            self.apply_rules()
+
+    def action_set_level(self, n: int) -> None:
+        self.global_rules = rules_of_level(n)
+        self.apply_rules()
+
+    def action_reset_line(self) -> None:
+        n = self.current_src_line()
+        if n is not None and self.overrides.pop(n, None) is not None:
+            self.apply_rules()
+
+    def action_reset_all(self) -> None:
+        if self.overrides:
+            self.overrides.clear()
+            self.apply_rules()
+
+    def action_edit_rules(self, scope: str) -> None:
+        if scope == "line":
+            n = self.line_to_change()
+            if n is None:
+                return
+            title = f"Pretty rules of line {n}"
+            rules = self.rules_of_line(n)
+        else:
+            n = None
+            title = "Pretty rules of the whole module"
+            rules = self.global_rules
+
+        def done(result: Optional[frozenset[str]]) -> None:
+            if result is None:
+                return
+            if n is not None:
+                self.set_line_rules(n, result)
+            else:
+                self.global_rules = result
+                self.apply_rules()
+
+        self.push_screen(RuleChecklist(title, rules), done)
+
+    def action_help(self) -> None:
+        self.push_screen(HelpScreen())
 
     def action_toggle_theme(self) -> None:
         self.palette = LIGHT if self.palette is DARK else DARK

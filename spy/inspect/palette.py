@@ -26,6 +26,7 @@ class Palette:
     linked: str
     bg_title: str
     fg_title: str
+    mark: str
 
     def token_color(self, ansi_number: int, bold: bool) -> Optional[str]:
         """
@@ -58,6 +59,7 @@ DARK = Palette(
     linked="#131a24",
     bg_title="#161b22",
     fg_title="#8b949e",
+    mark="#d29922",
 )
 
 LIGHT = Palette(
@@ -74,4 +76,5 @@ LIGHT = Palette(
     linked="#eef4fb",
     bg_title="#f6f8fa",
     fg_title="#57606a",
+    mark="#9a6700",
 )

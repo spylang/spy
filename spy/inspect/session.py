@@ -48,10 +48,18 @@ class Session:
         vm.redshift(error_mode="eager")
         return cls(vm, modname, filename)
 
-    def render(self, rules: Optional[frozenset[str]] = None) -> Rendered:
+    def render(
+        self,
+        rules: Optional[frozenset[str]] = None,
+        overrides: Optional[dict[int, frozenset[str]]] = None,
+    ) -> Rendered:
+        """
+        Render the module with the pretty `rules`. `overrides` maps a (1-based) source
+        line to the rules to use for that line only.
+        """
         if rules is None:
             rules = resolve_pretty_rules()
-        b = MappingBackend(self.vm, self.filename, rules)
+        b = MappingBackend(self.vm, self.filename, rules, overrides)
         lines = b.build_lines(self.modname)
         while lines and lines[-1] == "":
             lines.pop()

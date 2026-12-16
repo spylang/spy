@@ -1,13 +1,15 @@
 import textwrap
-from typing import Optional
+from typing import Optional, cast
 
 import py.path
 import pytest
 from rich.style import Style
 
 from spy.backend.spy import resolve_pretty_rules
-from spy.inspect.app import CodePane, InspectApp, PaneTitle
+from spy.inspect.app import GUTTER, MARK, CodePane, InspectApp, PaneTitle, StatusBar
+from spy.inspect.dialogs import HelpScreen, RuleChecklist, help_text
 from spy.inspect.palette import DARK, LIGHT
+from spy.inspect.rules import expand, level_name, n_levels, rules_of_level
 from spy.inspect.session import Session
 
 SRC = """
@@ -19,11 +21,20 @@ def main() -> None:
     print(x)
 """
 
+AUG = """
+def main() -> None:
+    x = 0
+    x += 1
+    print(x)
+"""
+
 LOOP = """
 def main() -> None:
     for i in range(3):
         print(i)
 """
+
+ALL = resolve_pretty_rules()
 
 
 class TestApp:
@@ -197,7 +208,7 @@ class TestApp:
                 assert bg == {Style.parse(DARK.bg).color}
 
     def fg_of(self, pane: CodePane, y: int, text: str) -> object:
-        col = pane.lines[y].index(text)
+        col = GUTTER + pane.lines[y].index(text)
         pos = 0
         for seg in pane.render_line(y):
             if pos <= col < pos + len(seg.text):
@@ -237,7 +248,9 @@ class TestApp:
             src, _ = self.panes(app)
             await pilot.press("down", "ctrl+right")
             line = "".join(s.text for s in src.render_line(1)).rstrip()
-            assert line == src.lines[1][8:][: len(line)]
+            # the gutter does not scroll
+            assert line[:GUTTER] == " " * GUTTER
+            assert line[GUTTER:] == src.lines[1][8:][: len(line) - GUTTER]
 
     def bg_of(self, pane: CodePane, y: int) -> set[object]:
         return {seg.style.bgcolor if seg.style else None for seg in pane.render_line(y)}
@@ -281,3 +294,304 @@ class TestApp:
             assert app.query_one("#source-box").size.width == app.size.width - 1
             await pilot.press("t")
             assert src.styles.background.hex == LIGHT.bg_title.upper()
+
+    def text_of(self, pane: CodePane, y: int) -> str:
+        return "".join(seg.text for seg in pane.render_line(y))
+
+    @pytest.mark.asyncio
+    async def test_global_expand_collapse(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            base = list(rs.lines)
+            assert app.global_rules == ALL
+            await pilot.press("shift+right")
+            assert level_name(app.global_rules) == "P4"
+            assert rs.lines != base
+            assert app.overrides == {}
+            await pilot.press("shift+left")
+            assert app.global_rules == ALL
+            assert rs.lines == base
+            # the letters work as well
+            await pilot.press("E", "E")
+            assert level_name(app.global_rules) == "P3"
+            await pilot.press("C")
+            assert level_name(app.global_rules) == "P4"
+
+    @pytest.mark.asyncio
+    async def test_expand_collapse_line_from_source(
+        self, tmpdir: py.path.local
+    ) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            base = list(rs.lines)
+            await pilot.press("down", "down")  # src line 3: the `for`
+            assert src.active == 2
+            await pilot.press("right")
+            assert app.overrides == {3: expand(ALL)}
+            assert app.global_rules == ALL
+            assert len(rs.lines) > len(base)  # the `for` is lowered to a `while`
+            assert len(rs.linked) > 1
+            assert rs.active == min(rs.linked)
+            assert src.active == 2
+            # the other lines are not touched
+            assert rs.lines[0] == base[0]
+            assert rs.lines[-1] == base[-1]
+            await pilot.press("left")
+            assert app.overrides == {}  # equal to the global rules: not an override
+            assert rs.lines == base
+            await pilot.press("e", "e")
+            assert level_name(app.overrides[3]) == "P3"
+            await pilot.press("c")
+            assert level_name(app.overrides[3]) == "P4"
+
+    @pytest.mark.asyncio
+    async def test_expand_line_from_redshift(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            await pilot.press("tab", "down")  # the `for`
+            assert src.active == 2
+            await pilot.press("right")
+            assert app.overrides == {3: expand(ALL)}
+            assert app.focused is rs
+            assert src.active == 2
+            # move inside the lowered lines: expanding again keeps the position
+            await pilot.press("down", "down")
+            pos = rs.active - min(rs.linked)
+            assert pos == 2
+            await pilot.press("right")
+            assert level_name(app.overrides[3]) == "P3"
+            assert rs.active - min(rs.linked) == pos
+
+    @pytest.mark.asyncio
+    async def test_line_without_redshifted_code(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            assert src.active == 0  # blank line
+            await pilot.press("right")
+            assert app.overrides == {}
+
+    @pytest.mark.asyncio
+    async def test_level_keys(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            await pilot.press("down", "down", "right")
+            override = app.overrides[3]
+            await pilot.press("2")
+            assert level_name(app.global_rules) == "P2"
+            await pilot.press("0")
+            assert level_name(app.global_rules) == "P0"
+            await pilot.press("5")
+            assert app.global_rules == ALL
+            assert app.overrides == {3: override}  # overrides are kept
+
+    @pytest.mark.asyncio
+    async def test_reset_overrides(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, SRC)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            await pilot.press("down", "down", "right")  # `return a + b`
+            await pilot.press("down", "down", "down", "right")  # `x = add(1, 2)`
+            assert sorted(app.overrides) == [3, 6]
+            await pilot.press("r")
+            assert sorted(app.overrides) == [3]
+            await pilot.press("up", "r")
+            assert sorted(app.overrides) == [3]  # no override here: nothing happens
+            await pilot.press("down", "right")
+            assert sorted(app.overrides) == [3, 6]
+            await pilot.press("R")
+            assert app.overrides == {}
+
+    @pytest.mark.asyncio
+    async def test_gutter(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            assert src.marks == set() and rs.marks == set()
+            assert self.text_of(src, 2).startswith(" " * GUTTER)
+            await pilot.press("down", "down", "right")
+            assert src.marks == {2}
+            assert rs.marks == set(rs.linked)
+            assert self.text_of(src, 2).startswith(MARK)
+            assert self.text_of(src, 1).startswith(" " * GUTTER)
+            for i in rs.marks:
+                assert self.text_of(rs, i).startswith(MARK)
+            await pilot.press("r")
+            assert src.marks == set() and rs.marks == set()
+
+    @pytest.mark.asyncio
+    async def test_status_bar(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            bar = app.query_one(StatusBar)
+            assert "global: P5" in bar.text
+            assert "line 1:" in bar.text
+            await pilot.press("down", "down")
+            assert "line 3: P5" in bar.text
+            assert "override" not in bar.text
+            await pilot.press("right")
+            assert "global: P5" in bar.text
+            assert "line 3: P4 (override)" in bar.text
+            await pilot.press("tab", "down", "down", "down")
+            assert "line 3: P4 (override)" in bar.text
+            await pilot.press("2")
+            assert "global: P2" in bar.text
+            await pilot.press("5")
+            assert "global: P5" in bar.text
+            await pilot.press("p", "space", "enter")  # a custom set of rules
+            assert "line 3: custom (override)" in bar.text
+
+    @pytest.mark.asyncio
+    async def test_line_checklist(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            await pilot.press("down", "down", "p")
+            assert isinstance(app.screen, RuleChecklist)
+            screen = cast(RuleChecklist, app.screen)
+            assert set(screen.selected_rules()) == set(ALL)
+            await pilot.press("space")  # toggle the first rule: `name`
+            assert "name" not in screen.selected_rules()
+            await pilot.press("enter")
+            assert not isinstance(app.screen, RuleChecklist)
+            assert app.overrides == {3: ALL - {"name"}}
+            assert app.global_rules == ALL
+            assert app.focused is src
+            # selecting again the rule gives back the global rules: no override
+            await pilot.press("p", "space", "enter")
+            assert app.overrides == {}
+
+    @pytest.mark.asyncio
+    async def test_global_checklist(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            await pilot.press("down", "down", "right")
+            override = app.overrides[3]
+            await pilot.press("P")
+            assert isinstance(app.screen, RuleChecklist)
+            await pilot.press("space", "enter")
+            assert app.global_rules == ALL - {"name"}
+            assert app.overrides == {3: override}
+
+    @pytest.mark.asyncio
+    async def test_checklist_cancel(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            await pilot.press("down", "down", "p", "space", "escape")
+            assert not isinstance(app.screen, RuleChecklist)
+            assert app.overrides == {}
+            await pilot.press("P", "space", "escape")
+            assert app.global_rules == ALL
+
+    @pytest.mark.asyncio
+    async def test_checklist_on_line_without_code(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            await pilot.press("p")
+            assert not isinstance(app.screen, RuleChecklist)
+
+    @pytest.mark.asyncio
+    async def test_help(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            await pilot.press("question_mark")
+            assert isinstance(app.screen, HelpScreen)
+            text = cast(HelpScreen, app.screen).text
+            assert "Shift+Right" in text
+            assert "P2" in text and "fqn" in text
+            # the other keys do not act on the panes
+            await pilot.press("E", "t", "m", "down")
+            assert app.global_rules == ALL
+            assert app.palette is DARK
+            assert app.source_pane.active == 0
+            assert app.source_pane.display and app.redshift_pane.display
+            await pilot.press("escape")
+            assert not isinstance(app.screen, HelpScreen)
+            for key in ("question_mark", "q"):
+                await pilot.press("question_mark", key)
+                assert not isinstance(app.screen, HelpScreen)
+                assert app.is_running
+
+    @pytest.mark.asyncio
+    async def test_dwim_local(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, AUG)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            await pilot.press("down", "down", "down")  # `x += 1`
+            assert src.active == 3
+            # the line looks the same at P2, P3 and P4: one step goes through them
+            await pilot.press("right")
+            assert level_name(app.overrides[4]) == "P4"  # `x += 1` -> `x = x + 1`
+            await pilot.press("right")
+            assert level_name(app.overrides[4]) == "P1"  # skips P3 and P2
+            await pilot.press("right")
+            assert level_name(app.overrides[4]) == "P0"
+            before = dict(app.overrides)
+            await pilot.press("right")
+            assert app.overrides == before  # nothing left to expand
+            await pilot.press("left")
+            assert level_name(app.overrides[4]) == "P1"
+            await pilot.press("left")
+            assert level_name(app.overrides[4]) == "P2"  # `x$0 = x$0 + 1`
+            await pilot.press("left")
+            assert 4 not in app.overrides  # P5: back to the global rules
+
+    @pytest.mark.asyncio
+    async def test_dwim_global(self, tmpdir: py.path.local) -> None:
+        src = """
+        def main() -> None:
+            x = 0
+            x += 1
+        """
+        app = self.make_app(tmpdir, src)
+        async with app.run_test() as pilot:
+            await pilot.press("shift+right")
+            assert level_name(app.global_rules) == "P4"
+            await pilot.press("shift+right")
+            assert level_name(app.global_rules) == "P1"  # P3, P2 look the same
+            await pilot.press("shift+left")
+            assert level_name(app.global_rules) == "P2"
+            await pilot.press("shift+left")
+            assert app.global_rules == ALL  # P3 and P4 look the same as P2
+
+    @pytest.mark.asyncio
+    async def test_dwim_nothing_to_do(self, tmpdir: py.path.local) -> None:
+        src = """
+        def main() -> None:
+            pass
+        """
+        app = self.make_app(tmpdir, src)
+        async with app.run_test() as pilot:
+            await pilot.press("down", "down")  # `pass`: it looks the same at all levels
+            await pilot.press("right")
+            assert app.overrides == {}
+            await pilot.press("left")
+            assert app.overrides == {}
+
+    @pytest.mark.asyncio
+    async def test_checklist_level_keys(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            await pilot.press("down", "down", "p")
+            assert isinstance(app.screen, RuleChecklist)
+            screen = cast(RuleChecklist, app.screen)
+            for n in range(n_levels()):
+                await pilot.press(str(n))
+                assert set(screen.selected_rules()) == rules_of_level(n)
+            await pilot.press("2", "enter")
+            assert app.overrides == {3: rules_of_level(2)}
+            await pilot.press("P", "0", "enter")
+            assert app.global_rules == frozenset()
+
+    @pytest.mark.asyncio
+    async def test_level_keys_follow_the_backend(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test() as pilot:
+            for n in range(n_levels()):
+                await pilot.press(str(n))
+                assert app.global_rules == rules_of_level(n)
+            assert level_name(app.global_rules) == f"P{n_levels() - 1}"
+            assert f"0 .. {n_levels() - 1}" in help_text()
