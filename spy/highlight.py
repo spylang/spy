@@ -1,9 +1,96 @@
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Optional
 
 from spy.textbuilder import Color
+
+
+@dataclass(frozen=True)
+class TokenRegex:
+    regex: re.Pattern[str]
+    colors: list[str]  # colors[i] is the color of the i-th pattern
+
+
+def compile_patterns(*patterns: tuple[str, str]) -> TokenRegex:
+    """
+    Compile a list of (regex_pattern, color_name) tuples into a single regex, so
+    that we scan the text once, from left to right: at each position the first pattern
+    which matches wins, and the scan goes on after the end of the token. In this way the
+    text inside a comment or a string is never looked at, e.g. a triple quote inside a
+    comment does not start a string.
+    """
+    regex = "|".join(f"(?P<p{i}>{pattern})" for i, (pattern, _) in enumerate(patterns))
+    return TokenRegex(re.compile(regex, re.MULTILINE), [color for _, color in patterns])
+
+
+# Token patterns for SPy code (Python-like syntax with FQN support). Order matters for
+# precedence. Color names must match ColorFormatter attributes
+SPY_RE = compile_patterns(
+    # Comments
+    (r"#[^\n]*", "teal"),
+    # Strings (triple-quoted first, then single/double)
+    (r'"""(?:[^\\"]|\\.|"(?!""))*"""', "green"),
+    (r"'''(?:[^\\']|\\.|'(?!''))*'''", "green"),
+    (r'"(?:[^\\"\n]|\\.)*"', "green"),
+    (r"'(?:[^\\'\n]|\\.)*'", "green"),
+    # Fully qualified names in backticks
+    (r"`[^`]+`", "fuchsia"),
+    # Keywords
+    (
+        r"\b(?:def|class|if|elif|else|for|while|return|import|from|as|"
+        r"pass|break|continue|try|except|finally|raise|with|assert|"
+        r"lambda|yield|global|nonlocal|True|False|None|and|or|not|in|is)\b",
+        "blue",
+    ),
+    # Built-in types
+    (
+        r"\b(?:int|str|float|bool|list|dict|tuple|set|i32|i64|f64|dynamic|void)\b",
+        "fuchsia",
+    ),
+    # Numbers
+    (r"\b\d+\.?\d*(?:[eE][+-]?\d+)?\b", "yellow"),
+    # Function/method calls (identifier followed by parenthesis)
+    (r"\b([a-zA-Z_]\w*)(?=\s*\()", "default"),
+)
+
+
+# Token patterns for C code. Order matters for precedence. Color names must match
+# ColorFormatter attributes
+C_RE = compile_patterns(
+    # Comments (single-line and multi-line)
+    (r"//[^\n]*", "teal"),
+    (r"/\*(?:[^*]|\*(?!/))*\*/", "teal"),
+    # Strings
+    (r'"(?:[^\\"\n]|\\.)*"', "green"),
+    (r"'(?:[^\\'\n]|\\.)*'", "green"),
+    # Preprocessor directives
+    (
+        r"^\s*#\s*(?:include|define|ifdef|ifndef|endif|if|else|elif|pragma|undef)\b[^\n]*",
+        "turquoise",
+    ),
+    # Keywords
+    (
+        r"\b(?:auto|break|case|char|const|continue|default|do|double|else|enum|extern|"
+        r"float|for|goto|if|inline|int|long|register|restrict|return|short|signed|"
+        r"sizeof|static|struct|switch|typedef|union|unsigned|void|volatile|while|"
+        r"_Bool|_Complex|_Imaginary)\b",
+        "blue",
+    ),
+    # Built-in types and common type names
+    (
+        r"\b(?:int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|"
+        r"size_t|ssize_t|ptrdiff_t|intptr_t|uintptr_t|FILE|bool|true|false|NULL)\b",
+        "fuchsia",
+    ),
+    # Numbers (hex, octal, decimal, float)
+    (r"\b0[xX][0-9a-fA-F]+[uUlL]*\b", "yellow"),
+    (r"\b0[0-7]+[uUlL]*\b", "yellow"),
+    (r"\b\d+\.?\d*(?:[eE][+-]?\d+)?[fFlL]*\b", "yellow"),
+    # Function calls
+    (r"\b([a-zA-Z_]\w*)(?=\s*\()", "default"),
+)
 
 
 def highlight_src(lang: Literal["C", "spy"], code: str) -> str:
@@ -12,157 +99,38 @@ def highlight_src(lang: Literal["C", "spy"], code: str) -> str:
     Returns the code with ANSI color codes applied.
     """
     if lang == "spy":
-        return _highlight_spy(code)
+        return _highlight_text(code, SPY_RE)
     else:
-        return _highlight_c(code)
+        return _highlight_text(code, C_RE)
 
 
-def _highlight_spy(code: str) -> str:
+def _highlight_text(code: str, token_re: TokenRegex) -> str:
     """
-    Highlight SPy code (Python-like syntax with FQN support).
+    Apply syntax highlighting to `code` according to `token_re`
+
+    Each line of the result is self-contained: a token which spans many lines gets
+    its color closed at the end of each line and opened again on the next one. This
+    makes it possible to do `result.split("\n")` and print each line individually.
     """
-    result = []
-
-    # Token patterns (order matters for precedence)
-    # Color names must match ColorFormatter attributes
-    patterns = [
-        # Comments
-        (r"#[^\n]*", "teal"),
-        # Strings (triple-quoted first, then single/double)
-        (r'"""(?:[^\\"]|\\.|"(?!""))*"""', "green"),
-        (r"'''(?:[^\\']|\\.|'(?!''))*'''", "green"),
-        (r'"(?:[^\\"\n]|\\.)*"', "green"),
-        (r"'(?:[^\\'\n]|\\.)*'", "green"),
-        # Fully qualified names in backticks
-        (r"`[^`]+`", "fuchsia"),
-        # Keywords
-        (
-            r"\b(?:def|class|if|elif|else|for|while|return|import|from|as|"
-            r"pass|break|continue|try|except|finally|raise|with|assert|"
-            r"lambda|yield|global|nonlocal|True|False|None|and|or|not|in|is)\b",
-            "blue",
-        ),
-        # Built-in types
-        (
-            r"\b(?:int|str|float|bool|list|dict|tuple|set|i32|i64|f64|dynamic|void)\b",
-            "fuchsia",
-        ),
-        # Numbers
-        (r"\b\d+\.?\d*(?:[eE][+-]?\d+)?\b", "yellow"),
-        # Function/method calls (identifier followed by parenthesis)
-        (r"\b([a-zA-Z_]\w*)(?=\s*\()", "default"),
-    ]
-
-    lines = code.split("\n")
-    for line in lines:
-        result.append(_highlight_line(line, patterns))
-        result.append("\n")
-
-    # Remove the last newline if original didn't have it
-    if not code.endswith("\n"):
-        result.pop()
-
-    return "".join(result)
-
-
-def _highlight_c(code: str) -> str:
-    """
-    Highlight C code.
-    """
-    result = []
-
-    # Token patterns (order matters for precedence)
-    # Color names must match ColorFormatter attributes
-    patterns = [
-        # Comments (single-line and multi-line)
-        (r"//[^\n]*", "teal"),
-        (r"/\*(?:[^*]|\*(?!/))*\*/", "teal"),
-        # Strings
-        (r'"(?:[^\\"\n]|\\.)*"', "green"),
-        (r"'(?:[^\\'\n]|\\.)*'", "green"),
-        # Preprocessor directives
-        (
-            r"^\s*#\s*(?:include|define|ifdef|ifndef|endif|if|else|elif|pragma|undef)\b[^\n]*",
-            "turquoise",
-        ),
-        # Keywords
-        (
-            r"\b(?:auto|break|case|char|const|continue|default|do|double|else|enum|extern|"
-            r"float|for|goto|if|inline|int|long|register|restrict|return|short|signed|"
-            r"sizeof|static|struct|switch|typedef|union|unsigned|void|volatile|while|"
-            r"_Bool|_Complex|_Imaginary)\b",
-            "blue",
-        ),
-        # Built-in types and common type names
-        (
-            r"\b(?:int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|"
-            r"size_t|ssize_t|ptrdiff_t|intptr_t|uintptr_t|FILE|bool|true|false|NULL)\b",
-            "fuchsia",
-        ),
-        # Numbers (hex, octal, decimal, float)
-        (r"\b0[xX][0-9a-fA-F]+[uUlL]*\b", "yellow"),
-        (r"\b0[0-7]+[uUlL]*\b", "yellow"),
-        (r"\b\d+\.?\d*(?:[eE][+-]?\d+)?[fFlL]*\b", "yellow"),
-        # Function calls
-        (r"\b([a-zA-Z_]\w*)(?=\s*\()", "default"),
-    ]
-
-    lines = code.split("\n")
-    for line in lines:
-        result.append(_highlight_line(line, patterns))
-        result.append("\n")
-
-    # Remove the last newline if original didn't have it
-    if not code.endswith("\n"):
-        result.pop()
-
-    return "".join(result)
-
-
-def _highlight_line(line: str, patterns: list[tuple[str, str]]) -> str:
-    """
-    Apply syntax highlighting to a single line.
-    patterns: list of (regex_pattern, color_name) tuples
-    """
-    if not line:
-        return line
-
-    # Find all matches with their positions
-    matches = []
-    for pattern, color in patterns:
-        for match in re.finditer(pattern, line, re.MULTILINE):
-            matches.append((match.start(), match.end(), color, match.group()))
-
-    # Sort by start position
-    matches.sort(key=lambda x: x[0])
-
-    # Build result, resolving overlaps by taking first match
     result = []
     pos = 0
-    i = 0
-
-    while i < len(matches):
-        start, end, color, text = matches[i]
-
-        # Skip if this match is within a previous match
-        if start < pos:
-            i += 1
-            continue
-
-        # Add unmatched text before this match
-        if start > pos:
-            result.append(line[pos:start])
-
-        # Add colored match
-        result.append(Color.set(color, text))
-        pos = end
-        i += 1
-
-    # Add remaining unmatched text
-    if pos < len(line):
-        result.append(line[pos:])
-
+    for match in token_re.regex.finditer(code):
+        assert match.lastgroup is not None
+        color = token_re.colors[int(match.lastgroup[1:])]
+        result.append(code[pos : match.start()])
+        result.append(_color_lines(color, match.group()))
+        pos = match.end()
+    result.append(code[pos:])
     return "".join(result)
+
+
+def _color_lines(color: str, text: str) -> str:
+    """
+    Color `text`, one line at a time. Empty lines are left alone.
+    """
+    return "\n".join(
+        Color.set(color, line) if line else line for line in text.split("\n")
+    )
 
 
 def detect_language(filename: str) -> Literal["C", "spy"]:
