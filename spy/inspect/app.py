@@ -77,10 +77,29 @@ class PaneTitle(Static):
     def __init__(self, text: str, *, id: str) -> None:
         super().__init__(text, id=id)
         self.text = text
+        self.palette = DARK
+        self.focused = False
 
     def set_palette(self, palette: Palette) -> None:
-        self.styles.background = palette.bg_title
-        self.styles.color = palette.fg_title
+        self.palette = palette
+        self.restyle()
+
+    def set_focused(self, focused: bool) -> None:
+        self.focused = focused
+        self.restyle()
+
+    def restyle(self) -> None:
+        # the title of the focused pane stands out, because the highlight of the
+        # active line is too weak to tell which pane has the focus
+        p = self.palette
+        if self.focused:
+            self.styles.background = p.bg_title_focused
+            self.styles.color = p.fg_title_focused
+            self.styles.text_style = "bold"
+        else:
+            self.styles.background = p.bg_title
+            self.styles.color = p.fg_title
+            self.styles.text_style = "none"
 
 
 class StatusBar(Static):
@@ -341,7 +360,18 @@ class InspectApp(App[None]):
         self.redshift_pane.set_palette(self.palette)
         for title in self.titles():
             title.set_palette(self.palette)
+        self.update_titles()
         self.query_one(StatusBar).set_palette(self.palette)
+
+    def update_titles(self) -> None:
+        for name in ("source", "redshift"):
+            pane = self.query_one(f"#{name}", CodePane)
+            self.query_one(f"#{name}-title", PaneTitle).set_focused(
+                self.focused is pane
+            )
+
+    def on_descendant_focus(self) -> None:
+        self.update_titles()
 
     def on_mount(self) -> None:
         self.apply_palette()

@@ -4,6 +4,27 @@ from typing import Optional
 from rich.style import Style
 
 
+def _luminance(color: str) -> float:
+    """
+    Relative luminance of a "#rrggbb" color, as defined by WCAG.
+    """
+    channels = []
+    for i in (1, 3, 5):
+        v = int(color[i : i + 2], 16) / 255
+        channels.append(v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4)
+    r, g, b = channels
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: str, b: str) -> float:
+    """
+    Contrast ratio between two "#rrggbb" colors: 1 is the same color, 21 is black
+    on white.
+    """
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 @dataclass(frozen=True)
 class Palette:
     """
@@ -26,6 +47,9 @@ class Palette:
     linked: str
     bg_title: str
     fg_title: str
+    # the title of the focused pane
+    bg_title_focused: str
+    fg_title_focused: str
     mark: str
     # the colors of the error messages
     error: str
@@ -68,11 +92,13 @@ DARK = Palette(
     number="#79c0ff",
     string="#a5d6ff",
     comment="#8b949e",
-    active_focused="#1f4068",
-    active_unfocused="#1a2433",
-    linked="#131a24",
+    active_focused="#34517f",
+    active_unfocused="#1f4068",
+    linked="#1c2d4a",
     bg_title="#161b22",
     fg_title="#8b949e",
+    bg_title_focused="#1f6feb",
+    fg_title_focused="#ffffff",
     mark="#d29922",
     error="#ff7b72",
     note="#7ee787",
@@ -88,11 +114,13 @@ LIGHT = Palette(
     number="#0550ae",
     string="#0a3069",
     comment="#6e7781",
-    active_focused="#b6d4fe",
-    active_unfocused="#dbe9fb",
-    linked="#eef4fb",
+    active_focused="#9cbfe8",
+    active_unfocused="#b6d4fe",
+    linked="#dbe9fb",
     bg_title="#f6f8fa",
     fg_title="#57606a",
+    bg_title_focused="#0969da",
+    fg_title_focused="#ffffff",
     mark="#9a6700",
     error="#cf222e",
     note="#1a7f37",

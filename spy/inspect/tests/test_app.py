@@ -8,7 +8,7 @@ from rich.style import Style
 from spy.backend.spy import resolve_pretty_rules
 from spy.inspect.app import GUTTER, MARK, CodePane, InspectApp, PaneTitle, StatusBar
 from spy.inspect.dialogs import HelpScreen, RuleChecklist, help_text
-from spy.inspect.palette import DARK, LIGHT, Palette
+from spy.inspect.palette import DARK, LIGHT, Palette, contrast
 from spy.inspect.rules import expand, level_name, n_levels, rules_of_level
 from spy.inspect.session import Session
 
@@ -301,7 +301,11 @@ class TestApp:
             # 1 column is taken by the border of the box
             assert app.query_one("#source-box").size.width == app.size.width - 1
             await pilot.press("t")
+            # the source pane has the focus
+            assert src.styles.background.hex == LIGHT.bg_title_focused.upper()
+            await pilot.press("m", "tab")
             assert src.styles.background.hex == LIGHT.bg_title.upper()
+            assert rs.styles.background.hex == LIGHT.bg_title_focused.upper()
 
     def text_of(self, pane: CodePane, y: int) -> str:
         return "".join(seg.text for seg in pane.render_line(y))
@@ -746,3 +750,14 @@ class TestApp:
             # it survives the theme toggle
             await pilot.press("t")
             assert self.fg_of(pane, 3, "def") == Style.parse(LIGHT.string).color
+
+    def test_line_highlights_are_visible(self) -> None:
+        for p in (DARK, LIGHT):
+            focused = contrast(p.active_focused, p.bg)
+            unfocused = contrast(p.active_unfocused, p.bg)
+            linked = contrast(p.linked, p.bg)
+            # the active line of the other pane must be easy to see
+            assert unfocused >= 1.5, p.name
+            assert linked >= 1.2, p.name
+            # the focused one is stronger, and the linked lines are the weakest
+            assert focused >= unfocused * 1.2 > unfocused > linked > 1, p.name
