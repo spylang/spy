@@ -1,8 +1,14 @@
 import math
+import operator
+import struct
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
+from spy.errors import SPyError
 from spy.vm.float32 import float32
+from spy.vm.vm import SPyVM
 
 
 def test_rounding():
@@ -96,3 +102,72 @@ def test_hash_and_immutability():
     with pytest.raises(AttributeError):
         x._x = 2.0  # type: ignore[misc]
     assert repr(float32(3.5)) == "float32(3.5)"
+
+
+# ==== hypothesis-based check against libspy's spy_operator$f32_* ====
+
+_f32_strategy = st.floats(
+    allow_nan=True, allow_infinity=True, allow_subnormal=True
+).map(float32)
+
+_BIN_OPS = {
+    "add": operator.add,
+    "sub": operator.sub,
+    "mul": operator.mul,
+    "div": operator.truediv,
+    "eq": operator.eq,
+    "ne": operator.ne,
+    "lt": operator.lt,
+    "le": operator.le,
+    "gt": operator.gt,
+    "ge": operator.ge,
+}
+
+_vm: SPyVM | None = None
+
+
+def _get_vm() -> SPyVM:
+    global _vm
+    if _vm is None:
+        _vm = SPyVM()
+    return _vm
+
+
+def _assert_same_f32(expected: float32, actual: float) -> None:
+    e = float(expected)
+    if math.isnan(e):
+        assert math.isnan(actual)
+    else:
+        # bit comparison, so that e.g. 0.0 and -0.0 are distinguished
+        assert struct.pack("<f", e) == struct.pack("<f", actual)
+
+
+@given(
+    op=st.sampled_from(
+        ["add", "sub", "mul", "div", "neg", "eq", "ne", "lt", "le", "gt", "ge"]
+    ),
+    a=_f32_strategy,
+    b=_f32_strategy,
+)
+@settings(deadline=None)
+def test_f32_ops_match_libspy(op: str, a: float32, b: float32) -> None:
+    print(op, a, b)
+    vm = _get_vm()
+    if op == "neg":
+        expected = -a
+        actual = vm.ll.call("spy_operator$f32_neg", float(a))
+    else:
+        py_op = _BIN_OPS[op]
+        if op == "div" and b == 0:
+            with pytest.raises(ZeroDivisionError):
+                py_op(a, b)
+            with pytest.raises(SPyError) as excinfo:
+                vm.ll.call("spy_operator$f32_div", float(a), float(b))
+            assert excinfo.value.etype == "W_ZeroDivisionError"
+            return
+        expected = py_op(a, b)
+        actual = vm.ll.call(f"spy_operator$f32_{op}", float(a), float(b))
+    if isinstance(expected, bool):
+        assert expected == bool(actual)
+    else:
+        _assert_same_f32(expected, actual)
