@@ -666,7 +666,15 @@ def test_pretty_level_to_items():
     ALL = frozenset(ALL_PRETTY_RULES)
     assert rules("0") == set()
     assert rules("1") == {"name", "assign", "poison"}
-    assert rules("2") == {"name", "assign", "poison", "fqn", "op", "raise"}
+    assert rules("2") == {
+        "name",
+        "assign",
+        "poison",
+        "fqn",
+        "op",
+        "raise",
+        "hide-autogen",
+    }
     assert rules("all") == ALL
 
 

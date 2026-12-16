@@ -1002,6 +1002,35 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-metafunc",))
 
+    def test_hide_autogen(self):
+        src = """
+        @struct
+        class P:
+            x: i32
+            y: i32
+
+        def foo(a: P, b: P) -> bool:
+            return a == b
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(a: `test::P`, b: `test::P`) -> bool:
+            return a$0 == b$0
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_all = """
+        def `test::P::__eq__`(a: `test::P`, b: `test::P`) -> bool:
+            return a$0.x == b$0.x and a$0.y == b$0.y
+
+        def `test::P::__ne__`(a: `test::P`, b: `test::P`) -> bool:
+            return not (a$0.x == b$0.x and a$0.y == b$0.y)
+
+        def foo(a: `test::P`, b: `test::P`) -> bool:
+            return a$0 == b$0
+        """
+        self.assert_dump(expected_all, pretty=("no-hide-autogen",))
+
     def test_precedence_of_desugared_expr(self):
         src = """
         from _testing_helpers import Dummy

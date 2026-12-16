@@ -264,6 +264,7 @@ class DopplerFrame(ASTFrame):
             stage="redshifted",
             locals_types_w=locals_types_w,
             is_force_inline=self.w_func.is_force_inline,
+            is_autogen=self.w_func.is_autogen,
             is_pure=self.w_func._is_pure,
         )
         # mark the original function as invalid
