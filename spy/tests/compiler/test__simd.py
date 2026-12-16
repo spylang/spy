@@ -1054,3 +1054,103 @@ class TestSIMD(CompilerTest):
             "expected a SIMD vector of floats, got `SIMD[i64, 2]`",
             "SIMD[i64, 2].splat(1)",
         )
+
+    def test_ldexp(self):
+        src = """
+        from _simd import SIMD, ldexp
+
+        # lane 0 is scaled by 2**e, lane 1 by 2**-e
+        def func[T, E](x: T, e: E) -> tuple[T, T]:
+            v = ldexp(SIMD[T, 2].splat(x), SIMD[E, 2](e, -e))
+            return v[0], v[1]
+
+        f_f32 = func[f32, i32]
+        f_f64 = func[f64, i64]
+        """
+        mod = self.compile(src)
+        inf = float("inf")
+        for f in (mod.f_f32, mod.f_f64):
+            assert f(1.5, 3) == (12.0, 0.1875)
+            assert f(-3.0, 0) == (-3.0, -3.0)
+            assert f(inf, 2) == (inf, inf)
+            nan_res = f(float("nan"), 2)
+            assert all(r != r for r in nan_res)
+            # signed zeros are kept; float(...) to avoid "float32(...)"
+            assert [str(float(r)) for r in f(-0.0, 3)] == ["-0.0", "-0.0"]
+
+        # C semantics: overflow gives inf and underflow gives 0, no exception
+        assert mod.f_f32(1.0, 200) == (inf, 0.0)
+        assert mod.f_f64(-1.0, 2000) == (-inf, -0.0)
+        # smallest f32 subnormal, and the tie below it (rounded to even)
+        assert mod.f_f32(1.0, -149) == (2.0**-149, inf)
+        assert mod.f_f32(1.0, -150)[0] == 0.0
+        # f64 exponents wider than a C int
+        assert mod.f_f64(1.0, 2**40) == (inf, 0.0)
+        assert mod.f_f64(1.0, -(2**40)) == (0.0, inf)
+
+    @only_interp
+    def test_ldexp_rejections(self):
+        src = """
+        from _simd import SIMD, ldexp
+
+        def int_mantissa() -> None:
+            ldexp(SIMD[i32, 2].splat(1), SIMD[i32, 2].splat(1))
+
+        def not_simd() -> None:
+            ldexp(1.0, 2)
+
+        def f32_with_i64() -> None:
+            ldexp(SIMD[f32, 2].splat(1.0), SIMD[i64, 2].splat(1))
+
+        def f64_with_i32() -> None:
+            ldexp(SIMD[f64, 2].splat(1.0), SIMD[i32, 2].splat(1))
+
+        def float_exponent() -> None:
+            ldexp(SIMD[f64, 2].splat(1.0), SIMD[f64, 2].splat(1.0))
+
+        def different_lengths() -> None:
+            ldexp(SIMD[f32, 2].splat(1.0), SIMD[i32, 4].splat(1))
+        """
+
+        def check_error(funcname: str, msg: str, got: str, extract: str) -> None:
+            errors = expect_errors(msg, (got, extract))
+            self.compile_raises(src, funcname, errors)
+
+        msg = "invalid argument for `simd.ldexp`"
+        check_error(
+            "int_mantissa",
+            msg,
+            "expected a SIMD vector of floats, got `SIMD[i32, 2]`",
+            "SIMD[i32, 2].splat(1)",
+        )
+        check_error(
+            "not_simd",
+            msg,
+            "expected a SIMD vector of floats, got `f64`",
+            "1.0",
+        )
+        # the exponents have the same lane width and length as the floats
+        check_error(
+            "f32_with_i64",
+            msg,
+            "expected `SIMD[i32, 2]` for the exponents, got `SIMD[i64, 2]`",
+            "SIMD[i64, 2].splat(1)",
+        )
+        check_error(
+            "f64_with_i32",
+            msg,
+            "expected `SIMD[i64, 2]` for the exponents, got `SIMD[i32, 2]`",
+            "SIMD[i32, 2].splat(1)",
+        )
+        check_error(
+            "float_exponent",
+            msg,
+            "expected `SIMD[i64, 2]` for the exponents, got `SIMD[f64, 2]`",
+            "SIMD[f64, 2].splat(1.0)",
+        )
+        check_error(
+            "different_lengths",
+            msg,
+            "expected `SIMD[i32, 2]` for the exponents, got `SIMD[i32, 4]`",
+            "SIMD[i32, 4].splat(1)",
+        )

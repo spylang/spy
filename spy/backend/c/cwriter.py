@@ -622,6 +622,9 @@ class CFuncWriter:
         elif irtag.tag == "simd.elementwise":
             return self.fmt_simd_elementwise(fqn, call, irtag)
 
+        elif irtag.tag == "simd.lanewise":
+            return self.fmt_simd_lanewise(fqn, call, irtag)
+
         elif irtag.tag == "simd.select":
             return self.fmt_simd_select(fqn, call)
 
@@ -887,13 +890,20 @@ class CFuncWriter:
             assert isinstance(w_simdtype, W_SimdType)
             is_int = w_simdtype.w_dtype in SIMD_INT_DTYPES
             fn = "abs_int" if is_int else "abs_float"
+        return C.Call(f"spy_simd_{fn}", self.fmt_simd_macro_args(call))
+
+    def fmt_simd_lanewise(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
+        # a loop over the scalar libm function, see `spy_simd_lanewise_*` in
+        # libspy's simd.h
+        return C.Call(
+            f"spy_simd_lanewise_{irtag.data['fn']}", self.fmt_simd_macro_args(call)
+        )
+
+    def fmt_simd_macro_args(self, call: ast.Call) -> list[C.Expr]:
         # the arguments are wrapped in parentheses: they can contain commas outside
         # of parentheses (e.g. a compound literal `(V){a, b}`), which would be
         # split into several macro arguments
-        c_args: list[C.Expr] = [
-            C.Literal(f"({self.fmt_expr(arg)})") for arg in call.args
-        ]
-        return C.Call(f"spy_simd_{fn}", c_args)
+        return [C.Literal(f"({self.fmt_expr(arg)})") for arg in call.args]
 
     def fmt_simd_select(self, fqn: FQN, call: ast.Call) -> C.Expr:
         # call.args = [mask, a, b]

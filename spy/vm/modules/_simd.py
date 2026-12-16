@@ -1020,3 +1020,68 @@ def w_trunc(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
 @SIMD.builtin_func(color="blue", kind="metafunc")
 def w_round(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
     return _simd_elementwise_meta(vm, "round", [wam_x])
+
+
+# ===== lanewise functions: simd.ldexp =====
+#
+# The `simd.lanewise` functions call the scalar libm function on every lane (there
+# is no vector builtin). They mirror C like the elementwise functions: no exception
+# on overflow.
+
+
+def _c_ldexp(x: float, e: int) -> float:
+    """
+    `ldexp` like in C: overflow gives inf (Python raises OverflowError) and
+    underflow gives a zero with the sign of `x`.
+    """
+    if x != x or x == 0.0 or x in (math.inf, -math.inf):
+        return x
+    try:
+        return math.ldexp(x, e)
+    except OverflowError:
+        return math.copysign(math.inf, x)
+
+
+def _ldexp_error(vm: "SPyVM", expected: str, w_T: W_Type, wam: W_MetaArg) -> SPyError:
+    err = SPyError("W_TypeError", "invalid argument for `simd.ldexp`")
+    err.add(
+        "error", f"expected {expected}, got `{w_T.fqn.human_name(vm)}`", loc=wam.loc
+    )
+    return err
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_ldexp(vm: "SPyVM", wam_x: W_MetaArg, wam_e: W_MetaArg) -> W_OpSpec:
+    # x: a vector of floats
+    w_xt = wam_x.w_static_T
+    if not (isinstance(w_xt, W_SimdType) and w_xt.w_dtype in SIMD_FLOAT_DTYPES):
+        raise _ldexp_error(vm, "a SIMD vector of floats", w_xt, wam_x)
+
+    # e: the exponents, ints with the same lane width and length as x
+    # (i32 for f32, i64 for f64)
+    w_expected_et = get_mask_simdtype(vm, w_xt)
+    w_et = wam_e.w_static_T
+    if not (
+        isinstance(w_et, W_SimdType)
+        and w_et.w_dtype is w_expected_et.w_dtype
+        and w_et.length == w_expected_et.length
+    ):
+        expected = f"`{w_expected_et.fqn.human_name(vm)}` for the exponents"
+        raise _ldexp_error(vm, expected, w_et, wam_e)
+
+    lane_ctor: Any = w_xt.w_dtype.pyclass  # rounds f32 results
+    irtag = IRTag("simd.lanewise", fn="ldexp")
+    X_T = Annotated[W_Simd, w_xt]
+    E_T = Annotated[W_Simd, w_et]
+
+    @vm.register_builtin_func(w_xt.fqn, "lanewise_ldexp", irtag=irtag)
+    def w_ldexp_impl(vm: "SPyVM", w_x: X_T, w_e: E_T) -> X_T:
+        # for f32 the result is computed in f64: x is exact there, so rounding
+        # once to f32 gives the same result as `ldexpf`
+        lanes_w = [
+            lane_ctor(_c_ldexp(float(x.value), int(e.value)))  # type: ignore
+            for x, e in zip(w_x.lanes_w, w_e.lanes_w)
+        ]
+        return W_Simd(w_xt, lanes_w)
+
+    return W_OpSpec(w_ldexp_impl)

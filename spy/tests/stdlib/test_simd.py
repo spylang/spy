@@ -8,7 +8,7 @@ class TestSIMD(CompilerTest):
     @only_interp
     def test_imports(self):
         src = """
-        from simd import SIMD, min, max, abs, sqrt, floor, ceil, trunc, round
+        from simd import SIMD, min, max, abs, sqrt, floor, ceil, trunc, round, ldexp
         """
         self.compile(src)
 

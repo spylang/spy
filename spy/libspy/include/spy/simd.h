@@ -22,7 +22,16 @@
  *
  * abs is split in `spy_simd_abs_int` and `spy_simd_abs_float`, because the
  * generic implementations are different (the backend knows which to use).
+ *
+ * The `simd.lanewise` irtag is different: `spy_simd_lanewise_<fn>(args)` calls
+ * the scalar libm function on every lane, with any compiler (see the end of
+ * the file). There is no vector builtin behind it.
  */
+
+#include <math.h>
+
+// number of lanes of a vector
+#define _SPY_SIMD_LANES(v) ((int)(sizeof(v) / sizeof((v)[0])))
 
 #if defined(__clang__) && !defined(SPY_SIMD_NO_BUILTINS)
 
@@ -37,9 +46,6 @@
 #define spy_simd_roundeven(x) __builtin_elementwise_roundeven((x))
 
 #else /* generic implementation (gcc) */
-
-// number of lanes of a vector
-#define _SPY_SIMD_LANES(v) ((int)(sizeof(v) / sizeof((v)[0])))
 
 // Declare `M`, the signed int vector type with the same lane width as `x`
 // (the type of a comparison mask). We cannot use __typeof__(x < x): for float
@@ -115,5 +121,26 @@
     _SPY_SIMD_LANEWISE1(x, __builtin_roundevenf, __builtin_roundeven)
 
 #endif
+
+/*
+ * Lanewise functions: a loop calling the scalar libm function on every lane.
+ *
+ * spy_simd_lanewise_ldexp(x, e): x is a vector of float or double, e a vector
+ * of ints with the same lane width (int32_t for float, int64_t for double).
+ * libm takes an `int`, so the exponents are clamped first: for |e| >= 100000
+ * the result is already inf or 0 (with the sign of x) for both float and double.
+ */
+#define _SPY_SIMD_EXP(e) ((int)((e) < -100000 ? -100000 : (e) > 100000 ? 100000 : (e)))
+
+#define spy_simd_lanewise_ldexp(x, e)                                          \
+    ({                                                                         \
+        __typeof__(x) _spy_x = (x);                                            \
+        __typeof__(e) _spy_e = (e);                                            \
+        __typeof__(x) _spy_r = _spy_x;                                         \
+        for (int _spy_i = 0; _spy_i < _SPY_SIMD_LANES(_spy_x); _spy_i++)       \
+            _spy_r[_spy_i] = _Generic((_spy_x)[0], float: ldexpf, double: ldexp)( \
+                _spy_x[_spy_i], _SPY_SIMD_EXP(_spy_e[_spy_i]));                \
+        _spy_r;                                                                \
+    })
 
 #endif /* SPY_LIBSPY_SIMD_H */

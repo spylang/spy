@@ -27,6 +27,9 @@ f32 min 1 1 -0 -3 max 1 1 -0 2 abs nan 1 0 3
 f64 round -2 0 floor -3 0 ceil -0 inf trunc -0 inf sqrt nan 0.707107 abs 2.5 0.5
 signbit ceil(-0.5)=1
 f32 sqrt 2 nan 1.41421 0
+f32 ldexp 8 -1 0 inf
+f64 ldexp inf -0
+f64 ldexp 0 -0
 """
 
 CONFIGS = {

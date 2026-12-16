@@ -32,5 +32,15 @@ int main(void){
   printf("signbit ceil(-0.5)=%d\n", signbit(ce[0]));
   f32x4 sf={4,-1,2,0}; f32x4 rs=spy_simd_sqrt(sf);
   printf("f32 sqrt %g %g %g %g\n",rs[0],rs[1],rs[2],rs[3]);
+  // lanewise (a loop over the scalar libm function, for every compiler)
+  f32x4 lx={1,-2,3,INFINITY}; i32x4 le={3,-1,-200,5};
+  f32x4 lr=spy_simd_lanewise_ldexp(lx,le);
+  printf("f32 ldexp %g %g %g %g\n",lr[0],lr[1],lr[2],lr[3]);
+  // the exponent lanes are wider than a C int: they must be clamped
+  f64x2 dx={1,-0.0}; i64x2 de={4611686018427387904LL,-5};
+  f64x2 dr=spy_simd_lanewise_ldexp(dx,de);
+  printf("f64 ldexp %g %g\n",dr[0],dr[1]);
+  i64x2 de2={-4611686018427387904LL,1}; f64x2 dr2=spy_simd_lanewise_ldexp(dx,de2);
+  printf("f64 ldexp %g %g\n",dr2[0],dr2[1]);
   return 0;
 }
