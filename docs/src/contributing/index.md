@@ -88,6 +88,51 @@ pytest
 pytest -n auto -v -x
 ```
 
+The full test suite is slow because many tests compile C code, so during
+development it is usually better to run only the tests relevant to your change:
+
+```bash
+pytest spy/tests/compiler/test_basic.py            # a single file
+pytest spy/tests/compiler/test_basic.py -m interp  # only the 'interp' backend
+pytest -m interp                                   # all interp tests
+```
+
+Tests are selected per compiler backend via pytest markers: `interp` is the
+fastest and catches most problems, `doppler` is a bit slower, `C` is the slowest
+and should be run last (or left to CI). See the `markers` section in
+`pyproject.toml` for the full list.
+
+### Measuring test coverage
+
+[pytest-cov](https://pytest-cov.readthedocs.io) is part of the dev
+dependencies, so coverage can be measured directly with `pytest --cov`. To get
+an HTML report, add `--cov-report=html` and then open `htmlcov/index.html` in a
+browser:
+
+```bash
+pytest --cov=spy --cov-report=html
+```
+
+A faster variant, useful while iterating on few files:
+
+```bash
+pytest -m interp --cov=spy/vm/modules --cov-report=html:htmlcov-simd \
+  spy/tests/stdlib/test_simd.py spy/tests/compiler/test__simd.py
+```
+
+`--cov=` can be repeated to measure more than one package.
+
+### Writing tests
+
+We practice TDD: write the test first (or together with the feature), watch it
+fail, then make it pass. Bug fixes should come with a regression test.
+
+Aim for close to 100% coverage of the code you add or change, but not much more
+than that. Keep the test suite limited so that it stays runnable: prefer a few
+targeted tests over large generated suites. Do not use
+`pytest.mark.parametrize`: write separate tests instead, with one `Test*` class
+per `test_*.py` file.
+
 To understand how the compiler is organized, read
 [The compilation pipeline](../explanation/compilation-pipeline.md).
 
