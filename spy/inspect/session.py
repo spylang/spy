@@ -26,6 +26,7 @@ class Session:
         self.vm = vm
         self.modname = modname
         self.filename = filename
+        self.source_lines = open(filename).read().split("\n")
 
     @classmethod
     def from_file(cls, path: py.path.local) -> "Session":

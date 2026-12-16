@@ -13,6 +13,7 @@ dependencies = [
     "ninja==1.13.2; sys_platform != 'emscripten'",
     "py==1.11.0",
     "shellingham==1.5.4",
+    "textual==8.2.8",
     "typer==0.15.1",
     "wasmtime==48.0.0; sys_platform != 'emscripten'",
     "ziglang==0.13.0; sys_platform != 'emscripten'",
