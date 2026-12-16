@@ -46,3 +46,21 @@ A change is complete when the specification, implementation and tests are consis
 ## Testing
 
 Tests should live inside `spy/inspect` and be segragated from the general test suite.
+
+<ai>
+The test suite must stay fast, because a quick feedback loop is important. The whole
+`spy/inspect` suite should run in a few seconds.
+
+- Do not compile programs which use the stdlib (`range`, `print` of many types,
+  string methods, ...) in tests: it redshifts big parts of the stdlib and takes more than
+  one second for each program. Use the helpers of `_testing_helpers` instead, e.g.
+  `Dummy.repeat(n)` instead of `range(n)` in a `for` loop.
+- `pilot.press` waits for the process to be idle after each key, which takes about 0.07
+  seconds per key. In `test_app.py` use the helper `press(pilot, *keys)` instead: it
+  waits for the pending messages of the widgets, which is about 20 times faster.
+- Starting an app takes time too. Prefer a few tests which check many related things,
+  with the same program, over many tiny tests, each with its own app and its own
+  compilation. Use `TestApp.reset()` to go back to the initial state between two
+  scenarios.
+- When you add a test, check its time with `pytest --durations=10`.
+</ai>
