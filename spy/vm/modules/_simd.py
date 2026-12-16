@@ -3,7 +3,8 @@ This module implements the low-level internal `_simd` VM module, exposing `SIMD`
 """
 
 import operator
-from typing import TYPE_CHECKING, Annotated, Any
+import struct
+from typing import TYPE_CHECKING, Annotated, Any, Sequence
 
 from spy.errors import SPyError
 from spy.fqn import FQN
@@ -16,7 +17,7 @@ from spy.vm.modules.unsafe.div import ieee754_float_div
 from spy.vm.modules.unsafe.misc import sizeof
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
-from spy.vm.primitive import W_I32, W_Dynamic
+from spy.vm.primitive import W_I32, W_Bool, W_Dynamic
 from spy.vm.registry import ModuleRegistry
 from spy.vm.struct import W_StructType
 
@@ -442,8 +443,119 @@ class W_Simd(W_Object):
 
         return W_OpSpec(w_select)
 
+    # ===== horizontal reductions: vector -> scalar =====
 
-# ===== arithmetic, comparison and select =====
+    @builtin_method("reduce_add", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REDUCE_ADD(
+        vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg
+    ) -> W_OpSpec:
+        return _simd_reduce_meta(vm, wam_self, "add", args_wam)
+
+    @builtin_method("reduce_mul", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REDUCE_MUL(
+        vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg
+    ) -> W_OpSpec:
+        return _simd_reduce_meta(vm, wam_self, "mul", args_wam)
+
+    @builtin_method("reduce_min", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REDUCE_MIN(
+        vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg
+    ) -> W_OpSpec:
+        return _simd_reduce_meta(vm, wam_self, "min", args_wam)
+
+    @builtin_method("reduce_max", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REDUCE_MAX(
+        vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg
+    ) -> W_OpSpec:
+        return _simd_reduce_meta(vm, wam_self, "max", args_wam)
+
+    @builtin_method("any", color="blue", kind="metafunc")
+    @staticmethod
+    def w_ANY(vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg) -> W_OpSpec:
+        return _simd_anyall_meta(vm, wam_self, "any", args_wam)
+
+    @builtin_method("all", color="blue", kind="metafunc")
+    @staticmethod
+    def w_ALL(vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg) -> W_OpSpec:
+        return _simd_anyall_meta(vm, wam_self, "all", args_wam)
+
+    # ===== lane conversion: v.reinterpret_as(T) =====
+
+    @builtin_method("reinterpret_as", color="blue", kind="metafunc")
+    @staticmethod
+    def w_REINTERPRET_AS(
+        vm: "SPyVM", wam_self: W_MetaArg, wam_T: W_MetaArg
+    ) -> W_OpSpec:
+        """
+        v.reinterpret_as(T): the result has exactly the same bytes as `v`, read
+        as lanes of type `T`. `T` must be a lane dtype with the same byte-width
+        as the current one, so that the number of lanes is unchanged.
+        """
+        w_simdtype = wam_self.w_static_T
+        assert isinstance(w_simdtype, W_SimdType)
+        w_src_dtype = w_simdtype.w_dtype
+        src = w_simdtype.fqn.human_name(vm)
+
+        if not wam_T.is_blue():
+            err = SPyError(
+                "W_TypeError", f"`{src}.reinterpret_as` expects a blue dtype"
+            )
+            err.add("error", "this is red", wam_T.loc)
+            raise err
+
+        w_T = wam_T.w_blueval
+        if isinstance(w_T, W_SimdType):
+            got = w_T.fqn.human_name(vm)
+            err = SPyError("W_TypeError", "expected a lane dtype, got a SIMD type")
+            err.add("error", f"this is `{got}`", wam_T.loc)
+            raise err
+        if not isinstance(w_T, W_Type):
+            got = wam_T.w_static_T.fqn.human_name(vm)
+            err = SPyError("W_TypeError", f"expected a lane dtype, got `{got}`")
+            err.add("error", f"this is `{got}`", wam_T.loc)
+            raise err
+        if w_T not in SIMD_DTYPES:
+            got = w_T.fqn.human_name(vm)
+            err = SPyError(
+                "W_TypeError",
+                f"SIMD element type must be a numeric primitive, got `{got}`",
+            )
+            err.add("error", f"this is `{got}`", wam_T.loc)
+            raise err
+
+        w_dst_simdtype = vm.fast_call(SIMD.w_SIMD, [w_T, W_I32(w_simdtype.length)])
+        assert isinstance(w_dst_simdtype, W_SimdType)
+        if sizeof(w_T) != sizeof(w_src_dtype):
+            dst = w_dst_simdtype.fqn.human_name(vm)
+            err = SPyError(
+                "W_TypeError",
+                f"cannot reinterpret `{src}` as `{dst}`: lane byte-width mismatch",
+            )
+            err.add("error", f"this is `{src}`", wam_self.loc)
+            raise err
+
+        SIMD_SRC = Annotated[W_Simd, w_simdtype]
+        SIMD_DST = Annotated[W_Simd, w_dst_simdtype]
+        irtag = IRTag("simd.reinterpret")
+
+        @vm.register_builtin_func(
+            w_simdtype.fqn, "reinterpret_as", [w_T.fqn], irtag=irtag, is_pure=True
+        )
+        def w_reinterpret(vm: "SPyVM", w_v: SIMD_SRC) -> SIMD_DST:
+            lanes_w = [
+                _lane_from_bits(_lane_to_bits(w_lane, w_src_dtype), w_T)
+                for w_lane in w_v.lanes_w
+            ]
+            return W_Simd(w_dst_simdtype, lanes_w)
+
+        return W_OpSpec(w_reinterpret, [wam_self])
+
+
+# ===== arithmetic, comparison, select and reductions =====
 
 # (C operator, Python implementation used by the interpreter)
 _BINOPS: dict[str, tuple[str, Any]] = {
@@ -461,6 +573,31 @@ _CMPS: dict[str, tuple[str, Any]] = {
     "gt": (">", operator.gt),
     "ge": (">=", operator.ge),
 }
+
+
+def _lane_to_bits(w_lane: W_Object, w_dtype: W_Type) -> int:
+    """
+    Bit pattern of a lane as an unsigned int.
+    """
+    lane = w_lane.value  # type: ignore
+    if w_dtype is B.w_f32:
+        return struct.unpack("<I", struct.pack("<f", lane))[0]
+    if w_dtype is B.w_f64:
+        return struct.unpack("<Q", struct.pack("<d", lane))[0]
+    nbits = sizeof(w_dtype) * 8
+    return int(lane) & ((1 << nbits) - 1)
+
+
+def _lane_from_bits(bits: int, w_dtype: W_Type) -> W_Object:
+    """
+    Lane with the given bit pattern. For int dtypes, fixedint wraps the value,
+    which gives the two's complement reading of the bits for signed types.
+    """
+    if w_dtype is B.w_f32:
+        return w_dtype.pyclass(struct.unpack("<f", struct.pack("<I", bits))[0])  # type: ignore
+    if w_dtype is B.w_f64:
+        return w_dtype.pyclass(struct.unpack("<d", struct.pack("<Q", bits))[0])  # type: ignore
+    return w_dtype.pyclass(bits)  # type: ignore
 
 
 def get_mask_simdtype(vm: "SPyVM", w_simdtype: W_SimdType) -> W_SimdType:
@@ -547,6 +684,85 @@ def _simd_cmp_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
         return W_Simd(w_mask_simdtype, lanes_w)
 
     return W_OpSpec(w_cmp)
+
+
+# ===== horizontal reductions =====
+
+# Fold functions on raw lane values. min/max follow Python's semantics, so a
+# NaN lane never wins the reduction unless it is lane 0.
+_REDUCE_FUNCS: dict[str, Any] = {
+    "add": operator.add,
+    "mul": operator.mul,
+    "min": min,
+    "max": max,
+}
+
+
+def _reduce_no_args_check(
+    vm: "SPyVM", wam_self: W_MetaArg, name: str, args_wam: Sequence[W_MetaArg]
+) -> None:
+    if args_wam:
+        w_simdtype = wam_self.w_static_T
+        assert isinstance(w_simdtype, W_SimdType)
+        t = w_simdtype.fqn.human_name(vm)
+        err = SPyError(
+            "W_TypeError",
+            f"`{t}.{name}()` takes no arguments, got {len(args_wam)}",
+        )
+        err.add("error", f"this is `{t}`", wam_self.loc)
+        raise err
+
+
+def _simd_reduce_meta(
+    vm: "SPyVM", wam_self: W_MetaArg, op: str, args_wam: Sequence[W_MetaArg]
+) -> W_OpSpec:
+    """
+    v.reduce_add() etc.: a left-to-right fold over the lanes, starting from
+    lane 0. Integer arithmetic wraps; float arithmetic is rounded to the lane
+    dtype at each step, so that the interpreter and the C backend are
+    bit-identical.
+    """
+    w_simdtype = wam_self.w_static_T
+    assert isinstance(w_simdtype, W_SimdType)
+    _reduce_no_args_check(vm, wam_self, f"reduce_{op}", args_wam)
+    w_dtype = w_simdtype.w_dtype
+    lane_ctor: Any = w_dtype.pyclass
+    fold = _REDUCE_FUNCS[op]
+    SIMD_T = Annotated[W_Simd, w_simdtype]
+    T = Annotated[W_Object, w_dtype]
+    irtag = IRTag("simd.reduce", op=op)
+
+    @vm.register_builtin_func(w_simdtype.fqn, f"reduce_{op}", irtag=irtag)
+    def w_reduce(vm: "SPyVM", w_v: SIMD_T) -> T:
+        w_acc = w_v.lanes_w[0]
+        for w_lane in w_v.lanes_w[1:]:
+            w_acc = lane_ctor(fold(w_acc.value, w_lane.value))
+        return w_acc
+
+    return W_OpSpec(w_reduce, [wam_self])
+
+
+def _simd_anyall_meta(
+    vm: "SPyVM", wam_self: W_MetaArg, op: str, args_wam: Sequence[W_MetaArg]
+) -> W_OpSpec:
+    """
+    v.any() / v.all(): True if at least one / every lane is non-zero.
+    """
+    w_simdtype = wam_self.w_static_T
+    assert isinstance(w_simdtype, W_SimdType)
+    _reduce_no_args_check(vm, wam_self, op, args_wam)
+    SIMD_T = Annotated[W_Simd, w_simdtype]
+    irtag = IRTag("simd.anyall", op=op)
+
+    @vm.register_builtin_func(w_simdtype.fqn, op, irtag=irtag)
+    def w_anyall(vm: "SPyVM", w_v: SIMD_T) -> W_Bool:
+        if op == "any":
+            res = any(w_lane.value != 0 for w_lane in w_v.lanes_w)
+        else:
+            res = all(w_lane.value != 0 for w_lane in w_v.lanes_w)
+        return B.w_True if res else B.w_False
+
+    return W_OpSpec(w_anyall, [wam_self])
 
 
 @SIMD.builtin_func(color="blue", kind="generic")

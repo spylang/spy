@@ -755,3 +755,130 @@ class TestSIMD(CompilerTest):
         check_error("bad_size", "SIMD[i32, 2]")
         check_error("bad_width", "SIMD[i8, 4]")
         check_error("bad_float", "SIMD[f32, 4]")
+
+    def test_reduce(self):
+        src = """
+        from _simd import SIMD
+
+        def reduce_all[T, N](start: T, step: T) -> tuple[T, T, T, T]:
+            v = SIMD[T, N].iota(start, step)
+            return v.reduce_add(), v.reduce_mul(), v.reduce_min(), v.reduce_max()
+
+        rt_i32 = reduce_all[i32, 4]
+        rt_u8 = reduce_all[u8, 4]
+        rt_f32 = reduce_all[f32, 8]
+        """
+        mod = self.compile(src)
+        # add, mul, min, max. Signed overflow wraps (UB in C if done naively)
+        # 1000 * 2000 * 3000 * 4000 = 24_000_000_000_000 -> wraps in i32
+        assert mod.rt_i32(1000, 1000) == (10000, -277250048, 1000, 4000)
+        # (100, 150, 200, 250): sum and product wrap in u8, and min/max must
+        # compare as unsigned (as i8, 250 would be smaller than 100)
+        assert mod.rt_u8(100, 50) == (188, 128, 100, 250)
+        # (1.0, ..., 8.0)
+        assert mod.rt_f32(1.0, 1.0) == (36.0, 40320.0, 1.0, 8.0)
+
+    def test_any_all(self):
+        src = """
+        from _simd import SIMD
+
+        def any_all[T](start: T, step: T) -> tuple[bool, bool]:
+            v = SIMD[T, 4].iota(start, step)
+            return v.any(), v.all()
+
+        def any_all_mask() -> tuple[bool, bool]:
+            mask = SIMD[i32, 4].iota() < SIMD[i32, 4].splat(2)
+            return mask.any(), mask.all()
+
+        def any_all_nan() -> tuple[bool, bool]:
+            # lanes are (nan, 0.0): a NaN lane counts as non-zero
+            v = SIMD[f64, 2](0.0, 0.0) / SIMD[f64, 2](0.0, 2.0)
+            return v.any(), v.all()
+
+        any_all_i32 = any_all[i32]
+        any_all_f64 = any_all[f64]
+        """
+        mod = self.compile(src)
+        # iota(0, 0) -> all zeros, iota(0, 1) -> (0, 1, 2, 3), iota(1, 1) -> (1, ..., 4)
+        assert mod.any_all_i32(0, 0) == (False, False)
+        assert mod.any_all_i32(0, 1) == (True, False)
+        assert mod.any_all_i32(1, 1) == (True, True)
+        assert mod.any_all_f64(0.0, 0.0) == (False, False)
+        assert mod.any_all_f64(0.0, 1.0) == (True, False)
+        assert mod.any_all_f64(1.0, 1.0) == (True, True)
+        assert mod.any_all_mask() == (True, False)
+        assert mod.any_all_nan() == (True, False)
+
+    def test_reinterpret(self):
+        src = """
+        from _simd import SIMD
+
+        def generic[T_src, T_dst](x: T_src) -> T_dst:
+            return SIMD[T_src, 2].splat(x).reinterpret_as(T_dst)[0]
+
+        f32_u32 = generic[f32, u32]
+        u32_f32 = generic[u32, f32]
+        f64_u64 = generic[f64, u64]
+        i8_u8 = generic[i8, u8]
+        u8_i8 = generic[u8, i8]
+        i32_i32 = generic[i32, i32]
+        """
+        mod = self.compile(src)
+        assert mod.f32_u32(1.0) == 0x3F800000
+        assert mod.f32_u32(-0.0) == 0x80000000
+        assert mod.u32_f32(0x3F800000) == 1.0
+        assert mod.f64_u64(-1.0) == 0xBFF0000000000000
+        assert mod.i8_u8(-1) == 255
+        assert mod.u8_i8(128) == -128
+        assert mod.i32_i32(-5) == -5
+
+    @only_interp
+    def test_reduce_reinterpret_rejections(self):
+        src = """
+        from _simd import SIMD
+
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def reduce_extra_arg() -> i32:
+            v = SIMD[i32, 4].zeros()
+            return v.reduce_add(1)
+
+        def width_mismatch() -> u8:
+            v = SIMD[i32, 4].zeros()
+            return v.reinterpret_as(u8)[0]
+
+        def simd_target() -> u32:
+            v = SIMD[i32, 4].zeros()
+            return v.reinterpret_as(SIMD[u32, 4])[0]
+
+        def non_dtype_target() -> i32:
+            v = SIMD[i32, 4].zeros()
+            return v.reinterpret_as(Point)[0]
+        """
+        errors = expect_errors(
+            "`SIMD[i32, 4].reduce_add()` takes no arguments, got 1",
+            ("this is `SIMD[i32, 4]`", "v"),
+        )
+        self.compile_raises(src, "reduce_extra_arg", errors)
+
+        errors = expect_errors(
+            "cannot reinterpret `SIMD[i32, 4]` as `SIMD[u8, 4]`: "
+            "lane byte-width mismatch",
+            ("this is `SIMD[i32, 4]`", "v"),
+        )
+        self.compile_raises(src, "width_mismatch", errors)
+
+        errors = expect_errors(
+            "expected a lane dtype, got a SIMD type",
+            ("this is `SIMD[u32, 4]`", "SIMD[u32, 4]"),
+        )
+        self.compile_raises(src, "simd_target", errors)
+
+        errors = expect_errors(
+            "SIMD element type must be a numeric primitive, got `test::Point`",
+            ("this is `test::Point`", "Point"),
+        )
+        self.compile_raises(src, "non_dtype_target", errors)
