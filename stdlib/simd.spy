@@ -1,4 +1,4 @@
-from _simd import SIMD
+from _simd import SIMD, min, max, abs, sqrt, floor, ceil, trunc, round
 from operator import OpSpec
 from unsafe import ptr_to_addr, sizeof
 
@@ -83,3 +83,18 @@ def from_tuple(T, N, TUP):
         return v
 
     return impl
+
+
+@blue.metafunc
+def clamp(m_x, m_lo, m_hi):
+    """
+    clamp(x, lo, hi) -> min(max(x, lo), hi), elementwise.
+
+    NaN lanes of `x` give `lo`; if `lo > hi` the result is `hi` (no check).
+    """
+    T = m_x.static_type
+
+    def impl(x: T, lo: T, hi: T) -> T:
+        return min(max(x, lo), hi)
+
+    return OpSpec(impl)

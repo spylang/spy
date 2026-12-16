@@ -5,6 +5,13 @@ from spy.tests.support import CompilerTest, expect_errors, only_interp
 
 
 class TestSIMD(CompilerTest):
+    @only_interp
+    def test_imports(self):
+        src = """
+        from simd import SIMD, min, max, abs, sqrt, floor, ceil, trunc, round
+        """
+        self.compile(src)
+
     def test_align_offset(self):
         src = """
         from simd import align_offset
@@ -55,3 +62,42 @@ class TestSIMD(CompilerTest):
             return align_offset(p, 24, 50)
         """
         self.compile_raises(src, "foo", expect_errors("align must be a power of two"))
+
+    def test_clamp(self):
+        src = """
+        from simd import SIMD, clamp
+
+        def func[T](x: T, lo: T, hi: T) -> T:
+            v = SIMD[T, 2].splat(x)
+            return clamp(v, SIMD[T, 2].splat(lo), SIMD[T, 2].splat(hi))[1]
+
+        f_i8 = func[i8]
+        f_u32 = func[u32]
+        f_f32 = func[f32]
+        f_f64 = func[f64]
+        """
+        mod = self.compile(src)
+        assert mod.f_i8(-100, -10, 10) == -10
+        assert mod.f_i8(100, -10, 10) == 10
+        assert mod.f_i8(3, -10, 10) == 3
+        assert mod.f_u32(0xFFFFFFFF, 1, 0x80000000) == 0x80000000
+        assert mod.f_f32(0.5, 0.0, 1.0) == 0.5
+        assert mod.f_f64(float("nan"), 0.0, 1.0) == 0.0  # NaN gives lo
+        assert mod.f_f64(5.0, 2.0, 1.0) == 1.0  # lo > hi gives hi
+
+    @only_interp
+    def test_clamp_rejections(self):
+        src = """
+        from simd import SIMD, clamp
+
+        def clamp_different_types() -> None:
+            v = SIMD[f32, 2].splat(1.0)
+            clamp(v, v, SIMD[f64, 2].splat(1.0))
+        """
+
+        # `clamp` takes three arguments of the same type
+        errors = expect_errors(
+            "mismatched types",
+            ("expected `SIMD[f32, 2]`, got `SIMD[f64, 2]`", "SIMD[f64, 2].splat(1.0)"),
+        )
+        self.compile_raises(src, "clamp_different_types", errors)

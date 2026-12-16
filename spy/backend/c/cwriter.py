@@ -619,6 +619,9 @@ class CFuncWriter:
         elif irtag.tag in ("simd.binop", "simd.cmp"):
             return self.fmt_simd_binop(fqn, call, irtag)
 
+        elif irtag.tag == "simd.elementwise":
+            return self.fmt_simd_elementwise(fqn, call, irtag)
+
         elif irtag.tag == "simd.select":
             return self.fmt_simd_select(fqn, call)
 
@@ -873,6 +876,24 @@ class CFuncWriter:
         c_l = self.fmt_expr(call.args[0])
         c_r = self.fmt_expr(call.args[1])
         return C.BinOp(irtag.data["op"], c_l, c_r)
+
+    def fmt_simd_elementwise(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
+        # The macros are defined in libspy's simd.h: clang's real vector builtins,
+        # or a generic implementation for gcc.
+        fn = irtag.data["fn"]
+        if fn == "abs":
+            # the generic implementations are different for ints and floats
+            w_simdtype = call.w_T
+            assert isinstance(w_simdtype, W_SimdType)
+            is_int = w_simdtype.w_dtype in SIMD_INT_DTYPES
+            fn = "abs_int" if is_int else "abs_float"
+        # the arguments are wrapped in parentheses: they can contain commas outside
+        # of parentheses (e.g. a compound literal `(V){a, b}`), which would be
+        # split into several macro arguments
+        c_args: list[C.Expr] = [
+            C.Literal(f"({self.fmt_expr(arg)})") for arg in call.args
+        ]
+        return C.Call(f"spy_simd_{fn}", c_args)
 
     def fmt_simd_select(self, fqn: FQN, call: ast.Call) -> C.Expr:
         # call.args = [mask, a, b]

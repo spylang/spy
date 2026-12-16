@@ -882,3 +882,175 @@ class TestSIMD(CompilerTest):
             ("this is `test::Point`", "Point"),
         )
         self.compile_raises(src, "non_dtype_target", errors)
+
+    # ===== elementwise functions =====
+
+    def test_min_max(self):
+        src = """
+        from _simd import SIMD, min, max
+
+        def func[T](x: T, y: T) -> tuple[T, T, T, T]:
+            a = SIMD[T, 2](x, y)
+            b = SIMD[T, 2](y, x)
+            lo = min(a, b)
+            hi = max(a, b)
+            return lo[0], lo[1], hi[0], hi[1]
+
+        f_i8 = func[i8]
+        f_u8 = func[u8]
+        f_i32 = func[i32]
+        f_u32 = func[u32]
+        f_i64 = func[i64]
+        f_u64 = func[u64]
+        f_f32 = func[f32]
+        f_f64 = func[f64]
+
+        def unsigned_ordering(x: u32, y: u32) -> tuple[u32, u32]:
+            a = SIMD[u32, 2].splat(x)
+            b = SIMD[u32, 2].splat(y)
+            return min(a, b)[0], max(a, b)[0]
+
+        def check_nan[T](x: T, y: T) -> tuple[T, T, T, T]:
+            a = SIMD[T, 2].splat(x)
+            b = SIMD[T, 2].splat(y)
+            return min(a, b)[0], min(b, a)[0], max(a, b)[0], max(b, a)[0]
+
+        check_nan_f32 = check_nan[f32]
+        check_nan_f64 = check_nan[f64]
+        """
+        mod = self.compile(src)
+        for f in (mod.f_i8, mod.f_u8, mod.f_i32, mod.f_u32, mod.f_i64, mod.f_u64):
+            assert f(7, 3) == (3, 3, 7, 7)
+        assert mod.f_f32(1.5, -0.5) == (-0.5, -0.5, 1.5, 1.5)
+        assert mod.f_f64(1.5, -0.5) == (-0.5, -0.5, 1.5, 1.5)
+
+        assert mod.unsigned_ordering(0xFFFFFFFF, 1) == (1, 0xFFFFFFFF)
+
+        # C semantics (fmin/fmax): the non-NaN operand wins, in any order
+        nan = float("nan")
+        assert mod.check_nan_f32(nan, 1.0) == (1.0, 1.0, 1.0, 1.0)
+        assert mod.check_nan_f64(nan, 1.0) == (1.0, 1.0, 1.0, 1.0)
+
+    def test_abs(self):
+        src = """
+        from _simd import SIMD, abs
+
+        def func[T](x: T) -> T:
+            return abs(SIMD[T, 2].splat(x))[1]
+
+        f_i8 = func[i8]
+        f_i32 = func[i32]
+        f_i64 = func[i64]
+        f_f32 = func[f32]
+        f_f64 = func[f64]
+        """
+        mod = self.compile(src)
+        assert mod.f_i8(-5) == 5
+        assert mod.f_i8(-128) == -128  # wraps, like the arithmetic
+        assert mod.f_i32(-2147483648) == -2147483648
+        assert mod.f_i64(-7) == 7
+        assert mod.f_f32(-1.5) == 1.5
+        assert mod.f_f64(-0.0) == 0.0
+
+    def test_sqrt(self):
+        src = """
+        from _simd import SIMD, sqrt
+
+        def func[T](x: T) -> T:
+            return sqrt(SIMD[T, 2].splat(x))[1]
+
+        f_f32 = func[f32]
+        f_f64 = func[f64]
+        """
+        mod = self.compile(src)
+        inf = float("inf")
+        for f in (mod.f_f32, mod.f_f64):
+            assert f(9.0) == 3.0
+            assert f(inf) == inf
+            assert f(-1.0) != f(-1.0)  # negative gives NaN, no exception
+            assert f(float("nan")) != f(float("nan"))
+        assert str(mod.f_f64(-0.0)) == "-0.0"
+
+    def test_rounding(self):
+        src = """
+        from _simd import SIMD, floor, ceil, trunc, round
+
+        def func[T](x: T) -> tuple[T, T, T, T]:
+            v = SIMD[T, 2].splat(x)
+            return floor(v)[1], ceil(v)[1], trunc(v)[1], round(v)[1]
+
+        f_f32 = func[f32]
+        f_f64 = func[f64]
+        """
+        mod = self.compile(src)
+        inf = float("inf")
+        for f in (mod.f_f32, mod.f_f64):
+            assert f(2.5) == (2.0, 3.0, 2.0, 2.0)  # round: half to even
+            assert f(1.5) == (1.0, 2.0, 1.0, 2.0)
+            assert f(0.5) == (0.0, 1.0, 0.0, 0.0)
+            assert f(-2.5) == (-3.0, -2.0, -2.0, -2.0)
+            assert f(inf) == (inf, inf, inf, inf)
+            assert f(-inf) == (-inf, -inf, -inf, -inf)
+            nan_res = f(float("nan"))
+            assert all(r != r for r in nan_res)
+            # signed zeros are kept; float(...) to avoid "float32(...)"
+            res = [str(float(r)) for r in f(-0.5)]
+            assert res == ["-1.0", "-0.0", "-0.0", "-0.0"]
+
+    @only_interp
+    def test_elementwise_rejections(self):
+        src = """
+        from _simd import SIMD, min, abs, sqrt, floor
+
+        def min_different_types() -> None:
+            min(SIMD[i32, 2].splat(1), SIMD[i8, 2].splat(1))
+
+        def min_not_simd() -> None:
+            min(1, 2)
+
+        def abs_unsigned() -> None:
+            abs(SIMD[u32, 2].splat(1))
+
+        def sqrt_int() -> None:
+            sqrt(SIMD[i32, 2].splat(1))
+
+        def floor_int() -> None:
+            floor(SIMD[i64, 2].splat(1))
+
+        """
+
+        def check_error(funcname: str, msg: str, got: str, extract: str) -> None:
+            errors = expect_errors(msg, (got, extract))
+            self.compile_raises(src, funcname, errors)
+
+        check_error(
+            "min_different_types",
+            "invalid argument for `simd.min`",
+            "expected a SIMD vector, all of the same type, "
+            "got `SIMD[i32, 2]`, `SIMD[i8, 2]`",
+            "SIMD[i8, 2].splat(1)",
+        )
+        check_error(
+            "min_not_simd",
+            "invalid argument for `simd.min`",
+            "expected a SIMD vector, all of the same type, got `i32`",
+            "1",
+        )
+        check_error(
+            "abs_unsigned",
+            "invalid argument for `simd.abs`",
+            "expected a SIMD vector of signed ints or floats, got `SIMD[u32, 2]`",
+            "SIMD[u32, 2].splat(1)",
+        )
+        check_error(
+            "sqrt_int",
+            "invalid argument for `simd.sqrt`",
+            "expected a SIMD vector of floats, got `SIMD[i32, 2]`",
+            "SIMD[i32, 2].splat(1)",
+        )
+        check_error(
+            "floor_int",
+            "invalid argument for `simd.floor`",
+            "expected a SIMD vector of floats, got `SIMD[i64, 2]`",
+            "SIMD[i64, 2].splat(1)",
+        )

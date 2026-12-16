@@ -2,6 +2,7 @@
 This module implements the low-level internal `_simd` VM module, exposing `SIMD`.
 """
 
+import math
 import operator
 import struct
 from typing import TYPE_CHECKING, Annotated, Any, Sequence
@@ -821,3 +822,201 @@ def w_SIMD(vm: "SPyVM", w_dtype: W_Type, w_length: W_I32) -> W_Dynamic:
         return W_Simd(w_simdtype, list(args_w))
 
     return w_simdtype
+
+
+# ===== elementwise functions: simd.min, simd.abs, simd.sqrt, ... =====
+#
+# The lane functions below mirror C (clang's `__builtin_elementwise_*`), not
+# Python: no exception on NaN/inf/negative sqrt, NaN lanes are ignored by
+# min/max, signed zeros are kept by the rounding functions.
+
+
+def _c_fmin(x: Any, y: Any) -> Any:
+    # fmin semantics: the non-NaN operand wins, in either argument order
+    if x != x:
+        return y
+    if y != y:
+        return x
+    return x if x <= y else y
+
+
+def _c_fmax(x: Any, y: Any) -> Any:
+    if x != x:
+        return y
+    if y != y:
+        return x
+    return x if x >= y else y
+
+
+def _c_sqrt(x: float) -> float:
+    if x != x or x == math.inf or x == 0.0:
+        return x
+    if x < 0.0:
+        return math.nan
+    return math.sqrt(x)
+
+
+def _c_integral(fn: Any) -> Any:
+    """
+    Wrap a Python function float -> int into a C-like float -> float: NaN and
+    inf pass through, and the result keeps the sign of the argument (so that
+    e.g. `ceil(-0.5)` is `-0.0`).
+    """
+
+    def impl(x: float) -> float:
+        if x != x or x in (math.inf, -math.inf):
+            return x
+        return math.copysign(float(fn(x)), x)
+
+    return impl
+
+
+# fn -> (arity, kind of accepted dtypes, python implementation on raw lanes)
+_ELEMENTWISE: dict[str, tuple[int, str, Any]] = {
+    "min": (2, "any", None),  # picks fmin or the builtin min depending on dtype
+    "max": (2, "any", None),
+    "abs": (1, "signed", abs),
+    "sqrt": (1, "float", _c_sqrt),
+    "floor": (1, "float", _c_integral(math.floor)),
+    "ceil": (1, "float", _c_integral(math.ceil)),
+    "trunc": (1, "float", _c_integral(math.trunc)),
+    # Python's round() on a float is half-to-even, like C's roundeven
+    "round": (1, "float", _c_integral(round)),
+}
+
+# `round` is half-to-even, which clang calls `roundeven`
+_ELEMENTWISE_C_NAME = {"round": "roundeven"}
+
+_ELEMENTWISE_EXPECTED = {
+    "any": "a SIMD vector",
+    "signed": "a SIMD vector of signed ints or floats",
+    "float": "a SIMD vector of floats",
+}
+
+
+def _elementwise_dtype_ok(kind: str, w_dtype: W_Type) -> bool:
+    if kind == "any":
+        return True
+    if kind == "float":
+        return w_dtype in SIMD_FLOAT_DTYPES
+    assert kind == "signed"
+    return w_dtype in SIMD_FLOAT_DTYPES or w_dtype in (B.w_i8, B.w_i32, B.w_i64)
+
+
+def _elementwise_error(
+    vm: "SPyVM", fname: str, kind: str, wams: Sequence[W_MetaArg], got: str, loc: Any
+) -> SPyError:
+    err = SPyError("W_TypeError", f"invalid argument for `simd.{fname}`")
+    expected = _ELEMENTWISE_EXPECTED[kind]
+    if len(wams) > 1:
+        expected += ", all of the same type"
+    err.add("error", f"expected {expected}, got {got}", loc=loc)
+    return err
+
+
+def _simd_elementwise_meta(
+    vm: "SPyVM", fname: str, wams: Sequence[W_MetaArg]
+) -> W_OpSpec:
+    arity, kind, lane_fn = _ELEMENTWISE[fname]
+    if len(wams) != arity:
+        err = SPyError(
+            "W_TypeError", f"`simd.{fname}` takes {arity} argument(s), got {len(wams)}"
+        )
+        if wams:
+            err.add("error", "called here", loc=wams[0].loc)
+        raise err
+
+    # all the arguments must be SIMD vectors of the same type
+    types = [wam.w_static_T for wam in wams]
+    for wam, w_T in zip(wams, types):
+        if not isinstance(w_T, W_SimdType):
+            raise _elementwise_error(
+                vm, fname, kind, wams, f"`{w_T.fqn.human_name(vm)}`", wam.loc
+            )
+    w_simdtype = types[0]
+    assert isinstance(w_simdtype, W_SimdType)
+    for wam, w_T in zip(wams, types):
+        if w_T is not w_simdtype:
+            assert isinstance(w_T, W_SimdType)
+            got = ", ".join(f"`{t.fqn.human_name(vm)}`" for t in types)  # type: ignore
+            raise _elementwise_error(vm, fname, kind, wams, got, wam.loc)
+    w_dtype = w_simdtype.w_dtype
+    if not _elementwise_dtype_ok(kind, w_dtype):
+        got = f"`{w_simdtype.fqn.human_name(vm)}`"
+        raise _elementwise_error(vm, fname, kind, wams, got, wams[0].loc)
+
+    lane_ctor: Any = w_dtype.pyclass
+    is_float = w_dtype in SIMD_FLOAT_DTYPES
+    if fname in ("min", "max"):
+        if is_float:
+            lane_fn = _c_fmin if fname == "min" else _c_fmax
+        else:
+            lane_fn = min if fname == "min" else max
+    c_fn = _ELEMENTWISE_C_NAME.get(fname, fname)
+    irtag = IRTag("simd.elementwise", fn=c_fn)
+    SIMD_T = Annotated[W_Simd, w_simdtype]
+    fqn_name = f"elementwise_{fname}"
+
+    # the lane constructor wraps ints (e.g. abs(i8(-128)) == -128) and rounds
+    # f32 results
+    def lane(w_x: W_Object) -> Any:
+        return float(w_x.value) if is_float else w_x.value  # type: ignore
+
+    if arity == 1:
+
+        @vm.register_builtin_func(w_simdtype.fqn, fqn_name, irtag=irtag)
+        def w_unary(vm: "SPyVM", w_a: SIMD_T) -> SIMD_T:
+            lanes_w = [lane_ctor(lane_fn(lane(x))) for x in w_a.lanes_w]
+            return W_Simd(w_simdtype, lanes_w)
+
+        return W_OpSpec(w_unary)
+
+    @vm.register_builtin_func(w_simdtype.fqn, fqn_name, irtag=irtag)
+    def w_binary(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> SIMD_T:
+        lanes_w = [
+            lane_ctor(lane_fn(lane(x), lane(y)))
+            for x, y in zip(w_a.lanes_w, w_b.lanes_w)
+        ]
+        return W_Simd(w_simdtype, lanes_w)
+
+    return W_OpSpec(w_binary)
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_min(vm: "SPyVM", wam_a: W_MetaArg, wam_b: W_MetaArg) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "min", [wam_a, wam_b])
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_max(vm: "SPyVM", wam_a: W_MetaArg, wam_b: W_MetaArg) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "max", [wam_a, wam_b])
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_abs(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "abs", [wam_x])
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_sqrt(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "sqrt", [wam_x])
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_floor(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "floor", [wam_x])
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_ceil(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "ceil", [wam_x])
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_trunc(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "trunc", [wam_x])
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_round(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "round", [wam_x])
