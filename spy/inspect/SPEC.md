@@ -29,6 +29,9 @@ intermediate representations produced by the SPy compiler.
 
 - By default it shows the output of `spy redshift`.
 
+- Each pane has a title line above it, which shows the name of the file and the
+  stage which the pane displays, e.g. `test.spy · source` and `test.spy · redshift`.
+
 - The user can focus either pane and navigate inside.
 
 - Navigation is line-based: The other pane updates accordingly, trying to "follow" the
@@ -39,11 +42,11 @@ intermediate representations produced by the SPy compiler.
   corresponding lines of the other pane. Keep in mind that there could be 1-to-many
   relationships (e.g., a single source line is lowered to multiple redshifted lines).
 
-- <ai>The active line is highlighted in both panes: strongly in the focused pane, more
+- The active line is highlighted in both panes: strongly in the focused pane, more
   weakly in the other one. The lines of the redshift pane which come from the active
   source line have a secondary highlight. A line which has no corresponding line in the
   other pane (e.g. a blank line, or a global variable which is not part of the redshift
-  output) is not linked: the other pane shows no highlight at all.</ai>
+  output) is not linked: the other pane shows no highlight at all.
 
 - The user can temporarily maximize one pane and hide the other.
 
@@ -66,6 +69,7 @@ intermediate representations produced by the SPy compiler.
 - `p` / `P`: open the checklist of the pretty rules, for the active line / for the
   whole module.
 - `r`: remove the override of the active line. `R`: remove all the overrides.
+- `t`: toggle between the dark and the light color theme.
 - `?`: show the help. `q`: quit.
 - Ctrl and Shift are used only together with the arrows: plain arrows act on the
   active line, Shift acts on the whole module, Ctrl moves the view and changes
@@ -76,6 +80,9 @@ intermediate representations produced by the SPy compiler.
 - The user can view the code and navigate around.
 
 - The view supports SPy syntax highlighting.
+
+- Both panes use the same color theme, based on GitHub's. The theme is dark by
+  default, and the user can toggle it to the light one.
 
 - PLANNED: the user can toggle colorization (as in `spy colorize`)
 
