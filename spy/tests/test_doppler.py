@@ -104,30 +104,31 @@ class TestDoppler:
         # loop. However, we want to make sure that we show the redshifted inner body (as
         # opposed to the original one). In this example, (1 + 2) is redshifted to 3.
         src = """
-        def foo() -> i32:
+        from _testing_helpers import Dummy
+
+        def foo(d: Dummy) -> i32:
             var s: i32 = 0
-            for i in range(1 + 2):
+            for i in d.repeat(1 + 2):
                 s = s + (1 + 2)
             return s
         """
         self.redshift(src)
         expected_pretty = """
-        def foo() -> i32:
+        def foo(d: `_testing_helpers::Dummy`) -> i32:
             s$0: i32 = 0
-            for i$0 in `range::__make__`(0, 3, 1):
+            for i$0 in d$0.repeat(3):
                 s$0 = s$0 + 3
             return s$0
         """
         self.assert_dump(expected_pretty)
 
         expected_unpretty = """
-        def foo() -> i32:
+        def foo(d: `_testing_helpers::Dummy`) -> i32:
             s$0: i32 = 0
-            tmp$0: range = `range::__make__`(0, 3, 1)
-            _$iter$0: `_range::range_iterator` = `range::__fastiter__`(`range::__make__`(0, 3, 1))
-            while `_range::range_iterator::__continue_iteration__`(_$iter$0):
-                i$0: i32 = `_range::range_iterator::__item__`(_$iter$0)
-                _$iter$0 = `_range::range_iterator::__next__`(_$iter$0)
+            _$iter$0: `_testing_helpers::DummyIterator` = d$0.repeat(3).__fastiter__()
+            while _$iter$0.__continue_iteration__():
+                i$0: i32 = _$iter$0.__item__()
+                _$iter$0 = _$iter$0.__next__()
                 s$0 = s$0 + 3
             return s$0
         """
@@ -178,27 +179,33 @@ class TestDoppler:
             _$t$0: `unsafe::raw_ptr[test::Box]` = b$0
             `unsafe::ptr_setfield[i32]::impl`(_$t$0, 'value', 0, `unsafe::ptr_getfield[i32]::byval`(_$t$0, 'value', 0) + 3)
         """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
+        self.assert_dump(
+            expected_unpretty, funcname="foo", pretty=("no-aug", "no-metafunc")
+        )
 
     def test_augsetitem_resugared(self):
         src = """
-        def foo(lst: list[i32]) -> None:
-            lst[1 + 1] += 1 + 2
+        from _testing_helpers import Dummy
+
+        def foo(d: Dummy) -> None:
+            d[1 + 1] += 1 + 2
         """
         self.redshift(src)
         expected_pretty = """
-        def foo(lst: `list[i32]`) -> None:
-            lst$0[2] += 3
+        def foo(d: `_testing_helpers::Dummy`) -> None:
+            d$0[2] += 3
         """
         self.assert_dump(expected_pretty, funcname="foo")
 
         expected_unpretty = """
-        def foo(lst: `list[i32]`) -> None:
-            _$t$0: `list[i32]` = lst$0
+        def foo(d: `_testing_helpers::Dummy`) -> None:
+            _$t$0: `_testing_helpers::Dummy` = d$0
             _$a$0: i32 = 2
-            `list[i32]::_setitem_int`(_$t$0, _$a$0, `list[i32]::_getitem_int`(_$t$0, _$a$0) + 3)
+            `_testing_helpers::Dummy::__setitem__`(_$t$0, _$a$0, `_testing_helpers::Dummy::__getitem__`(_$t$0, _$a$0) + 3)
         """
-        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-aug",))
+        self.assert_dump(
+            expected_unpretty, funcname="foo", pretty=("no-aug", "no-metafunc")
+        )
 
     def test_fstring_resugared(self):
         # (1 + 2) and (3 + 4) must be shown redshifted
@@ -215,7 +222,7 @@ class TestDoppler:
 
         expected_unpretty = """
         def foo(x: i32, w: i32) -> str:
-            return `__spy__::fstring::impl#1`('a ', `_fstring::f::impl#1`(x$0 + 3, `__spy__::fstring::impl`('>', `_fstring::f::impl#__bare__`(w$0 + 7, ''))), ' {b}')
+            return `__spy__::fstring`('a ', `_fstring::f`(x$0 + 3, 'r', `__spy__::fstring`('>', `_fstring::f`(w$0 + 7, '', ''))), ' {b}')
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-fstring",))
 
@@ -317,6 +324,7 @@ class TestDoppler:
             return y
 
         """)
+
         expected = """
         def call_and() -> bool:
             tmp$0: i32 = `test::f`()
@@ -324,6 +332,7 @@ class TestDoppler:
             return True
         """
         self.assert_dump(expected, funcname="call_and")
+
         expected = """
         def call_or() -> bool:
             tmp$0: i32 = `test::f`()
@@ -372,8 +381,8 @@ class TestDoppler:
             x$0: i32 = 0
             `test::foo`(x$0 := 1)
             `test::foo`(2)
-            `_print::println[i32]`(x$0)
-            `_print::println[str]`('2')
+            print(x$0)
+            print(2)
         """)
 
     def test_call_blue_closure(self):
@@ -415,7 +424,7 @@ class TestDoppler:
             `test::make_foo::foo`()
 
         def `test::make_foo::fn`() -> None:
-            `_print::println[str]`('fn')
+            print('fn')
 
         def `test::make_foo::foo`() -> None:
             `test::make_foo::fn`()
@@ -485,7 +494,7 @@ class TestDoppler:
 
         expected_call = """
         def foo() -> dynamic:
-            return `__spy__::list_literal::impl#1`(1, 12)
+            return `__spy__::list_literal`(1, 12)
         """
         self.assert_dump(expected_call, pretty=("no-list",))
 
@@ -498,7 +507,10 @@ class TestDoppler:
 `list[i32]::_push`(\
 `list[i32]::new`(), arg0$0), arg1$0)
         """
-        self.assert_dump(expected_unpretty, pretty=("no-list", "no-inlined-call"))
+        self.assert_dump(
+            expected_unpretty,
+            pretty=("no-list", "no-metafunc", "no-inlined-call"),
+        )
 
     def test_tuple(self):
         src = """
@@ -530,11 +542,11 @@ class TestDoppler:
         """
         self.assert_dump(expected_pretty)
 
-        expected_call = """
+        expected_unpretty = """
         def foo() -> dynamic:
-            return `__spy__::dict_literal::impl`(1, 5, 4, 5)
+            return `__spy__::dict_literal`(1, 5, 4, 5)
         """
-        self.assert_dump(expected_call, pretty=("no-dict",))
+        self.assert_dump(expected_unpretty, pretty=("no-dict",))
 
     def test_pure_blue_call_folded(self):
         src = """
@@ -557,18 +569,18 @@ class TestDoppler:
 
         def foo() -> None:
             x = add(i32)(1, 2)
-            y = add(str)("a", "b")
+            y = add(f64)(1.0, 2.0)
         """)
         self.assert_dump("""
         def foo() -> None:
             x$0: i32 = `test::add[i32]::impl`(1, 2)
-            y$0: str = `test::add[str]::impl`('a', 'b')
+            y$0: f64 = `test::add[f64]::impl`(1.0, 2.0)
 
         def `test::add[i32]::impl`(x: i32, y: i32) -> i32:
             return x$0 + y$0
 
-        def `test::add[str]::impl`(x: str, y: str) -> str:
-            return `_str::methods::__add__`(x$0, y$0)
+        def `test::add[f64]::impl`(x: f64, y: f64) -> f64:
+            return x$0 + y$0
         """)
 
     def test_store_outer_var(self):
@@ -754,6 +766,187 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, pretty=("no-inlined-call",))
 
+    def test_pretty_metafunc(self):
+        src = """
+        from _testing_helpers import Dummy
+        from unsafe import raw_ptr
+
+        @struct
+        class P:
+            x: i32
+            y: i32
+
+        @struct
+        class Box:
+            value: i32
+
+        def call(x: i32) -> None:
+            print(x + (1 + 2))
+            print(x, "a")
+
+        def type_call(a: i32) -> P:
+            return P(a, a + (1 + 2))
+
+        def getitem(d: Dummy, i: i32) -> i32:
+            return d[i + (1 + 2)]
+
+        def getattr_(p: P) -> i32:
+            return p.x + (1 + 2)
+
+        def callmethod(d: Dummy, i: i32) -> i32:
+            return d.get(i + (1 + 2)) + (1 + 2)
+
+        def binop(a: Dummy, b: Dummy) -> Dummy:
+            return a + b
+
+        def cmpop(a: Dummy, b: Dummy) -> bool:
+            return a == b
+
+        def unaryop(a: Dummy) -> Dummy:
+            return -a
+
+        def setitem(d: Dummy, i: i32) -> None:
+            d[i + (1 + 2)] = i + (1 + 2)
+
+        def setattr_(b: raw_ptr[Box]) -> None:
+            b.value = 1 + 2
+
+        def getattr_setattr(b: raw_ptr[Box]) -> i32:
+            setattr(b, "value", 1 + 2)
+            return getattr(b, "value")
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def call(x: i32) -> None:
+            print(x$0 + 3)
+            print(x$0, 'a')
+
+        def type_call(a: i32) -> `test::P`:
+            return `test::P`(a$0, a$0 + 3)
+
+        def getitem(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return d$0[i$0 + 3]
+
+        def getattr_(p: `test::P`) -> i32:
+            return p$0.x + 3
+
+        def callmethod(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return d$0.get(i$0 + 3) + 3
+
+        def binop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return a$0 + b$0
+
+        def cmpop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> bool:
+            return a$0 == b$0
+
+        def unaryop(a: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return -a$0
+
+        def setitem(d: `_testing_helpers::Dummy`, i: i32) -> None:
+            d$0[i$0 + 3] = i$0 + 3
+
+        def setattr_(b: `unsafe::raw_ptr[test::Box]`) -> None:
+            b$0.value = 3
+
+        def getattr_setattr(b: `unsafe::raw_ptr[test::Box]`) -> i32:
+            setattr(b$0, 'value', 3)
+            return getattr(b$0, 'value')
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_unpretty = """
+        def call(x: i32) -> None:
+            `_print::println[i32]`(x$0 + 3)
+            `_print::print::impl`(x$0, 'a')
+
+        def type_call(a: i32) -> `test::P`:
+            return `test::P::__make__`(a$0, a$0 + 3)
+
+        def getitem(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return `_testing_helpers::Dummy::__getitem__`(d$0, i$0 + 3)
+
+        def getattr_(p: `test::P`) -> i32:
+            return `test::P::__get_x__`(p$0) + 3
+
+        def callmethod(d: `_testing_helpers::Dummy`, i: i32) -> i32:
+            return `_testing_helpers::Dummy::get`(d$0, i$0 + 3) + 3
+
+        def binop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return `_testing_helpers::Dummy::__add__`(a$0, b$0)
+
+        def cmpop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> bool:
+            return `_testing_helpers::Dummy::__eq__`(a$0, b$0)
+
+        def unaryop(a: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+            return `_testing_helpers::Dummy::__neg__`(a$0)
+
+        def setitem(d: `_testing_helpers::Dummy`, i: i32) -> None:
+            `_testing_helpers::Dummy::__setitem__`(d$0, i$0 + 3, i$0 + 3)
+
+        def setattr_(b: `unsafe::raw_ptr[test::Box]`) -> None:
+            `unsafe::ptr_setfield[i32]::impl`(b$0, 'value', 0, 3)
+
+        def getattr_setattr(b: `unsafe::raw_ptr[test::Box]`) -> i32:
+            `unsafe::ptr_setfield[i32]::impl`(b$0, 'value', 0, 3)
+            return `unsafe::ptr_getfield[i32]::byval`(b$0, 'value', 0)
+        """
+        self.assert_dump(expected_unpretty, pretty=("no-metafunc",))
+
+    def test_hide_autogen(self):
+        src = """
+        @struct
+        class P:
+            x: i32
+            y: i32
+
+        def foo(a: P, b: P) -> bool:
+            return a == b
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(a: `test::P`, b: `test::P`) -> bool:
+            return a$0 == b$0
+        """
+        self.assert_dump(expected_pretty)
+
+        expected_all = """
+        def `test::P::__eq__`(a: `test::P`, b: `test::P`) -> bool:
+            return a$0.x == b$0.x and a$0.y == b$0.y
+
+        def `test::P::__ne__`(a: `test::P`, b: `test::P`) -> bool:
+            return not (a$0.x == b$0.x and a$0.y == b$0.y)
+
+        def foo(a: `test::P`, b: `test::P`) -> bool:
+            return a$0 == b$0
+        """
+        self.assert_dump(expected_all, pretty=("no-hide-autogen",))
+
+    def test_precedence_of_desugared_expr(self):
+        src = """
+        from _testing_helpers import Dummy
+
+        def foo(a: i32, b: i32, c: i32, d: Dummy) -> i32:
+            x = a * (b + c)
+            y = d + (d + d)
+            return x
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(a: i32, b: i32, c: i32, d: `_testing_helpers::Dummy`) -> i32:
+            x$0: i32 = a$0 * (b$0 + c$0)
+            y$0: `_testing_helpers::Dummy` = d$0 + (d$0 + d$0)
+            return x$0
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_call = """
+        def foo(a: i32, b: i32, c: i32, d: `_testing_helpers::Dummy`) -> i32:
+            x$0: i32 = a$0 * (b$0 + c$0)
+            y$0: `_testing_helpers::Dummy` = `_testing_helpers::Dummy::__add__`(d$0, `_testing_helpers::Dummy::__add__`(d$0, d$0))
+            return x$0
+        """
+        self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))
+
     def test_force_inline_multiple_sites_unique_names(self):
         self.redshift("""
         from __spy__ import force_inline
@@ -780,27 +973,29 @@ class TestDoppler:
         # See the comment about "memo mechanism" in rename_syms.
         self.redshift("""
         from __spy__ import force_inline
+        from _testing_helpers import Dummy
 
         @force_inline
-        def total(n: i32) -> None:
+        def total(d: Dummy, n: i32) -> None:
             var s: i32 = 0
-            for i in range(n):
+            for i in d.repeat(n):
                 s = s + i
 
-        def foo() -> None:
+        def foo(d: Dummy) -> None:
             var s: i32 = 100
             var i: i32 = 101
             var n: i32 = 102
-            total(4)
+            total(d, 4)
         """)
         expected = """
-        def foo() -> None:
+        def foo(d: `_testing_helpers::Dummy`) -> None:
             s$0: i32 = 100
             i$0: i32 = 101
             n$0: i32 = 102
+            d$1: `_testing_helpers::Dummy` = d$0
             n$1: i32 = 4
             s$1: i32 = 0
-            for i$1 in `range::__new__::impl1#1`(n$1):
+            for i$1 in d$1.repeat(n$1):
                 s$1 = s$1 + i$1
             None
         """
@@ -828,7 +1023,11 @@ class TestDoppler:
             x$0: i32 = 21
             return x$0 + x$0
         """
-        self.assert_dump(expected, funcname="foo", pretty=("no-inlined-call",))
+        self.assert_dump(
+            expected,
+            funcname="foo",
+            pretty=("no-metafunc", "no-inlined-call"),
+        )
 
     def test_nested_force_inline(self):
         self.redshift("""
@@ -859,13 +1058,11 @@ class TestDoppler:
         def foo() -> str:
             return str(True)
         """)
-        self.assert_dump(
-            """
+        expected = """
         def foo() -> str:
             return 'True'
-        """,
-            funcname="foo",
-        )
+        """
+        self.assert_dump(expected, funcname="foo")
 
     def test_residual_type_conversion(self):
         src = """

@@ -146,6 +146,7 @@ class Linearizer:
             stage="linearized",
             locals_types_w=new_locals_types_w,
             is_force_inline=self.w_func.is_force_inline,
+            is_autogen=self.w_func.is_autogen,
             is_pure=self.w_func._is_pure,
         )
         # mark the original function as invalid
@@ -232,6 +233,7 @@ class Linearizer:
         return [stmt.replace(value=new_value)]
 
     def rewrite_stmt_VarDef(self, vardef: ast.VarDef) -> list[ast.Stmt]:
+        assert not self.mark_to_spill([vardef.type])  # the type is blue, never spilled
         if vardef.value is None:
             return [vardef]
         to_spill = self.mark_to_spill([vardef.value])

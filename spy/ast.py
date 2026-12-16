@@ -57,13 +57,14 @@ LoweringStage = typing.Literal[
 # backend.spy.PrettyRule.
 
 DesugaringRule = typing.Literal[
+    "inlined-call",
+    "metafunc",
     "for",
     "aug",
-    "inlined-call",
-    "fstring",
     "list",
     "dict",
     "tuple",
+    "fstring",
 ]
 
 # --- Typed vs untyped ASTs ---
@@ -1222,9 +1223,10 @@ class DesugaredExpr(Expr):
     DesugaredExpr.
     """
 
-    # XXX: 100 is fine for many nodes but not generally correct. We should use the
-    # precedence of surface/lowered as soon as we have a failing test
-    precedence = 100
+    # we cannot set any reasonable `precedence` here, because it depends on whether the
+    # SPy backend will choose to print `surface` or `lowered`: SPyBackend does this
+    # logic inside `precedence_of()`.
+    precedence = -1
     rule: DesugaringRule
     surface: OpaqueExpr
     lowered: Expr

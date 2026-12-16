@@ -253,7 +253,13 @@ class W_StructType(W_Type):
         w_functype = W_FuncType.new(params, w_restype=B.w_bool)
         fqn = self.fqn.join(name)
         return W_ASTFunc(
-            w_functype, fqn, funcdef, closure=(), defaults_w=[], stage="astcompiled"
+            w_functype,
+            fqn,
+            funcdef,
+            closure=(),
+            defaults_w=[],
+            stage="astcompiled",
+            is_autogen=True,
         )
 
     def repr_hints(self) -> list[str]:

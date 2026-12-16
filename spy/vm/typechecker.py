@@ -139,7 +139,12 @@ def typecheck_opspec(
         args.append(arg)
 
     # everything good!
-    w_opimpl = W_OpImpl(w_in_functype, w_opspec._w_func, args)
+    w_opimpl = W_OpImpl(
+        w_in_functype,
+        w_opspec._w_func,
+        args,
+        is_direct_call=w_opspec.is_direct_call,
+    )
     return w_opimpl
 
 
