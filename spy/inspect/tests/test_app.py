@@ -36,9 +36,12 @@ def main() -> None:
     print(x)
 """
 
-LOOP = """
-def main() -> None:
-    for i in range(3):
+# `Dummy.repeat(n)` is a cheap iterable: using it instead of `range` avoids redshifting
+# big parts of the stdlib, which takes more than one second for each compilation. The
+# import is on line 1, so that the `for` is on line 3.
+LOOP = """from _testing_helpers import Dummy
+def main(d: Dummy) -> None:
+    for i in d.repeat(3):
         print(i)
 """
 
@@ -733,7 +736,7 @@ class TestApp:
         def main() -> None:
             s = \"\"\"first # not a comment
             def in the middle 42
-            last\"\"\".strip()  # a comment
+            last\"\"\"  # a comment
             print(s)
         """
         app = self.make_app(tmpdir, src)

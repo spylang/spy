@@ -37,9 +37,11 @@ class TestSession:
         assert out.src_lines == [2, 3, None, 5, 6, 7]
 
     def test_lines_of_src(self, tmpdir: py.path.local) -> None:
-        src = """
-        def main() -> None:
-            for i in range(3):
+        # `Dummy.repeat` is much faster to compile than `range`
+        src = """\
+        from _testing_helpers import Dummy
+        def main(d: Dummy) -> None:
+            for i in d.repeat(3):
                 print(i)
         """
         session = self.compile(tmpdir, src)
@@ -50,10 +52,11 @@ class TestSession:
         assert out.lines_of_src(99) == []
 
     def test_render_with_overrides(self, tmpdir: py.path.local) -> None:
-        src = """
-        def main() -> None:
+        src = """\
+        from _testing_helpers import Dummy
+        def main(d: Dummy) -> None:
             x = 1
-            for i in range(3):
+            for i in d.repeat(3):
                 x += i
             print(x)
         """
