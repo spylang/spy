@@ -635,7 +635,7 @@ def generic_mem_write(vm: "SPyVM", addr: int, w_T: W_Type, w_val: W_Object) -> N
         vm.ll.mem.write_u32(addr, int(w_val.value))
     elif w_T is B.w_f32:
         assert isinstance(w_val, W_F32)
-        v = vm.unwrap_f32(w_val)
+        v = float(vm.unwrap_f32(w_val))
         vm.ll.mem.write_f32(addr, v)
     elif w_T is B.w_i64:
         assert isinstance(w_val, W_I64)

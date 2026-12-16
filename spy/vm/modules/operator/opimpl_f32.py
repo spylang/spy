@@ -11,15 +11,15 @@ if TYPE_CHECKING:
 
 
 def _f32_op_f32(vm: "SPyVM", w_a: W_Object, w_b: W_Object, fn: str) -> Any:
-    a = vm.unwrap_f32(w_a)
-    b = vm.unwrap_f32(w_b)
+    a = float(vm.unwrap_f32(w_a))
+    b = float(vm.unwrap_f32(w_b))
     res = vm.ll.call(f"spy_operator$f32_{fn}", a, b)
     return vm.wrap(float32(res))
 
 
 def _f32_op_bool(vm: "SPyVM", w_a: W_Object, w_b: W_Object, fn: str) -> Any:
-    a = vm.unwrap_f32(w_a)
-    b = vm.unwrap_f32(w_b)
+    a = float(vm.unwrap_f32(w_a))
+    b = float(vm.unwrap_f32(w_b))
     res = vm.ll.call(f"spy_operator$f32_{fn}", a, b)
     return vm.wrap(bool(res))
 
@@ -91,6 +91,6 @@ def w_f32_ge(vm: "SPyVM", w_a: W_F32, w_b: W_F32) -> W_Bool:
 
 @OP.builtin_func
 def w_f32_neg(vm: "SPyVM", w_a: W_F32) -> W_F32:
-    a = vm.unwrap_f32(w_a)
+    a = float(vm.unwrap_f32(w_a))
     res = vm.ll.call("spy_operator$f32_neg", a)
     return vm.wrap(float32(res))

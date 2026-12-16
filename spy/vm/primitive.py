@@ -435,8 +435,8 @@ class W_F32(W_Object):
     def __repr__(self) -> str:
         return f"W_F32({float(self.value):.7g})"
 
-    def spy_unwrap(self, vm: "SPyVM") -> float:
-        return float(self.value)
+    def spy_unwrap(self, vm: "SPyVM") -> float32:
+        return self.value
 
     def spy_key(self, vm: "SPyVM") -> float:
         return float(self.value)
@@ -447,7 +447,7 @@ class W_F32(W_Object):
         # are still being initialized.
         from spy.vm.str import W_Str
 
-        f = vm.unwrap_f32(w_self)
+        f = float(vm.unwrap_f32(w_self))
         ptr = vm.ll.call("spy_f32_to_str", f)
         return W_Str.from_ptr(vm, ptr)
 

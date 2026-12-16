@@ -230,14 +230,14 @@ def w_f64_f64_to_complex128(vm: "SPyVM", w_x: W_F64, w_y: W_F64) -> W_Complex128
 
 @OP.builtin_func
 def w_f32_to_f64(vm: "SPyVM", w_x: W_F32) -> W_F64:
-    val = vm.unwrap_f32(w_x)
+    val = float(vm.unwrap_f32(w_x))
     return vm.wrap(val)
 
 
 @OP.builtin_func
 def w_f32_to_i32(vm: "SPyVM", w_x: W_F32) -> W_I32:
     i32_MIN, i32_MAX = -(2**31) - 1, 2**31 - 1
-    val = vm.unwrap_f32(w_x)
+    val = float(vm.unwrap_f32(w_x))
     if val > i32_MAX:
         val = i32_MAX
     elif val < i32_MIN:
@@ -308,7 +308,7 @@ def w_f64_to_i64(vm: "SPyVM", w_x: W_F64) -> W_I64:
 @OP.builtin_func
 def w_f32_to_i64(vm: "SPyVM", w_x: W_F32) -> W_I64:
     i64_MIN, i64_MAX = -(2**63), 2**63 - 1
-    val = vm.unwrap_f32(w_x)
+    val = float(vm.unwrap_f32(w_x))
     # saturate by returning the integer directly: see w_f64_to_i64
     if math.isnan(val):
         return W_I64(0)

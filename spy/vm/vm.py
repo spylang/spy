@@ -875,7 +875,7 @@ class SPyVM:
     def unwrap_f32(self, w_value: W_Object) -> Any:
         if not isinstance(w_value, W_F32):
             raise Exception("Type mismatch")
-        return float(w_value.value)
+        return w_value.value
 
     def unwrap_complex128(self, w_value: W_Object) -> Any:
         if not isinstance(w_value, W_Complex128):
