@@ -30,5 +30,6 @@ float WASM_EXPORT(spy_math$f32_atan)(float x);
 float WASM_EXPORT(spy_math$f32_exp)(float x);
 float WASM_EXPORT(spy_math$f32_log)(float x);
 float WASM_EXPORT(spy_math$f32_log10)(float x);
+float WASM_EXPORT(spy_math$f32_fma)(float x, float y, float z);
 
 #endif /* SPY_MATH_H */

@@ -1031,6 +1031,20 @@ def _c_integral(fn: Any) -> Any:
     return impl
 
 
+def _c_fma(x: float, y: float, z: float) -> float:
+    """
+    `fma` on f64 like in C: invalid operations (`fma(inf, 0, 1)`) give NaN and
+    overflow gives inf, where Python raises ValueError and OverflowError.
+    """
+    try:
+        return math.fma(x, y, z)
+    except ValueError:
+        return math.nan
+    except OverflowError:
+        p = x * y  # inf if the product overflows, in which case it sets the sign
+        return math.copysign(math.inf, p if p in (math.inf, -math.inf) else z)
+
+
 # fn -> (arity, kind of accepted dtypes, python implementation on raw lanes)
 _ELEMENTWISE: dict[str, tuple[int, str, Any]] = {
     "min": (2, "any", None),  # picks fmin or the builtin min depending on dtype
@@ -1042,6 +1056,8 @@ _ELEMENTWISE: dict[str, tuple[int, str, Any]] = {
     "trunc": (1, "float", _c_integral(math.trunc)),
     # Python's round() on a float is half-to-even, like C's roundeven
     "round": (1, "float", _c_integral(round)),
+    # f32 lanes do not use this function, see `w_ternary`
+    "fma": (3, "float", _c_fma),
 }
 
 # `round` is half-to-even, which clang calls `roundeven`
@@ -1131,15 +1147,36 @@ def _simd_elementwise_meta(
 
         return W_OpSpec(w_unary)
 
+    if arity == 2:
+
+        @vm.register_builtin_func(w_simdtype.fqn, fqn_name, irtag=irtag)
+        def w_binary(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> SIMD_T:
+            lanes_w = [
+                lane_ctor(lane_fn(lane(x), lane(y)))
+                for x, y in zip(w_a.lanes_w, w_b.lanes_w)
+            ]
+            return W_Simd(w_simdtype, lanes_w)
+
+        return W_OpSpec(w_binary)
+
+    # The only function with three arguments is `fma`
+    assert fname == "fma"
+    is_f32 = w_dtype is B.w_f32
+
     @vm.register_builtin_func(w_simdtype.fqn, fqn_name, irtag=irtag)
-    def w_binary(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> SIMD_T:
-        lanes_w = [
-            lane_ctor(lane_fn(lane(x), lane(y)))
-            for x, y in zip(w_a.lanes_w, w_b.lanes_w)
-        ]
+    def w_ternary(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T, w_c: SIMD_T) -> SIMD_T:
+        lanes_w = []
+        for x, y, z in zip(w_a.lanes_w, w_b.lanes_w, w_c.lanes_w):
+            if is_f32:
+                # Not "f64 then round to f32": that rounds twice, which can
+                # differ from `fmaf`. We call the very same C function.
+                res = vm.ll.call("spy_math$f32_fma", x.value, y.value, z.value)
+            else:
+                res = lane_fn(lane(x), lane(y), lane(z))
+            lanes_w.append(lane_ctor(res))
         return W_Simd(w_simdtype, lanes_w)
 
-    return W_OpSpec(w_binary)
+    return W_OpSpec(w_ternary)
 
 
 @SIMD.builtin_func(color="blue", kind="metafunc")
@@ -1150,6 +1187,13 @@ def w_min(vm: "SPyVM", wam_a: W_MetaArg, wam_b: W_MetaArg) -> W_OpSpec:
 @SIMD.builtin_func(color="blue", kind="metafunc")
 def w_max(vm: "SPyVM", wam_a: W_MetaArg, wam_b: W_MetaArg) -> W_OpSpec:
     return _simd_elementwise_meta(vm, "max", [wam_a, wam_b])
+
+
+@SIMD.builtin_func(color="blue", kind="metafunc")
+def w_fma(
+    vm: "SPyVM", wam_a: W_MetaArg, wam_b: W_MetaArg, wam_c: W_MetaArg
+) -> W_OpSpec:
+    return _simd_elementwise_meta(vm, "fma", [wam_a, wam_b, wam_c])
 
 
 @SIMD.builtin_func(color="blue", kind="metafunc")

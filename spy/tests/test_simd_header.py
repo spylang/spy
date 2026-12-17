@@ -33,6 +33,8 @@ f64 ldexp 0 -0
 f32 sin 0 -0 nan nan
 f64 log -inf nan
 f32 exp inf 0 1 0
+f32 fma 5.96046e-08 2.5 inf nan
+f64 fma 8.67362e-19 inf
 """
 
 CONFIGS = {

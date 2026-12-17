@@ -9,7 +9,7 @@
  * for it (and for clang when SPY_SIMD_NO_BUILTINS is defined, which is how the
  * fallbacks are tested) we use a generic implementation: lane-wise masks and
  * blends for min/max/abs, and a per-lane loop over the scalar builtins for
- * sqrt/floor/ceil/trunc/roundeven.
+ * sqrt/floor/ceil/trunc/roundeven/fma.
  *
  * All the macros are statement expressions evaluating each argument once. The
  * semantics are the same in both implementations:
@@ -19,6 +19,10 @@
  *   - abs: on signed ints it wraps (abs(INT_MIN) == INT_MIN)
  *   - sqrt of a negative lane is NaN
  *   - rounding keeps the sign of zero; roundeven is half-to-even
+ *   - fma(a, b, c) is a * b + c with a single rounding, like C's fma/fmaf. It
+ *     does not depend on the compiler's -ffp-contract: only an explicit fma is
+ *     fused. Without hardware FMA (no -mfma / -march) it is a call to libm,
+ *     which is correct but slower than a multiplication and an addition.
  *
  * abs is split in `spy_simd_abs_int` and `spy_simd_abs_float`, because the
  * generic implementations are different (the backend knows which to use).
@@ -49,6 +53,19 @@
         _spy_r;                                                                \
     })
 
+// Same as _SPY_SIMD_LANEWISE1, for a scalar function with three arguments
+#define _SPY_SIMD_LANEWISE3(x, y, z, F32, F64)                                 \
+    ({                                                                         \
+        __typeof__(x) _spy_x = (x);                                            \
+        __typeof__(x) _spy_y = (y);                                            \
+        __typeof__(x) _spy_z = (z);                                            \
+        __typeof__(x) _spy_r = _spy_x;                                         \
+        for (int _spy_i = 0; _spy_i < _SPY_SIMD_LANES(_spy_x); _spy_i++)       \
+            _spy_r[_spy_i] = _Generic((_spy_x)[0], float: F32, double: F64)(   \
+                _spy_x[_spy_i], _spy_y[_spy_i], _spy_z[_spy_i]);               \
+        _spy_r;                                                                \
+    })
+
 #if defined(__clang__) && !defined(SPY_SIMD_NO_BUILTINS)
 
 #define spy_simd_min(a, b) __builtin_elementwise_min((a), (b))
@@ -60,6 +77,7 @@
 #define spy_simd_ceil(x) __builtin_elementwise_ceil((x))
 #define spy_simd_trunc(x) __builtin_elementwise_trunc((x))
 #define spy_simd_roundeven(x) __builtin_elementwise_roundeven((x))
+#define spy_simd_fma(a, b, c) __builtin_elementwise_fma((a), (b), (c))
 
 #else /* generic implementation (gcc) */
 
@@ -123,6 +141,8 @@
 #define spy_simd_trunc(x) _SPY_SIMD_LANEWISE1(x, __builtin_truncf, __builtin_trunc)
 #define spy_simd_roundeven(x)                                                  \
     _SPY_SIMD_LANEWISE1(x, __builtin_roundevenf, __builtin_roundeven)
+#define spy_simd_fma(a, b, c)                                                  \
+    _SPY_SIMD_LANEWISE3(a, b, c, __builtin_fmaf, __builtin_fma)
 
 #endif
 

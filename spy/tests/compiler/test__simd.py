@@ -1114,10 +1114,52 @@ class TestSIMD(CompilerTest):
             res = [str(float(r)) for r in f(-0.5)]
             assert res == ["-1.0", "-0.0", "-0.0", "-0.0"]
 
+    def test_fma(self):
+        src = """
+        from _simd import SIMD, fma
+
+        # lanes are independent; `a * b + c` and `a * b - c`
+        def lanes[T](a: T, b: T, c: T) -> tuple[T, T]:
+            v = fma(SIMD[T, 2].splat(a), SIMD[T, 2].splat(b), SIMD[T, 2](c, -c))
+            return v[0], v[1]
+
+        def first[T](a: T, b: T, c: T) -> T:
+            return fma(SIMD[T, 2].splat(a), SIMD[T, 2].splat(b), SIMD[T, 2].splat(c))[0]
+
+        lanes_f32 = lanes[f32]
+        lanes_f64 = lanes[f64]
+        first_f32 = first[f32]
+        first_f64 = first[f64]
+        """
+        mod = self.compile(src)
+        inf = float("inf")
+
+        assert mod.lanes_f32(1.5, 2.0, 0.25) == (3.25, 2.75)
+        assert mod.lanes_f64(1.5, 2.0, 0.25) == (3.25, 2.75)
+
+        # a * a is not exactly representable: a single rounding keeps the part
+        # of the product that a rounded multiplication loses
+        assert mod.first_f32(1 + 2.0**-12, 1 + 2.0**-12, -(1 + 2.0**-11)) == 2.0**-24
+        assert mod.first_f64(1 + 2.0**-30, 1 + 2.0**-30, -(1 + 2.0**-29)) == 2.0**-60
+
+        # C semantics: invalid operations give NaN and overflow gives inf, no
+        # exception (Python's math.fma raises ValueError and OverflowError)
+        for f in (mod.first_f32, mod.first_f64):
+            assert f(inf, 0.0, 1.0) != f(inf, 0.0, 1.0)
+            assert f(inf, 1.0, -inf) != f(inf, 1.0, -inf)
+            assert f(inf, 2.0, 1.0) == inf
+        assert mod.first_f32(3e38, 2.0, 0.0) == inf
+        assert mod.first_f32(-3e38, 2.0, 0.0) == -inf
+        # overflow of the product, then overflow of the sum
+        assert mod.first_f64(1e308, 10.0, 0.0) == inf
+        assert mod.first_f64(-1e308, 10.0, 0.0) == -inf
+        assert mod.first_f64(1e308, 1.7, 1.7e308) == inf
+        assert mod.first_f64(-1e308, 1.7, -1.7e308) == -inf
+
     @only_interp
     def test_elementwise_rejections(self):
         src = """
-        from _simd import SIMD, min, abs, sqrt, floor
+        from _simd import SIMD, min, abs, sqrt, floor, fma
 
         def min_different_types() -> None:
             min(SIMD[i32, 2].splat(1), SIMD[i8, 2].splat(1))
@@ -1133,6 +1175,10 @@ class TestSIMD(CompilerTest):
 
         def floor_int() -> None:
             floor(SIMD[i64, 2].splat(1))
+
+        def fma_int() -> None:
+            v = SIMD[i32, 2].splat(1)
+            fma(v, v, v)
 
         """
 
@@ -1170,6 +1216,13 @@ class TestSIMD(CompilerTest):
             "invalid argument for `simd.floor`",
             "expected a SIMD vector of floats, got `SIMD[i64, 2]`",
             "SIMD[i64, 2].splat(1)",
+        )
+        check_error(
+            "fma_int",
+            "invalid argument for `simd.fma`",
+            "expected a SIMD vector of floats, all of the same type, "
+            "got `SIMD[i32, 2]`",
+            "v",
         )
 
     def test_ldexp(self):

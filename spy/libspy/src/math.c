@@ -50,3 +50,8 @@ float
 spy_math$f32_log10(float x) {
     return log10f(x);
 }
+
+float
+spy_math$f32_fma(float x, float y, float z) {
+    return fmaf(x, y, z);
+}

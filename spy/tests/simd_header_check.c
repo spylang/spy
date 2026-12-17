@@ -49,5 +49,13 @@ int main(void){
   printf("f64 log %g %g\n",lgr[0],lgr[1]);
   f32x4 ex={1000,-1000,0,-INFINITY}; f32x4 exr=spy_simd_lanewise_exp(ex);
   printf("f32 exp %g %g %g %g\n",exr[0],exr[1],exr[2],exr[3]);
+  // fma: a single rounding (the lane 0 of each is exact only if fused), and C
+  // semantics for overflow and invalid operations
+  f32x4 fx={1.000244140625f,1.5f,3e38f,INFINITY}, fy={1.000244140625f,1.5f,2,0}, fz={-1.00048828125f,0.25f,0,1};
+  f32x4 fr=spy_simd_fma(fx,fy,fz);
+  printf("f32 fma %g %g %g %g\n",fr[0],fr[1],fr[2],fr[3]);
+  f64x2 gx={1.0+0x1p-30,1e308}, gy={1.0+0x1p-30,10}, gz={-(1.0+0x1p-29),0};
+  f64x2 gr=spy_simd_fma(gx,gy,gz);
+  printf("f64 fma %g %g\n",gr[0],gr[1]);
   return 0;
 }
