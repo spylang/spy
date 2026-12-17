@@ -5,6 +5,7 @@ from rich.console import Console
 from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text
+from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -20,7 +21,7 @@ from spy.backend.spy import resolve_pretty_rules
 from spy.highlight import highlight_src
 from spy.inspect.colors import COLORIZE_BG, COLORIZE_FG, Run, color_runs
 from spy.inspect.dialogs import HelpScreen, RuleChecklist
-from spy.inspect.keybar import KeyBar
+from spy.inspect.keybar import KeyBar, KeyPress
 from spy.inspect.nodes import (
     AnyNode,
     NodeTree,
@@ -530,9 +531,12 @@ class InspectApp(App[None]):
         session: Session,
         rules: Optional[frozenset[str]] = None,
         node_mode: bool = True,
+        show_keys: bool = False,
     ) -> None:
         super().__init__()
         self.session = session
+        # show the keys which the user presses, for videos
+        self.show_keys = show_keys
         # in node mode, the source pane moves between the nodes of the AST. We need to
         # parse the source for that: if it fails we use the lines
         self.node_tree: Optional[NodeTree] = None
@@ -570,6 +574,8 @@ class InspectApp(App[None]):
                 )
         yield StatusBar()
         yield KeyBar()
+        if self.show_keys:
+            yield KeyPress()
 
     @property
     def source_pane(self) -> CodePane:
@@ -590,6 +596,8 @@ class InspectApp(App[None]):
         self.update_titles()
         self.query_one(StatusBar).set_palette(self.palette)
         self.query_one(KeyBar).set_palette(self.palette)
+        for shown in self.query(KeyPress):
+            shown.set_palette(self.palette)
 
     def update_titles(self) -> None:
         for name in ("source", "redshift"):
@@ -597,6 +605,13 @@ class InspectApp(App[None]):
             self.query_one(f"#{name}-title", PaneTitle).set_focused(
                 self.focused is pane
             )
+
+    def on_event(self, event: events.Event) -> Any:
+        # every key, also the ones which are for a window which is open
+        if self.show_keys and isinstance(event, events.Key):
+            for shown in self.query(KeyPress):
+                shown.show(event.key)
+        return super().on_event(event)
 
     def on_descendant_focus(self) -> None:
         self.update_titles()

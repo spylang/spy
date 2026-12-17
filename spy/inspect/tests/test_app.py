@@ -12,7 +12,7 @@ from spy.backend.spy import resolve_pretty_rules
 from spy.inspect.app import GUTTER, MARK, CodePane, InspectApp, PaneTitle, StatusBar
 from spy.inspect.colors import COLORIZE_BG, COLORIZE_FG
 from spy.inspect.dialogs import HelpScreen, RuleChecklist, help_text
-from spy.inspect.keybar import KEYS, KeyBar, key_bar_items
+from spy.inspect.keybar import KEYS, KeyBar, KeyPress, key_bar_items, key_label
 from spy.inspect.nodes import OutNode
 from spy.inspect.palette import DARK, LIGHT, Palette, contrast
 from spy.inspect.rules import expand, level_name, n_levels, rules_of_level
@@ -1122,6 +1122,61 @@ class TestApp:
             # it does not change when we move around
             await press(pilot, "tab", "f6", "down")
             assert bar.render_text(40).plain == text
+
+    @pytest.mark.asyncio
+    async def test_show_keys(self, tmpdir: py.path.local) -> None:
+        # off by default
+        app = self.make_app(tmpdir, SRC)
+        async with app.run_test() as pilot:
+            await press(pilot, "down")
+            assert not list(app.query(KeyPress))
+
+        f = tmpdir.join("test.spy")
+        f.write(textwrap.dedent(SRC))
+        app = InspectApp(Session.from_file(f), show_keys=True)
+        async with app.run_test(size=(100, 20)) as pilot:
+            shown = app.query_one(KeyPress)
+            assert shown.text == ""
+            assert not shown.display
+
+            async def key(name: str) -> None:
+                await press(pilot, name)
+                # the chip appears after a short pause
+                await pilot.pause(KeyPress.FLASH * 3)
+
+            await key("down")
+            assert shown.display and shown.text == "↓"
+            await key("shift+tab")
+            assert shown.text == "Shift+Tab"
+            await key("ctrl+right")
+            assert shown.text == "Ctrl+→"
+            await key("f6")
+            assert shown.text == "F6"
+            await key("question_mark")
+            assert shown.text == "?"  # also when a window is open
+            await key("escape")
+            assert shown.text == "Esc"
+            await key("J")
+            assert shown.text == "J"
+            # the keys which we don't know are shown as they are
+            assert key_label("alt+x") == "Alt+X"
+            assert key_label("space") == "Space"
+            # it is in the bottom right corner, above the key bar
+            assert shown.region.right == app.size.width - 1
+            assert shown.region.y == app.size.height - 2
+
+            # the same key again: the chip goes away for a moment, and comes back
+            await key("down")
+            assert shown.display
+            await press(pilot, "down")
+            assert not shown.display
+            assert shown.text == "↓"
+            await pilot.pause(KeyPress.FLASH * 3)
+            assert shown.display
+
+            # it disappears after a while
+            shown.expire()
+            assert not shown.display
 
     def test_line_highlights_are_visible(self) -> None:
         for p in (DARK, LIGHT):

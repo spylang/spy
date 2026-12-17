@@ -2,8 +2,12 @@
 The bar at the bottom of the window, with the most common keys (like `htop`).
 """
 
+from typing import Optional
+
 from rich.style import Style
 from rich.text import Text
+from textual.geometry import Size
+from textual.timer import Timer
 from textual.widget import Widget
 
 from spy.inspect.palette import DARK, Palette
@@ -78,3 +82,106 @@ class KeyBar(Widget):
 
     def render(self) -> Text:
         return self.render_text(self.size.width)
+
+
+KEY_NAMES = {
+    "up": "↑",
+    "down": "↓",
+    "left": "←",
+    "right": "→",
+    "escape": "Esc",
+    "question_mark": "?",
+    "comma": ",",
+    "full_stop": ".",
+    "plus": "+",
+    "minus": "-",
+    "space": "Space",
+    "enter": "Enter",
+    "pageup": "PgUp",
+    "pagedown": "PgDn",
+    "home": "Home",
+    "end": "End",
+    "tab": "Tab",
+}
+
+
+def key_label(key: str) -> str:
+    """
+    How we show a key: "shift+tab" -> "Shift+Tab", "ctrl+right" -> "Ctrl+→".
+    """
+    parts = key.split("+")
+    names = []
+    for part in parts:
+        if part in KEY_NAMES:
+            names.append(KEY_NAMES[part])
+        elif part in ("ctrl", "shift", "alt", "meta"):
+            names.append(part.capitalize())
+        elif len(part) > 1 and part[0] == "f" and part[1:].isdigit():
+            names.append(part.upper())  # f6 -> F6
+        else:
+            names.append(part.upper() if len(part) == 1 else part.capitalize())
+    return "+".join(names)
+
+
+class KeyPress(Widget):
+    """
+    Shows the last key which the user pressed, for videos: it is drawn over the panes,
+    in the bottom right corner, and it goes away after a while.
+    """
+
+    DEFAULT_CSS = """
+    KeyPress {
+        layer: above;
+        dock: bottom;
+        width: auto;
+        height: 1;
+    }
+    """
+    TIMEOUT = 1.5
+    # how long the chip is hidden between two keys
+    FLASH = 0.08
+
+    def __init__(self) -> None:
+        super().__init__(id="keypress")
+        self.palette = DARK
+        self.text = ""
+        self.display = False
+        self._timer: Optional[Timer] = None
+
+    def set_palette(self, palette: Palette) -> None:
+        self.palette = palette
+        self.refresh()
+
+    def show(self, key: str) -> None:
+        """
+        Show a key. The chip is hidden for a moment first: if the user presses the same
+        key many times, we must be able to see that it is a new press.
+        """
+        self.text = key_label(key)
+        self.display = False
+        if self._timer is not None:
+            self._timer.stop()
+        self._timer = self.set_timer(self.FLASH, self.appear)
+
+    def appear(self) -> None:
+        # Textual cannot dock a widget to a corner: we move it to the right by hand. It is
+        # on the row above the key bar, so it hides as little code as possible
+        width = len(self.text) + 2
+        self.styles.offset = (self.app.size.width - width - 1, -1)
+        self.display = True
+        self.refresh(layout=True)
+        self._timer = self.set_timer(self.TIMEOUT, self.expire)
+
+    def expire(self) -> None:
+        self.display = False
+
+    def render_text(self) -> Text:
+        p = self.palette
+        style = Style(color=p.tag_fg, bgcolor=p.tag_bg, bold=True)
+        return Text(f" {self.text} ", style, no_wrap=True)
+
+    def get_content_width(self, container: Size, viewport: Size) -> int:
+        return len(self.text) + 2
+
+    def render(self) -> Text:
+        return self.render_text()
