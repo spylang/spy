@@ -1,4 +1,5 @@
 import enum
+import weakref
 from dataclasses import dataclass
 from typing import (
     TYPE_CHECKING,
@@ -101,8 +102,15 @@ class FuncParam:
 # happily creates prebuilt W_BuiltinFunc and W_Type which are shared among
 # different VMs.
 #
-_KEY = tuple[FQN, tuple[FuncParam, ...], W_Type]
-_CACHE: dict[_KEY, "W_FuncType"] = {}
+# ---- Weak references ----
+#
+# The cache is global but most of the types are per-VM: a type keeps alive its
+# whole VM, so a cache with strong references to types would make every VM which
+# ever created a FuncType immortal. To avoid that, references to types have to
+# be weak.
+_PARAM_KEY = tuple["weakref.ref[W_Type]", FuncParamKind]
+_KEY = tuple[FQN, tuple[_PARAM_KEY, ...], "weakref.ref[W_Type]"]
+_CACHE: "weakref.WeakValueDictionary[_KEY, W_FuncType]" = weakref.WeakValueDictionary()
 
 
 @dataclass(repr=False, eq=False)
@@ -138,9 +146,14 @@ class W_FuncType(W_Type):
 
         # see the long comment above to understand why we use this key.  Try
         # to use "key = fqn" and see how tests/compiler/operator/*.py fail
-        key = (fqn, tuple(params), w_restype)
-        if key in _CACHE:
-            return _CACHE[key]
+        key: _KEY = (
+            fqn,
+            tuple((weakref.ref(p.w_T), p.kind) for p in params),
+            weakref.ref(w_restype),
+        )
+        cached = _CACHE.get(key)
+        if cached is not None:
+            return cached
 
         w_functype = W_FuncType.from_pyclass(fqn, W_Func)
         w_functype.params = params

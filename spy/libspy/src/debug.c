@@ -100,6 +100,8 @@ spy_panic(const char *etype, const char *message, const char *fname, int32_t lin
 #  include "emscripten.h"
 #  include "stdio.h"
 
+EM_JS_DEPS(spy_panic_import_stub, "$withStackSave,$stringToUTF8OnStack");
+
 // clang-format off
 EM_JS(void, _spy_panic_import_stub_js, (__externref_t jsname), {
     withStackSave(() => {
