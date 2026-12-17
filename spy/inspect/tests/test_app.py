@@ -7,9 +7,11 @@ from rich.style import Style
 from textual import events
 from textual.pilot import Pilot
 
+from spy import ast
 from spy.backend.spy import resolve_pretty_rules
 from spy.inspect.app import GUTTER, MARK, CodePane, InspectApp, PaneTitle, StatusBar
 from spy.inspect.dialogs import HelpScreen, RuleChecklist, help_text
+from spy.inspect.nodes import OutNode
 from spy.inspect.palette import DARK, LIGHT, Palette, contrast
 from spy.inspect.rules import expand, level_name, n_levels, rules_of_level
 from spy.inspect.session import Session
@@ -38,6 +40,23 @@ LOOP = """from _testing_helpers import Dummy
 def main(d: Dummy) -> None:
     for i in d.repeat(3):
         print(i)
+"""
+
+FLOW = """
+var N = 10
+
+def f(a: i32) -> i32:
+    if a > 0:
+        x = 1
+        y = 2
+    else:
+        x = 3
+    while x > 0:
+        x -= 1
+    return x
+
+def main() -> None:
+    f(1 + 2)
 """
 
 ALL = resolve_pretty_rules()
@@ -73,10 +92,11 @@ class TestApp:
         tmpdir: py.path.local,
         src: str = SRC,
         rules: Optional[frozenset[str]] = None,
+        node_mode: bool = True,
     ) -> InspectApp:
         f = tmpdir.join("test.spy")
         f.write(textwrap.dedent(src))
-        return InspectApp(Session.from_file(f), rules)
+        return InspectApp(Session.from_file(f), rules, node_mode=node_mode)
 
     def panes(self, app: InspectApp) -> tuple[CodePane, CodePane]:
         return app.query_one("#source", CodePane), app.query_one("#redshift", CodePane)
@@ -90,8 +110,8 @@ class TestApp:
         src, rs = self.panes(app)
         await press(pilot, "5", "R")
         if app.focused is not rs:
-            await press(pilot, "tab")
-        await press(pilot, "home", "tab", "home")
+            await press(pilot, "f6")
+        await press(pilot, "home", "f6", "home")
         assert app.focused is src
         assert src.active == 0 and rs.active == 0
 
@@ -164,7 +184,7 @@ class TestApp:
             await press(pilot, "t")
             # the source pane has the focus
             assert src_title.styles.background.hex == LIGHT.bg_title_focused.upper()
-            await press(pilot, "m", "tab")
+            await press(pilot, "m", "f6")
             assert src_title.styles.background.hex == LIGHT.bg_title.upper()
             assert rs_title.styles.background.hex == LIGHT.bg_title_focused.upper()
 
@@ -174,7 +194,7 @@ class TestApp:
             assert app.focused is rs
             await press(pilot, "m")
             assert src.display and rs.display
-            await press(pilot, "tab", "m")
+            await press(pilot, "f6", "m")
             assert src.display and not rs.display
             await press(pilot, "m")
             assert src.display and rs.display
@@ -205,9 +225,9 @@ class TestApp:
             await press(pilot, "pageup")
             assert src.active == 0
 
-            await press(pilot, "tab")
+            await press(pilot, "f6")
             assert app.focused is rs
-            await press(pilot, "tab")
+            await press(pilot, "f6")
             assert app.focused is src
 
             # the source drives the redshift pane
@@ -223,7 +243,7 @@ class TestApp:
             assert rs.show_active
 
             # the redshift pane drives the source
-            await press(pilot, "tab", "up")
+            await press(pilot, "f6", "up")
             assert app.focused is rs
             assert rs.active == 0
             assert src.active == 1
@@ -251,7 +271,7 @@ class TestApp:
             assert len(rs.linked) > 1
             assert rs.active == min(rs.linked)
             # moving inside the linked lines keeps the source line
-            await press(pilot, "tab", "down")
+            await press(pilot, "f6", "down")
             assert rs.active == min(rs.linked) + 1
             assert rs.active in rs.linked
             assert src.active == 2
@@ -354,7 +374,7 @@ class TestApp:
 
             # one line, from the redshift pane
             await self.reset(app, pilot)
-            await press(pilot, "tab", "down")  # the `for`
+            await press(pilot, "f6", "down")  # the `for`
             assert src.active == 2
             await press(pilot, "right")
             assert app.overrides == {3: expand(ALL)}
@@ -430,7 +450,7 @@ class TestApp:
             await press(pilot, "right")
             assert "global: P5" in bar.text
             assert "line 3: P4 (override)" in bar.text
-            await press(pilot, "tab", "down", "down", "down")
+            await press(pilot, "f6", "down", "down", "down")
             assert "line 3: P4 (override)" in bar.text
             await press(pilot, "2")
             assert "global: P2" in bar.text
@@ -444,6 +464,7 @@ class TestApp:
             assert isinstance(app.screen, HelpScreen)
             text = cast(HelpScreen, app.screen).text
             assert "Shift+Right" in text
+            assert "F6" in text and "Tab" in text and "node names" in text
             assert "P2" in text and "fqn" in text
             # the other keys do not act on the panes
             await press(pilot, "E", "t", "m", "down")
@@ -605,7 +626,7 @@ class TestApp:
             assert rs.active == min(rs.linked)
             assert src.show_active and rs.show_active
             # moving in the error pane moves the source pane
-            await press(pilot, "tab")
+            await press(pilot, "f6")
             while rs.active != i_note - 2:
                 await press(pilot, "up")
             await press(pilot, "down", "down", "down")  # the blank line after the note
@@ -683,6 +704,288 @@ class TestApp:
             await press(pilot, "t")
             assert self.fg_of(pane, 3, "def") == Style.parse(LIGHT.string).color
 
+    def node_text(self, pane: CodePane) -> str:
+        assert pane.node is not None and pane.node_span is not None
+        return self.span_text(pane, pane.node_span)
+
+    def span_text(self, pane: CodePane, span: tuple[int, int, int]) -> str:
+        line, start, end = span
+        return pane.lines[line][start : end if end < 10**5 else None]
+
+    def link_texts(self, pane: CodePane) -> list[str]:
+        return [self.span_text(pane, span) for span in pane.node_links]
+
+    def bg_columns(self, pane: CodePane, y: int) -> dict[int, object]:
+        colors: dict[int, object] = {}
+        pos = 0
+        for seg in pane.render_line(y):
+            for _ in seg.text:
+                colors[pos] = seg.style.bgcolor if seg.style else None
+                pos += 1
+        return colors
+
+    @pytest.mark.asyncio
+    async def test_node_mode_source(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, FLOW)
+        async with app.run_test(size=(140, 30)) as pilot:
+            src, rs = self.panes(app)
+            bar = app.query_one(StatusBar)
+            await pilot.pause()
+            # we start in line mode
+            assert src.node is None
+            assert "mode: line" in bar.text
+
+            # on a blank line Tab selects the first node after it
+            assert src.active == 0
+            await press(pilot, "tab")
+            assert isinstance(src.node, ast.VarDef)
+            assert src.active == 1
+            assert "mode: node VarDef(...)" in bar.text
+
+            # up/down go back to the line mode, and move
+            await press(pilot, "down")
+            assert src.node is None and src.node_span is None
+            assert src.active == 2
+            assert "mode: line" in bar.text
+
+            # Tab selects the first node which starts on the line, and then walks the
+            # nodes in document order, statements and expressions alike
+            await press(pilot, "down", "down", "down")  # `x = 1`
+            assert src.active == 5
+            await press(pilot, "tab")
+            assert isinstance(src.node, ast.Assign)
+            assert self.node_text(src) == "x = 1"
+            assert "mode: node Assign(...)" in bar.text
+            await press(pilot, "tab")
+            assert self.node_text(src) == "x"
+            await press(pilot, "tab")
+            assert self.node_text(src) == "1"
+            await press(pilot, "tab")
+            assert self.node_text(src) == "y = 2"
+            assert src.active == 6
+            await press(pilot, "shift+tab", "shift+tab")
+            assert self.node_text(src) == "x"
+            assert src.active == 5
+
+            # only the node is highlighted, not the whole line
+            await press(pilot, "shift+tab")
+            assert self.node_text(src) == "x = 1"
+            colors = self.bg_columns(src, 5)
+            node_bg = Style.parse(DARK.active_node).color
+            assert {colors[GUTTER + c] for c in range(8, 13)} == {node_bg}
+            assert {colors[GUTTER + c] for c in (0, 4, 7)} == {
+                Style.parse(DARK.bg).color
+            }
+            await press(pilot, "f6", "f6")
+
+            # from the line mode Shift+Tab selects the last node of the line
+            await press(pilot, "up")
+            assert src.node is None
+            await press(pilot, "down", "shift+tab")
+            assert self.node_text(src) == "1"
+
+            # Home/End/PgUp/PgDn also go back to the line mode
+            await press(pilot, "end")
+            assert src.node is None
+            assert src.active == len(src.lines) - 1
+            # the first and the last node
+            await press(pilot, "home", "tab")
+            assert self.node_text(src) == "var N = 10"
+            await press(pilot, "shift+tab")
+            assert self.node_text(src) == "var N = 10"
+            await press(pilot, "up")
+            assert src.node is None
+            await press(pilot, "end", "shift+tab")
+            assert self.node_text(src) == "2"  # last node of `f(1 + 2)`
+            await press(pilot, "tab")
+            assert self.node_text(src) == "2"
+
+    @pytest.mark.asyncio
+    async def test_node_links_and_tags(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, FLOW)
+        async with app.run_test(size=(140, 30)) as pilot:
+            src, rs = self.panes(app)
+            bar = app.query_one(StatusBar)
+            await press(pilot, "down", "down", "down", "down", "down", "tab")
+            assert self.node_text(src) == "x = 1"
+            # the corresponding node of the other pane is highlighted
+            assert self.link_texts(rs) == ["x$0: i32 = 1"]
+            assert rs.node is None
+            assert rs.active == 2
+            colors = self.bg_columns(rs, 2)
+            assert colors[GUTTER + 10] == Style.parse(DARK.active_unfocused).color
+            assert colors[GUTTER + 2] == Style.parse(DARK.bg).color
+            # the name of the node is shown in both panes
+            assert "Assign(...)" in self.text_of(src, 5)
+            assert "AssignLocal(...)" in self.text_of(rs, 2)
+            await press(pilot, "tab", "tab")
+            assert self.node_text(src) == "1"
+            assert self.link_texts(rs) == ["1"]
+            assert "Literal(...)" in self.text_of(src, 5)
+            assert "Const(...)" in self.text_of(rs, 2)
+            # a node which has no counterpart: the other pane has no node links
+            await press(pilot, "shift+tab")
+            assert self.node_text(src) == "x"
+            assert rs.node_links == []
+            assert "StrLiteral(...)" in self.text_of(src, 5)
+            assert "(...)" not in self.text_of(rs, 2)
+
+            # the tag has its own color
+            tag_bg = Style.parse(DARK.tag_bg).color
+            assert tag_bg in set(self.bg_columns(src, 5).values())
+            highlights = {
+                Style.parse(c).color
+                for c in (
+                    DARK.active_node,
+                    DARK.active_focused,
+                    DARK.active_unfocused,
+                    DARK.linked,
+                )
+            }
+            assert tag_bg not in highlights
+
+            # `n` hides the tags of both panes, but not the status bar
+            await press(pilot, "shift+tab")
+            await press(pilot, "n")
+            assert "(...)" not in self.text_of(src, 5)
+            assert "(...)" not in self.text_of(rs, 2)
+            assert "mode: node Assign(...)" in bar.text
+            await press(pilot, "n")
+            assert "Assign(...)" in self.text_of(src, 5)
+            assert "AssignLocal(...)" in self.text_of(rs, 2)
+
+            # moving to the other pane keeps the node mode, on the corresponding node
+            await press(pilot, "f6")
+            assert app.focused is rs
+            assert isinstance(rs.node, OutNode)
+            assert self.node_text(rs) == "x$0: i32 = 1"
+            assert "mode: node AssignLocal(...)" in bar.text
+            assert "AssignLocal(...)" in self.text_of(rs, 2)
+            assert "Assign(...)" in self.text_of(src, 5)
+            await press(pilot, "f6")
+            assert app.focused is src
+            assert self.node_text(src) == "x = 1"
+            assert "mode: node Assign(...)" in bar.text
+
+            # if the label does not fit, it is drawn at the right edge of the pane
+        app = self.make_app(tmpdir, FLOW)
+        async with app.run_test(size=(60, 20)) as pilot:
+            src, rs = self.panes(app)
+            await press(pilot, "down", "down", "down", "down", "down", "tab")
+            row = self.text_of(rs, 2)
+            assert row.rstrip().endswith("AssignLocal(...)")
+            assert len(row) == rs.size.width
+
+    @pytest.mark.asyncio
+    async def test_node_mode_redshift(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, FLOW)
+        async with app.run_test(size=(140, 40)) as pilot:
+            src, rs = self.panes(app)
+            bar = app.query_one(StatusBar)
+            await press(pilot, "f6", "tab")
+            assert app.focused is rs
+            assert self.node_text(rs) == "def f(a: i32) -> i32:"
+            assert "mode: node FuncDef(...)" in bar.text
+            assert self.link_texts(src) == ["def f(a: i32) -> i32:"]
+            assert src.active == 3
+            await press(pilot, "tab", "tab")
+            assert self.node_text(rs) == "a$0 > 0"
+            # the surface and the lowered form of the operator are one node
+            assert "mode: node CmpOp(...)" in bar.text
+            assert self.link_texts(src) == ["a > 0"]
+            assert src.active == 4
+            await press(pilot, "tab", "tab")
+            assert self.node_text(rs) == "0"
+            await press(pilot, "tab")
+            assert self.node_text(rs) == "x$0: i32 = 1"
+            assert self.link_texts(src) == ["x = 1"]
+            assert src.active == 5
+
+            # only the node is highlighted, in the redshift pane too
+            colors = self.bg_columns(rs, rs.active)
+            assert colors[GUTTER + 10] == Style.parse(DARK.active_node).color
+            assert colors[GUTTER + 2] == Style.parse(DARK.bg).color
+
+            # up/down: line mode, and the other pane follows the line
+            await press(pilot, "down")
+            assert rs.node is None
+            assert "mode: line" in bar.text
+            assert rs.active == 3  # `else:` has no source line
+            assert src.node_links == []
+
+            # Tab through all of the nodes: positions are inside the lines, and the
+            # nodes come in the order of the text
+            await press(pilot, "home", "tab")
+            seen: list[tuple[int, int]] = []
+            for _ in range(len(rs.nav.nodes) - 1):
+                assert rs.node is not None and rs.node_span is not None
+                line, start, end = rs.node_span
+                assert 0 <= start <= min(end, len(rs.lines[line]))
+                seen.append((line, start))
+                await press(pilot, "tab")
+            assert seen == sorted(seen)
+            last = rs.node
+            await press(pilot, "tab")
+            assert rs.node is last  # nothing after the last node
+
+    @pytest.mark.asyncio
+    async def test_node_mode_and_rules(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, LOOP)
+        async with app.run_test(size=(140, 30)) as pilot:
+            src, rs = self.panes(app)
+            bar = app.query_one(StatusBar)
+            await press(pilot, "down", "down", "tab")
+            assert isinstance(src.node, ast.For)
+            node = src.node
+            # `Right` works on the line of the active node
+            await press(pilot, "right")
+            assert list(app.overrides) == [3]
+            assert "line 3: P4 (override)" in bar.text
+            # the source pane keeps its node, the redshift pane has new nodes, and the
+            # node is linked to the ones which come from it
+            assert src.node is node
+            assert rs.node is None
+            assert len(rs.node_links) >= 1
+            assert all(rs.lines[line][s:e].strip() for line, s, e in rs.node_links)
+            assert rs.nav is app.rendered.tree
+            # the new nodes can be walked
+            await press(pilot, "f6", "tab")
+            assert rs.node is not None
+            assert "mode: node" in bar.text
+            await press(pilot, "left")
+            assert app.overrides == {}
+
+    @pytest.mark.asyncio
+    async def test_no_nodes(self, tmpdir: py.path.local) -> None:
+        # the error pane has no nodes: Tab does nothing there
+        app = self.make_app(tmpdir, ERR)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            bar = app.query_one(StatusBar)
+            assert rs.nav is None and src.nav is not None
+            await press(pilot, "tab")
+            assert self.node_text(src) == 'print(add(1, "x"))'
+            assert "compile error" in bar.text and "mode" not in bar.text
+            await press(pilot, "f6")
+            assert app.focused is rs
+            active = rs.active
+            await press(pilot, "tab", "shift+tab")
+            assert app.focused is rs
+            assert rs.node is None and rs.active == active
+
+        # the source cannot be parsed: no nodes at all, and we use the lines
+        src_text = "def main() -> None:\n    x = (\n"
+        app = self.make_app(tmpdir, src_text)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            assert src.nav is None and rs.nav is None
+            assert src.active == 1  # the line of the error
+            await press(pilot, "up")
+            assert src.active == 0
+            await press(pilot, "tab", "shift+tab")
+            assert app.focused is src
+            assert src.node is None and src.active == 0
+
     def test_line_highlights_are_visible(self) -> None:
         for p in (DARK, LIGHT):
             focused = contrast(p.active_focused, p.bg)
@@ -691,5 +994,7 @@ class TestApp:
             # the active line of the other pane must be easy to see
             assert unfocused >= 1.5, p.name
             assert linked >= 1.2, p.name
+            # the node is stronger than the line which contains it
+            assert contrast(p.active_node, p.active_focused) >= 1.3, p.name
             # the focused one is stronger, and the linked lines are the weakest
             assert focused >= unfocused * 1.2 > unfocused > linked > 1, p.name

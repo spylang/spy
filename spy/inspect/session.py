@@ -5,11 +5,14 @@ from typing import Literal, Optional
 
 import py.path
 
+from spy import ast
 from spy.analyze.importing import ImportAnalyzer
 from spy.backend.spy import resolve_pretty_rules
 from spy.errors import SPyError
 from spy.inspect.backend import MappingBackend
 from spy.inspect.errors import format_error
+from spy.inspect.nodes import OutputTree
+from spy.parser import Parser
 from spy.vm.vm import SPyVM
 
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
@@ -22,6 +25,8 @@ class Rendered:
     src_lines: list[Optional[int]]
     # the same lines with ANSI colors, if they have some (error messages)
     ansi: Optional[list[str]] = None
+    # the nodes which are printed in `lines`, if we know them
+    tree: Optional[OutputTree] = None
 
     def lines_of_src(self, src_line: int) -> list[int]:
         """
@@ -68,6 +73,13 @@ class Session:
         self.filename = filename
         self.failure = failure
         self.source_lines = open(filename).read().split("\n")
+        # the AST of the source, as written by the user: it is None if it cannot be
+        # parsed
+        self.source_ast: Optional[ast.Module] = None
+        try:
+            self.source_ast = Parser.from_filename(filename).parse()
+        except SPyError:
+            pass
 
     @classmethod
     def from_file(cls, path: py.path.local) -> "Session":
@@ -132,4 +144,4 @@ class Session:
         while lines and lines[-1] == "":
             lines.pop()
         src_lines = [b.src_line_of.get(i) for i in range(len(lines))]
-        return Rendered(lines, src_lines)
+        return Rendered(lines, src_lines, tree=b.tree)

@@ -4,8 +4,10 @@ import textwrap
 import py.path
 import pytest
 
-from spy.backend.spy import resolve_pretty_rules
-from spy.inspect.session import Session
+from spy.backend.spy import SPyBackend, resolve_pretty_rules
+from spy.inspect.backend import CLOSE, OPEN, SEP
+from spy.inspect.nodes import EOL, format_names
+from spy.inspect.session import Rendered, Session
 
 
 class TestSession:
@@ -173,3 +175,131 @@ class TestSession:
         assert session.render(resolve_pretty_rules(["none"])).lines == out.lines
         ok = self.compile(tmpdir, "def main() -> None:\n    pass\n")
         assert ok.render().ansi is None
+
+    def shown(self, out: Rendered) -> list[tuple[str, str]]:
+        assert out.tree is not None
+        result = []
+        for node in out.tree.nodes:
+            line, start, end = node.span
+            end = len(out.lines[line]) if end == EOL else end
+            result.append((format_names(node.names), out.lines[line][start:end]))
+        return result
+
+    def test_output_nodes(self, tmpdir: py.path.local) -> None:
+        src = """
+        def main() -> None:
+            x = 0
+            x += 1 + 2
+            print(x)
+        """
+        session = self.compile(tmpdir, src)
+        out = session.render()
+        assert out.lines == [
+            "def main() -> None:",
+            "    x$0: i32 = 0",
+            "    x$0 += 3",
+            "    print(x$0)",
+        ]
+        assert self.shown(out) == [
+            ("FuncDef(...)", "def main() -> None:"),
+            ("AssignLocal(...)", "x$0: i32 = 0"),
+            ("Const(...)", "0"),
+            ("AugAssign(...)", "x$0 += 3"),
+            ("Const(...)", "3"),
+            ("StmtExpr(Call(...))", "print(x$0)"),
+            ("FQNConst(...)", "print"),
+            ("NameLocalDirect(...)", "x$0"),
+        ]
+        assert out.tree is not None
+        # `3` was folded from `1 + 2`: it keeps the location of the source
+        const = out.tree.nodes[4]
+        assert (const.loc.line_start, const.loc.col_start, const.loc.col_end) == (
+            4,
+            9,
+            14,
+        )
+        assert out.tree.find_by_loc(const.loc) == [const]
+        # the statement is found by the Loc of any of the nodes printed in its place
+        stmt = out.tree.nodes[3]
+        assert out.tree.find_by_loc(stmt.loc) == [stmt]
+        assert len(stmt.alts) >= 1
+
+    def test_output_nodes_follow_the_rules(self, tmpdir: py.path.local) -> None:
+        src = """
+        def main() -> None:
+            x = 0
+            x += 1
+        """
+        session = self.compile(tmpdir, src)
+        lowered = session.render(resolve_pretty_rules(["none"]))
+        assert (
+            lowered.lines[2]
+            == "    AssignLocal(x$0 := `operator::i32_add`(LocalDirect(x$0), 1))"
+        )
+        assert lowered.tree is not None
+        stmt = [n for n in lowered.tree.nodes if n.span[0] == 2][0]
+        assert stmt.names == ["AssignLocal"]
+        assert stmt.span == (2, 4, len(lowered.lines[2]))
+        # the nodes are computed again for each rendering
+        pretty = session.render()
+        assert pretty.tree is not None
+        assert [n.names for n in pretty.tree.nodes if n.span[0] == 2][0] == [
+            "AugAssign"
+        ]
+
+    def test_inlined_call_statements(self, tmpdir: py.path.local) -> None:
+        src = """
+        from __spy__ import force_inline
+
+        @force_inline
+        def sq(x: i32) -> i32:
+            y = x * x
+            return y
+
+        def g(a: i32) -> i32:
+            sq(a)
+            return a
+        """
+        session = self.compile(tmpdir, src)
+        out = session.render(resolve_pretty_rules(["none"]))
+        assert out.tree is not None
+        stmts = {
+            line: node.names
+            for node in out.tree.nodes
+            if node.is_stmt
+            for line in [node.span[0]]
+        }
+        # `sq(a)` is inlined: its own statement is the last line which it prints, the
+        # lines before come from the body of `sq`
+        stmt_line = out.lines.index("    LocalDirect(y$0)")
+        assert stmts[stmt_line] == ["StmtExpr", "NameLocalDirect"]
+        assert stmts[stmt_line - 1] == ["AssignLocal"]
+        assert stmts[stmt_line - 2] == ["AssignLocal"]
+        assert [l for l, names in stmts.items() if names[0] == "StmtExpr"] == [
+            stmt_line
+        ]
+
+    def test_markers_do_not_leak(self, tmpdir: py.path.local) -> None:
+        src = """
+        def add(a: i32, b: i32) -> i32:
+            return a + b
+
+        def main() -> None:
+            x = add(1, 2)
+            print(x)
+            pass
+        """
+        session = self.compile(tmpdir, src)
+        for names in ((), ("none",)):
+            rules = resolve_pretty_rules(names)
+            out = session.render(rules)
+            text = "\n".join(out.lines)
+            assert not any(c in text for c in (OPEN, SEP, CLOSE))
+            # the output is the one of the normal backend
+            assert session.vm is not None
+            plain = SPyBackend(session.vm, pretty_rules=rules).dump_mod(session.modname)
+            assert text == plain.rstrip("\n")
+
+    def test_no_nodes_for_errors(self, tmpdir: py.path.local) -> None:
+        session = self.compile(tmpdir, 'def main() -> None:\n    x: i32 = "a"\n')
+        assert session.render().tree is None

@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Any, Optional, Union
 
 import py.path
 from rich.console import Console
@@ -15,9 +15,18 @@ from textual.scroll_view import ScrollView
 from textual.strip import Strip
 from textual.widgets import Static
 
+from spy import ast
 from spy.backend.spy import resolve_pretty_rules
 from spy.highlight import highlight_src
 from spy.inspect.dialogs import HelpScreen, RuleChecklist
+from spy.inspect.nodes import (
+    AnyNode,
+    NodeTree,
+    OutNode,
+    OutputTree,
+    Span,
+    format_names,
+)
 from spy.inspect.palette import DARK, LIGHT, Palette
 from spy.inspect.rules import (
     collapse,
@@ -135,6 +144,8 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         Binding("pagedown", "page(1)", "Page down", show=False),
         Binding("home", "goto('start')", "First line", show=False),
         Binding("end", "goto('end')", "Last line", show=False),
+        Binding("tab", "walk(1)", "Next node", show=False),
+        Binding("shift+tab", "walk(-1)", "Previous node", show=False),
         Binding("ctrl+left,comma", "hscroll(-1)", "Scroll left", show=False),
         Binding("ctrl+right,full_stop", "hscroll(1)", "Scroll right", show=False),
     ]
@@ -144,9 +155,11 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         Posted when the user moves the active line.
         """
 
-        def __init__(self, pane: "CodePane") -> None:
+        def __init__(self, pane: "CodePane", line_changed: bool = True) -> None:
             super().__init__()
             self.pane = pane
+            # False if only the active node changed, inside the same line
+            self.line_changed = line_changed
 
     def __init__(
         self,
@@ -155,8 +168,22 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         id: str,
         highlight: bool = True,
         ansi: Optional[list[str]] = None,
+        nav: Union[NodeTree, OutputTree, None] = None,
     ) -> None:
         super().__init__(id=id)
+        # if present, the user can move between the nodes (statements and expressions)
+        # of the text. The active line is the line where the active node starts
+        # NodeTree for the source, OutputTree for the redshifted code: they have the
+        # same interface but the types of their nodes are different
+        self.nav: Any = nav
+        self.node: Optional[AnyNode] = None
+        self.node_span: Optional[Span] = None
+        # the nodes of this pane which correspond to the active node of the other pane
+        self.node_links: list[Span] = []
+        # the first of them: the one which becomes active if we move here
+        self.link_node: Optional[AnyNode] = None
+        # show the name of the active node after the end of its line
+        self.show_tags = True
         self.lines = lines
         # False for text which is not SPy code, e.g. an error message
         self.highlight = highlight
@@ -177,6 +204,10 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
 
     def set_lines(self, lines: list[str]) -> None:
         self.lines = lines
+        self.node = None
+        self.node_span = None
+        self.node_links = []
+        self.link_node = None
         self._strips.clear()
         self._highlighted: Optional[list[str]] = None
         width = max((len(line) for line in lines), default=0)
@@ -201,9 +232,55 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         if idx == self.active:
             return False
         self.active = idx
+        self.clear_node()
         self.scroll_to_active()
         self.refresh()
         return True
+
+    def clear_node(self) -> None:
+        """
+        Go back to the line mode.
+        """
+        self.node = None
+        self.node_span = None
+        self.refresh()
+
+    def set_node_links(
+        self, spans: list[Span], first: Optional[AnyNode] = None
+    ) -> None:
+        self.node_links = spans
+        self.link_node = first if spans else None
+        self.refresh()
+
+    def adopt_link(self) -> None:
+        """
+        Make the node which was highlighted as a link the active one, e.g. when the
+        focus moves here: so that the node mode is kept when we switch pane.
+        """
+        node = self.link_node
+        self.set_node_links([])
+        if node is not None:
+            self._move_to_node(node)
+
+    def _set_node_silently(self, node: Optional[AnyNode]) -> None:
+        assert self.nav is not None
+        self.node = node
+        self.node_span = self.nav.span(node) if node is not None else None
+
+    def set_node(self, node: AnyNode) -> bool:
+        """
+        Make `node` the active one, and its line the active line. Return True if the
+        active line changed.
+        """
+        if node is self.node:
+            return False
+        self._set_node_silently(node)
+        assert self.node_span is not None
+        changed = self.node_span[0] != self.active
+        self.active = self.node_span[0]
+        self.scroll_to_active()
+        self.refresh()
+        return changed
 
     def set_linked(self, linked: set[int], *, show_active: bool = True) -> None:
         self.linked = linked
@@ -218,8 +295,17 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
     # actions
 
     def _move_to(self, idx: int) -> None:
-        if self.set_active(idx):
-            self.post_message(self.ActiveChanged(self))
+        # moving by line always goes back to the line mode
+        was_node = self.node is not None
+        self.clear_node()
+        moved = self.set_active(idx)
+        if moved or was_node:
+            self.post_message(self.ActiveChanged(self, moved))
+
+    def _move_to_node(self, node: Optional[AnyNode]) -> None:
+        if node is not None and node is not self.node:
+            moved = self.set_node(node)
+            self.post_message(self.ActiveChanged(self, moved))
 
     def action_move(self, delta: int) -> None:
         self._move_to(self.active + delta)
@@ -229,6 +315,26 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
 
     def action_goto(self, where: str) -> None:
         self._move_to(0 if where == "start" else len(self.lines) - 1)
+
+    def action_walk(self, direction: int) -> None:
+        nav = self.nav
+        if nav is None:
+            return
+        elif self.node is None:
+            # from the line mode: enter the node mode on this line
+            line = self.active + 1
+            on_line = nav.nodes_on_line(line)
+            node: Optional[AnyNode]
+            if on_line:
+                node = on_line[0] if direction > 0 else on_line[-1]
+            elif direction > 0:
+                node = nav.node_after_line(line)
+            else:
+                node = nav.node_before_line(line)
+            self._move_to_node(node)
+        else:
+            step = nav.next_node if direction > 0 else nav.prev_node
+            self._move_to_node(step(self.node))
 
     def action_hscroll(self, direction: int) -> None:
         self.scroll_to(
@@ -247,6 +353,9 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
     def line_style(self, idx: Optional[int]) -> Style:
         p = self.palette
         base = p.base_style()
+        if idx == self.active and (self.node_span is not None or self.node_links):
+            # in node mode only the node is highlighted, not the whole line
+            return base
         if idx == self.active:
             if self.has_focus:
                 return base + Style(bgcolor=p.active_focused)
@@ -273,6 +382,39 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
             self._strips[idx] = strip
         return strip
 
+    def with_span(self, strip: Strip, span: Span, color: str) -> Strip:
+        _, start, end = span
+        end = min(end, strip.cell_length)
+        if start >= end:
+            return strip
+        before = strip.crop(0, start)
+        mid = strip.crop(start, end)
+        after = strip.crop(end, strip.cell_length)
+        node_style = Style(bgcolor=color)
+        # the colors of the syntax have no background: the one of the node wins
+        mid = Strip(
+            [Segment(seg.text, (seg.style or Style()) + node_style) for seg in mid]
+        )
+        return Strip.join([before, mid, after])
+
+    def tag_label(self, idx: int) -> str:
+        """
+        The text of the tag with the name of the active node (or of the node which is
+        linked to the active node of the other pane) which is shown on line `idx`.
+        """
+        if not self.show_tags or self.nav is None:
+            return ""
+        node = None
+        if self.node is not None and self.node_span is not None:
+            if self.node_span[0] == idx:
+                node = self.node
+        elif self.link_node is not None and self.node_links:
+            if self.node_links[0][0] == idx:
+                node = self.link_node
+        if node is None:
+            return ""
+        return f" {format_names(self.nav.names(node))} "
+
     def render_line(self, y: int) -> Strip:
         scroll_x, scroll_y = self.scroll_offset
         idx = y + scroll_y
@@ -283,8 +425,28 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         mark = MARK if idx in self.marks else " "
         gutter = Segment(f"{mark:<{GUTTER}}", style + Style(color=self.palette.mark))
         avail = max(0, width - GUTTER)
-        text = self.highlighted(idx).crop(scroll_x, scroll_x + avail)
+        text = self.highlighted(idx)
+        p = self.palette
+        for link in self.node_links:
+            if link[0] == idx:
+                text = self.with_span(text, link, p.active_unfocused)
+        if self.node_span is not None and self.node_span[0] == idx:
+            color = p.active_node if self.has_focus else p.active_unfocused
+            text = self.with_span(text, self.node_span, color)
+        label = self.tag_label(idx)
+        line_len = len(self.lines[idx])
+        text = text.crop(scroll_x, scroll_x + avail)
         text = text.extend_cell_length(avail, style).apply_style(style)
+        if label and avail > len(label):
+            # a tag after the end of the line, or at the right edge if there is no room
+            visible_end = max(0, line_len - scroll_x)
+            col = visible_end + 2
+            if col + len(label) > avail:
+                col = avail - len(label)
+            tag = Segment(label, Style(color=p.tag_fg, bgcolor=p.tag_bg, bold=True))
+            before = text.crop(0, col)
+            after = text.crop(col + len(label), avail)
+            text = Strip.join([before, Strip([tag]), after])
         return Strip.join([Strip([gutter]), text])
 
 
@@ -300,8 +462,13 @@ class InspectApp(App[None]):
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("m", "toggle_maximize", "Maximize"),
+        Binding("n", "toggle_tags", "Node names"),
         Binding("t", "toggle_theme", "Theme"),
         Binding("question_mark", "help", "Help"),
+        Binding("f6", "switch_pane", "Switch pane", show=False),
+        # emacs style: Ctrl+X, then O
+        Binding("ctrl+x", "chord", "Chord", show=False),
+        Binding("o", "chord_o", "Switch pane", show=False),
         Binding("right,e", "line_level(-1)", "Expand line", show=False),
         Binding("left,c", "line_level(1)", "Collapse line", show=False),
         Binding("shift+right,E", "global_level(-1)", "Expand all", show=False),
@@ -314,10 +481,18 @@ class InspectApp(App[None]):
     ]
 
     def __init__(
-        self, session: Session, rules: Optional[frozenset[str]] = None
+        self,
+        session: Session,
+        rules: Optional[frozenset[str]] = None,
+        node_mode: bool = True,
     ) -> None:
         super().__init__()
         self.session = session
+        # in node mode, the source pane moves between the nodes of the AST. We need to
+        # parse the source for that: if it fails we use the lines
+        self.node_tree: Optional[NodeTree] = None
+        if node_mode and session.source_ast is not None:
+            self.node_tree = NodeTree(session.source_ast)
         self.global_rules = rules if rules is not None else resolve_pretty_rules()
         # source line -> rules which replace the global ones for that line
         self.overrides: dict[int, frozenset[str]] = {}
@@ -333,7 +508,9 @@ class InspectApp(App[None]):
         with Horizontal():
             with Vertical(id="source-box", classes="box"):
                 yield PaneTitle(f"{name} · source", id="source-title")
-                yield CodePane(self.session.source_lines, id="source")
+                yield CodePane(
+                    self.session.source_lines, id="source", nav=self.node_tree
+                )
             with Vertical(id="redshift-box", classes="box"):
                 yield PaneTitle(f"{name} · {self.stage}", id="redshift-title")
                 yield CodePane(
@@ -341,6 +518,7 @@ class InspectApp(App[None]):
                     id="redshift",
                     highlight=not self.failed,
                     ansi=self.rendered.ansi,
+                    nav=self.rendered.tree if self.node_tree is not None else None,
                 )
         yield StatusBar()
 
@@ -372,6 +550,8 @@ class InspectApp(App[None]):
 
     def on_descendant_focus(self) -> None:
         self.update_titles()
+        # the status bar shows the mode of the focused pane
+        self.update_status()
 
     def on_mount(self) -> None:
         self.apply_palette()
@@ -381,7 +561,12 @@ class InspectApp(App[None]):
         self.sync_panes(self.source_pane)
 
     def on_code_pane_active_changed(self, event: CodePane.ActiveChanged) -> None:
-        self.sync_panes(event.pane)
+        if event.line_changed or event.pane.node is None:
+            self.sync_panes(event.pane)
+        else:
+            # only the node changed, inside the same line
+            self.sync_nodes(event.pane)
+            self.update_status()
 
     def sync_panes(self, origin: CodePane, rs_offset: int = 0) -> None:
         """
@@ -404,7 +589,39 @@ class InspectApp(App[None]):
             src.set_linked(set(), show_active=n is not None)
             if n is not None:
                 src.set_active(n - 1)
+        self.sync_nodes(origin)
         self.update_status()
+
+    def sync_nodes(self, origin: CodePane) -> None:
+        """
+        If `origin` is in node mode, highlight the nodes of the other pane which
+        correspond to its active node (the ones which have the same Loc). If there are
+        none, we keep the links between the lines.
+        """
+        src, rs = self.source_pane, self.redshift_pane
+        other = rs if origin is src else src
+        origin.set_node_links([])
+        other.set_node_links([])
+        node = origin.node
+        if node is None or src.nav is None or rs.nav is None:
+            return
+        found: list[AnyNode] = []
+        if origin is src:
+            assert isinstance(rs.nav, OutputTree) and isinstance(node, ast.Node)
+            found = list(rs.nav.find_by_loc(node.loc))
+        else:
+            assert isinstance(src.nav, NodeTree) and isinstance(node, OutNode)
+            for loc in [node.loc, *node.alts]:
+                match = src.nav.find_by_loc(loc)
+                if match is not None:
+                    found = [match]
+                    break
+        if not found:
+            return
+        spans = [other.nav.span(n) for n in found]
+        other.set_node_links(spans, found[0])
+        other.set_linked(set())
+        other.set_active(spans[0][0])
 
     # pretty rules
 
@@ -433,7 +650,15 @@ class InspectApp(App[None]):
             if n in self.overrides:
                 line += " (override)"
         where = f"line {n}" if n is not None else "line"
-        text = f"global: {level_name(self.global_rules)} │ {where}: {line} │ ? help"
+        text = f"global: {level_name(self.global_rules)} │ {where}: {line}"
+        pane = self.focused if isinstance(self.focused, CodePane) else None
+        if pane is not None and pane.nav is not None:
+            node = pane.node
+            mode = "line"
+            if node is not None:
+                mode = f"node {format_names(pane.nav.names(node))}"
+            text += f" │ mode: {mode}"
+        text += " │ ? help"
         self.query_one(StatusBar).set_text(text)
 
     def apply_rules(self) -> None:
@@ -447,6 +672,8 @@ class InspectApp(App[None]):
         offset = rs.active - old[0] if rs.active in old else 0
         self.rendered = self.session.render(self.global_rules, self.overrides)
         rs.set_lines(self.rendered.lines)
+        if rs.nav is not None:
+            rs.nav = self.rendered.tree
         src.set_marks({n - 1 for n in self.overrides})
         rs.set_marks(
             {i for i, n in enumerate(self.rendered.src_lines) if n in self.overrides}
@@ -529,6 +756,32 @@ class InspectApp(App[None]):
                 self.apply_rules()
 
         self.push_screen(RuleChecklist(title, rules), done)
+
+    def action_switch_pane(self) -> None:
+        self.screen.focus_next()
+        pane = self.focused
+        if isinstance(pane, CodePane):
+            pane.adopt_link()
+        self.update_status()
+
+    def action_toggle_tags(self) -> None:
+        for pane in (self.source_pane, self.redshift_pane):
+            pane.show_tags = not pane.show_tags
+            pane.refresh()
+
+    chord = False
+
+    def action_chord(self) -> None:
+        self.chord = True
+        self.set_timer(2, self.end_chord)
+
+    def end_chord(self) -> None:
+        self.chord = False
+
+    def action_chord_o(self) -> None:
+        if self.chord:
+            self.chord = False
+            self.action_switch_pane()
 
     def action_help(self) -> None:
         self.push_screen(HelpScreen())

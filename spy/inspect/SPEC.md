@@ -34,9 +34,9 @@ intermediate representations produced by the SPy compiler.
 
 - The user can focus either pane and navigate inside.
 
-- Navigation is line-based: The other pane updates accordingly, trying to "follow" the
-  navigation so that at each time they show corresponding parts.  If a line is too long,
-  the user can scroll left/right.
+- Navigation is line-based (and node-based, see "Node mode"): The other pane updates
+  accordingly, trying to "follow" the navigation so that at each time they show
+  corresponding parts.  If a line is too long, the user can scroll left/right.
 
 - There should be some visual indication linking the the active line of a pane to the
   corresponding lines of the other pane. Keep in mind that there could be 1-to-many
@@ -54,23 +54,83 @@ intermediate representations produced by the SPy compiler.
   number and pretty level of the active source line, e.g. `global: P5 │ line 3: P4
   (override) │ ? help`. A set of rules which is not one of `-P0` ... `-P5` is shown as
   `custom`. If the active line has no redshifted code (e.g. a blank line), no level is
-  shown for it.
+  shown for it. It also shows the mode of the focused pane: `mode: line`, or
+  `mode: node <name>` with the name of its active node, e.g. `mode: node
+  StmtExpr(Call(...))`. A pane which has no nodes (see "Node mode") shows no mode.
 
 - `?` opens a help window which lists the keybindings and the pretty levels. It is
   closed by `?`, `Esc` or `q`. While a window (help or rule checklist) is open, the
   other keys do not act on the panes.
 
-- PLANNED: node-based navigation: in each moment there is an active node: the user can
-  go to the next/prev statement, next/prev sub-expression, etc.
-
 - PLANNED: parse, astcompile and support for `--format ast`
+
+### Node mode
+
+- A node is a statement or an expression. In the source pane the nodes are the ones
+  of the program as it was written. In the redshift pane they are the statements and
+  expressions as they are printed, which includes the ones which the compiler
+  generated (e.g. the `while` which a `for` is lowered to).
+
+- Each pane is either in line mode or in node mode. The tool starts in line mode: the
+  whole active line is highlighted, and `Up` / `Down` move by line.
+
+- `Tab` in line mode enters the node mode: the active node is the first node which
+  starts on the active line. If no node starts there (e.g. a blank line) it is the first
+  node after the line. `Shift+Tab` does the same with the last node which starts on
+  the line, or with the last node before it.
+
+- In node mode `Tab` / `Shift+Tab` select the next / previous node in document order:
+  a node comes before the nodes inside it, and its sub-expressions come in the order of
+  the text. They go through statements and sub-expressions alike. At the first / last
+  node they do nothing. The active line is the line where the active node starts.
+
+- `Up`, `Down`, `PgUp`, `PgDn`, `Home` and `End` in node mode go back to the line mode
+  and move as they do there, starting from the line of the active node.
+
+- In node mode only the active node is highlighted, not the whole line. A node which
+  spans many lines is highlighted on its first line, up to the end of it.
+
+- The nodes of the other pane which correspond to the active node have a secondary
+  highlight. Two nodes correspond if they come from the same location of the source:
+  e.g. the statement `x = 1` and the lowered `x$0: i32 = 1`, or a `for` and the `while`
+  which it is lowered to. If there are many corresponding nodes, all are highlighted.
+  The other pane follows the active line, as in line mode. If the active node has no
+  corresponding node in the other pane (e.g. the target `x` of `x = 1`, or a statement
+  which was removed by the compiler) nothing is highlighted there, and the lines are
+  linked as in line mode.
+
+- Nodes which are printed in exactly the same place are one node: e.g. a statement
+  `print(x)` and the call it consists of, or the surface form of an operator and the
+  operator itself. The internal wrappers which the compiler uses to remember the
+  surface syntax of a lowered node (`DesugaredExpr`, `DesugaredStmt`) and the placeholder
+  of a missing type annotation (`Auto`) are never shown as nodes or in names.
+
+- The name of the active node is displayed as a label after the end of its line, in
+  both panes: the active node in the focused pane, and the corresponding node in the
+  other one. The name is the class of the node followed by `(...)`, e.g. `Call(...)`. If
+  more nodes are the same node (see above) the names are nested from the outermost to
+  the innermost, e.g. `StmtExpr(Call(...))`. The label has its own color, different
+  from all the highlights. If the line is too long to leave room for it, the label is
+  drawn at the right edge of the pane, over the end of the line. `n` shows or hides
+  the labels of both panes. The status bar always shows the name of the active node of
+  the focused pane, whether the labels are visible or not.
+
+- When the focus moves to the other pane in node mode, the node which was
+  highlighted there becomes the active one.
+
+- The commands which work on "the active line" (expand / collapse, the rule checklist,
+  removing an override) act on the line where the active node starts. After a change of
+  the rules the redshift pane goes back to the line mode, because its nodes are new. The
+  source pane keeps its active node.
 
 ### Keybindings
 
 - `Up` / `Down` (also `k` / `j`): move the active line of the focused pane.
   `PgUp` / `PgDn` and `Home` / `End` move faster.
 - `Ctrl+Left` / `Ctrl+Right` (also `,` / `.`): scroll the focused pane horizontally.
-- `Tab`: switch the focused pane.
+- `F6` (also `Ctrl+X` followed by `O`, as in Emacs): switch the focused pane.
+- `Tab` / `Shift+Tab`: enter the node mode, and select the next / previous node, see
+  "Node mode". `Up` / `Down`, in node mode, go back to the line mode.
 - `m`: maximize the focused pane, or restore the two-pane layout.
 - `Right` / `Left` (also `e` / `c`): expand / collapse the active line, see
   "Redshift pane".
@@ -80,11 +140,12 @@ intermediate representations produced by the SPy compiler.
 - `p` / `P`: open the checklist of the pretty rules, for the active line / for the
   whole module.
 - `r`: remove the override of the active line. `R`: remove all the overrides.
+- `n`: show / hide the names of the active nodes, see "Node mode".
 - `t`: toggle between the dark and the light color theme.
 - `?`: show the help. `q`: quit.
 - Ctrl and Shift are used only together with the arrows: plain arrows act on the
   active line, Shift acts on the whole module, Ctrl moves the view and changes
-  nothing.
+  nothing. The exceptions are `Shift+Tab` and `Ctrl+X O`.
 
 ### Source code pane
 
@@ -156,8 +217,7 @@ intermediate representations produced by the SPy compiler.
   at levels 2, 3 and 4, so one step goes through all of them. If no step changes it,
   nothing happens.
 
-- PLANNED: the user can change pretty rules PER NODE, once we implement node-based
-  navigation
+- PLANNED: the user can change pretty rules PER NODE (see "Node mode")
 
 
 ## Features

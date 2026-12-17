@@ -45,6 +45,12 @@ class Palette:
     active_focused: str
     active_unfocused: str
     linked: str
+    # the active node (a statement or an expression) inside the active line
+    active_node: str
+    # the inline label with the name of the active node: its color is not the one of
+    # a highlight, so that it is clear that it is not part of the code
+    tag_bg: str
+    tag_fg: str
     bg_title: str
     fg_title: str
     # the title of the focused pane
@@ -95,6 +101,9 @@ DARK = Palette(
     active_focused="#34517f",
     active_unfocused="#1f4068",
     linked="#1c2d4a",
+    active_node="#4a6ea9",
+    tag_bg="#8957e5",
+    tag_fg="#ffffff",
     bg_title="#161b22",
     fg_title="#8b949e",
     bg_title_focused="#1f6feb",
@@ -117,6 +126,9 @@ LIGHT = Palette(
     active_focused="#9cbfe8",
     active_unfocused="#b6d4fe",
     linked="#dbe9fb",
+    active_node="#6a9bd6",
+    tag_bg="#8250df",
+    tag_fg="#ffffff",
     bg_title="#f6f8fa",
     fg_title="#57606a",
     bg_title_focused="#0969da",
