@@ -24,6 +24,17 @@ loadModule = run_js("""
     loadModule
 """)
 
+# Pyodide converts every integral JS Number into a python int. This includes -0,
+# which loses the sign. Since exports never return strings, we can return a
+# string for this.
+NEG_ZERO = "-0"
+callExport = run_js("""
+    (f, ...args) => {
+        const res = f(...args);
+        return Object.is(res, -0) ? "-0" : res;
+    }
+""")
+
 
 class LLWasmModule(LLWasmModuleBase):
     def __init__(
@@ -123,7 +134,10 @@ class LLWasmInstance(LLWasmInstanceBase):
 
     def call(self, name: str, *args: Any) -> Any:
         func = self.get_export(name)
-        return func(*args)
+        res = callExport(func, *args)
+        if isinstance(res, str) and res == NEG_ZERO:
+            return -0.0
+        return res
 
 
 class LLWasmMemory(LLWasmMemoryBase):
