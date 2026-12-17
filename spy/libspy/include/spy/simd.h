@@ -33,6 +33,22 @@
 // number of lanes of a vector
 #define _SPY_SIMD_LANES(v) ((int)(sizeof(v) / sizeof((v)[0])))
 
+/*
+ * Per-lane loop over a scalar function of the lane type: `F32` for float lanes,
+ * `F64` for double lanes. Used by the gcc fallbacks of the elementwise functions
+ * (with the compiler builtins) and by the lanewise functions (with libm).
+ * Note: without -fno-math-errno, gcc may keep a call to libm for sqrt.
+ */
+#define _SPY_SIMD_LANEWISE1(x, F32, F64)                                       \
+    ({                                                                         \
+        __typeof__(x) _spy_x = (x);                                            \
+        __typeof__(x) _spy_r = _spy_x;                                         \
+        for (int _spy_i = 0; _spy_i < _SPY_SIMD_LANES(_spy_x); _spy_i++)       \
+            _spy_r[_spy_i] =                                                   \
+                _Generic((_spy_x)[0], float: F32, double: F64)(_spy_x[_spy_i]);\
+        _spy_r;                                                                \
+    })
+
 #if defined(__clang__) && !defined(SPY_SIMD_NO_BUILTINS)
 
 #define spy_simd_min(a, b) __builtin_elementwise_min((a), (b))
@@ -101,18 +117,6 @@
         (__typeof__(_spy_x))((_spy_M)_spy_x & ~_spy_sign);                     \
     })
 
-// per-lane loop over the scalar builtin of the lane type (float or double).
-// Note: without -fno-math-errno, gcc may keep a call to libm for sqrt.
-#define _SPY_SIMD_LANEWISE1(x, F32, F64)                                       \
-    ({                                                                         \
-        __typeof__(x) _spy_x = (x);                                            \
-        __typeof__(x) _spy_r = _spy_x;                                         \
-        for (int _spy_i = 0; _spy_i < _SPY_SIMD_LANES(_spy_x); _spy_i++)       \
-            _spy_r[_spy_i] =                                                   \
-                _Generic((_spy_x)[0], float: F32, double: F64)(_spy_x[_spy_i]);\
-        _spy_r;                                                                \
-    })
-
 #define spy_simd_sqrt(x) _SPY_SIMD_LANEWISE1(x, __builtin_sqrtf, __builtin_sqrt)
 #define spy_simd_floor(x) _SPY_SIMD_LANEWISE1(x, __builtin_floorf, __builtin_floor)
 #define spy_simd_ceil(x) _SPY_SIMD_LANEWISE1(x, __builtin_ceilf, __builtin_ceil)
@@ -124,7 +128,27 @@
 
 /*
  * Lanewise functions: a loop calling the scalar libm function on every lane.
- *
+ */
+
+/*
+ * Unary lanewise functions: spy_simd_lanewise_<fn>(x), x a vector of float or
+ * double. They call libm's `<fn>f` / `<fn>` on every lane, with C semantics: no
+ * exception, NaN for a domain error (sin(inf), asin(2), log(-1)), -inf for
+ * log(0), and the sign of zero is kept for sin/tan/asin/atan.
+ * The f32 results are those of the C `<fn>f` of the platform: they are not
+ * correctly rounded, and are not always equal to the f64 result rounded to f32.
+ */
+#define spy_simd_lanewise_sin(x) _SPY_SIMD_LANEWISE1(x, sinf, sin)
+#define spy_simd_lanewise_cos(x) _SPY_SIMD_LANEWISE1(x, cosf, cos)
+#define spy_simd_lanewise_tan(x) _SPY_SIMD_LANEWISE1(x, tanf, tan)
+#define spy_simd_lanewise_asin(x) _SPY_SIMD_LANEWISE1(x, asinf, asin)
+#define spy_simd_lanewise_acos(x) _SPY_SIMD_LANEWISE1(x, acosf, acos)
+#define spy_simd_lanewise_atan(x) _SPY_SIMD_LANEWISE1(x, atanf, atan)
+#define spy_simd_lanewise_exp(x) _SPY_SIMD_LANEWISE1(x, expf, exp)
+#define spy_simd_lanewise_log(x) _SPY_SIMD_LANEWISE1(x, logf, log)
+#define spy_simd_lanewise_log10(x) _SPY_SIMD_LANEWISE1(x, log10f, log10)
+
+/*
  * spy_simd_lanewise_ldexp(x, e): x is a vector of float or double, e a vector
  * of ints with the same lane width (int32_t for float, int64_t for double).
  * libm takes an `int`, so the exponents are clamped first: for |e| >= 100000

@@ -101,7 +101,7 @@ class TestNative(CompilerTest):
     def test_simd_lanewise(self):
         # simd.lanewise: a loop over the scalar libm function, with any C compiler
         src = """
-        from _simd import SIMD, ldexp
+        from _simd import SIMD, ldexp, sin, log
 
         def main() -> None:
             x = SIMD[f64, 2](1.5, -3.0)
@@ -110,7 +110,12 @@ class TestNative(CompilerTest):
             print(r[0], r[1])
             y = ldexp(SIMD[f32, 2].splat(1.0), SIMD[i32, 2](10, 200))
             print(y[0], y[1])
+            big = ldexp(SIMD[f64, 2].splat(1.0), SIMD[i64, 2].splat(5000))
+            s = sin(SIMD[f64, 2](0.0, big[0]))
+            print(s[0], s[1])
+            l = log(SIMD[f32, 2](1.0, 0.0))
+            print(l[0], l[1])
         """
         exe = self.compile(src)
         out = exe.run()
-        assert out.splitlines() == ["24.0 -1.5", "1024.0 inf"]
+        assert out.splitlines() == ["24.0 -1.5", "1024.0 inf", "0.0 nan", "0.0 -inf"]

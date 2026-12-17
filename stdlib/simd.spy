@@ -1,4 +1,4 @@
-from _simd import SIMD, min, max, abs, sqrt, floor, ceil, trunc, round, ldexp
+from _simd import SIMD, min, max, abs, sqrt, floor, ceil, trunc, round, ldexp, sin, cos, tan, asin, acos, atan, exp, log, log10
 from operator import OpSpec
 from unsafe import ptr_to_addr, sizeof
 

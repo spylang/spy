@@ -30,6 +30,9 @@ f32 sqrt 2 nan 1.41421 0
 f32 ldexp 8 -1 0 inf
 f64 ldexp inf -0
 f64 ldexp 0 -0
+f32 sin 0 -0 nan nan
+f64 log -inf nan
+f32 exp inf 0 1 0
 """
 
 CONFIGS = {

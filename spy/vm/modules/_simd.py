@@ -1085,3 +1085,83 @@ def w_ldexp(vm: "SPyVM", wam_x: W_MetaArg, wam_e: W_MetaArg) -> W_OpSpec:
         return W_Simd(w_xt, lanes_w)
 
     return W_OpSpec(w_ldexp_impl)
+
+
+# ===== lanewise functions: sin, cos, tan, ... =====
+#
+# Same irtag as ldexp (`simd.lanewise`): in C, a loop over libm's `sinf`/`sin`...
+# The edge cases mirror C, not Python: no exception, NaN for a domain error
+# (`sin(inf)`, `asin(2)`, `log(-1)`), `-inf` for `log(0)`, `inf` on overflow.
+# This differs on purpose from the scalar `math` functions, see simd.h.
+
+
+def _c_libm(fn: Any, *, at_zero: float | None = None) -> Any:
+    """
+    Wrap a function of Python's `math` into the C one: Python raises ValueError
+    (domain error) or OverflowError where C returns NaN or inf.
+    """
+
+    def impl(x: float) -> float:
+        if at_zero is not None and x == 0.0:  # also -0.0
+            return at_zero
+        try:
+            return fn(x)  # type: ignore[no-any-return]
+        except ValueError:
+            return math.nan
+        except OverflowError:
+            return math.inf
+
+    return impl
+
+
+# fn -> implementation on f64 lanes. The f32 lanes call libspy's `spy_math$f32_<fn>`
+_LANEWISE_UNARY: dict[str, Any] = {
+    "sin": _c_libm(math.sin),
+    "cos": _c_libm(math.cos),
+    "tan": _c_libm(math.tan),
+    "asin": _c_libm(math.asin),
+    "acos": _c_libm(math.acos),
+    "atan": _c_libm(math.atan),
+    "exp": _c_libm(math.exp),
+    "log": _c_libm(math.log, at_zero=-math.inf),
+    "log10": _c_libm(math.log10, at_zero=-math.inf),
+}
+
+
+def _simd_lanewise_unary_meta(vm: "SPyVM", fname: str, wam_x: W_MetaArg) -> W_OpSpec:
+    w_xt = wam_x.w_static_T
+    if not (isinstance(w_xt, W_SimdType) and w_xt.w_dtype in SIMD_FLOAT_DTYPES):
+        got = f"`{w_xt.fqn.human_name(vm)}`"
+        raise _elementwise_error(vm, fname, "float", [wam_x], got, wam_x.loc)
+
+    lane_ctor: Any = w_xt.w_dtype.pyclass
+    is_f32 = w_xt.w_dtype is B.w_f32
+    f64_fn = _LANEWISE_UNARY[fname]
+    irtag = IRTag("simd.lanewise", fn=fname)
+    X_T = Annotated[W_Simd, w_xt]
+
+    @vm.register_builtin_func(w_xt.fqn, f"lanewise_{fname}", irtag=irtag)
+    def w_impl(vm: "SPyVM", w_x: X_T) -> X_T:
+        if is_f32:
+            # Not "f64 then round to f32": `sinf` and co are not correctly
+            # rounded, so that could differ from C by an ulp. We call the very
+            # same C function.
+            c_name = f"spy_math$f32_{fname}"
+            lanes_w = [lane_ctor(vm.ll.call(c_name, x.value)) for x in w_x.lanes_w]
+        else:
+            lanes_w = [lane_ctor(f64_fn(float(x.value))) for x in w_x.lanes_w]
+        return W_Simd(w_xt, lanes_w)
+
+    return W_OpSpec(w_impl)
+
+
+def _make_lanewise_unary(fname: str) -> None:
+    def w_func(vm: "SPyVM", wam_x: W_MetaArg) -> W_OpSpec:
+        return _simd_lanewise_unary_meta(vm, fname, wam_x)
+
+    w_func.__name__ = f"w_{fname}"
+    SIMD.builtin_func(color="blue", kind="metafunc")(w_func)
+
+
+for _fname in _LANEWISE_UNARY:
+    _make_lanewise_unary(_fname)

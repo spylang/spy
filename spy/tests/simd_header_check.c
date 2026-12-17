@@ -42,5 +42,12 @@ int main(void){
   printf("f64 ldexp %g %g\n",dr[0],dr[1]);
   i64x2 de2={-4611686018427387904LL,1}; f64x2 dr2=spy_simd_lanewise_ldexp(dx,de2);
   printf("f64 ldexp %g %g\n",dr2[0],dr2[1]);
+  // unary lanewise: C semantics for the special values, for f32 and f64
+  f32x4 ux={0.0f,-0.0f,INFINITY,NAN}; f32x4 us=spy_simd_lanewise_sin(ux);
+  printf("f32 sin %g %g %g %g\n",us[0],us[1],us[2],us[3]);
+  f64x2 lg={0.0,-1.0}; f64x2 lgr=spy_simd_lanewise_log(lg);
+  printf("f64 log %g %g\n",lgr[0],lgr[1]);
+  f32x4 ex={1000,-1000,0,-INFINITY}; f32x4 exr=spy_simd_lanewise_exp(ex);
+  printf("f32 exp %g %g %g %g\n",exr[0],exr[1],exr[2],exr[3]);
   return 0;
 }

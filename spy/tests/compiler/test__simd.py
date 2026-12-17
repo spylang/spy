@@ -1,3 +1,8 @@
+import math
+from typing import Any, Callable
+
+import pytest
+
 from spy.errors import SPyError
 from spy.tests.support import CompilerTest, expect_errors, only_interp
 
@@ -1153,4 +1158,120 @@ class TestSIMD(CompilerTest):
             msg,
             "expected `SIMD[i32, 2]` for the exponents, got `SIMD[i32, 4]`",
             "SIMD[i32, 4].splat(1)",
+        )
+
+    def test_lanewise_unary(self):
+        src = """
+        from _simd import SIMD, sin, cos, tan, asin, acos, atan, exp, log, log10
+
+        def values[T](x: T) -> tuple[T, T, T, T, T, T, T, T, T]:
+            v = SIMD[T, 2].splat(x)
+            return (
+                sin(v)[0], cos(v)[0], tan(v)[0], asin(v)[0], acos(v)[0],
+                atan(v)[0], exp(v)[0], log(v)[0], log10(v)[0],
+            )
+
+        # the lanes are independent
+        def lanes[T](x: T, y: T) -> tuple[T, T]:
+            v = sin(SIMD[T, 2](x, y))
+            return v[0], v[1]
+
+        def trig_edge[T](x: T) -> tuple[T, T, T]:
+            v = SIMD[T, 2].splat(x)
+            return sin(v)[0], cos(v)[1], tan(v)[0]
+
+        def other_edge[T](x: T) -> tuple[T, T, T, T, T, T]:
+            v = SIMD[T, 2].splat(x)
+            return (
+                asin(v)[0], acos(v)[0], atan(v)[1], exp(v)[0], log(v)[0], log10(v)[1]
+            )
+
+        values_f32 = values[f32]
+        values_f64 = values[f64]
+        lanes_f32 = lanes[f32]
+        lanes_f64 = lanes[f64]
+        trig_f32 = trig_edge[f32]
+        trig_f64 = trig_edge[f64]
+        other_f32 = other_edge[f32]
+        other_f64 = other_edge[f64]
+        """
+        mod = self.compile(src)
+        inf, nan = math.inf, math.nan
+        fns: list[Callable[[float], float]] = [
+            math.sin, math.cos, math.tan, math.asin, math.acos,
+            math.atan, math.exp, math.log, math.log10,
+        ]  # fmt: skip
+
+        # Ordinary values: approximate comparisons. `sinf` and co are not
+        # correctly rounded and differ between libms, so f32 results cannot be
+        # compared exactly with anything but the same libm.
+        for f, rel in ((mod.values_f32, 1e-6), (mod.values_f64, 1e-14)):
+            got = [float(g) for g in f(0.5)]
+            assert got == pytest.approx([fn(0.5) for fn in fns], rel=rel)
+        assert [float(g) for g in mod.lanes_f64(0.5, 2.0)] == pytest.approx(
+            (math.sin(0.5), math.sin(2.0)), rel=1e-14
+        )
+        assert [float(g) for g in mod.lanes_f32(0.5, 2.0)] == pytest.approx(
+            (math.sin(0.5), math.sin(2.0)), rel=1e-6
+        )
+
+        # Special values are exact and mirror C, not Python: no exception, and
+        # the sign of zero is kept
+        def check(got: Any, expected: Any) -> None:
+            assert len(got) == len(expected)
+            for g, e in zip(got, expected):
+                g = float(g)
+                if e == "nan":
+                    assert g != g, (got, expected)
+                else:
+                    assert str(g) == str(float(e)), (got, expected)
+
+        for trig in (mod.trig_f32, mod.trig_f64):
+            check(trig(inf), ["nan", "nan", "nan"])  # Python raises ValueError
+            check(trig(-inf), ["nan", "nan", "nan"])
+            check(trig(nan), ["nan", "nan", "nan"])
+            check(trig(0.0), [0.0, 1.0, 0.0])
+            check(trig(-0.0), [-0.0, 1.0, -0.0])
+
+        # asin, acos, atan, exp, log, log10
+        for other in (mod.other_f32, mod.other_f64):
+            check(other(2.0)[:2], ["nan", "nan"])
+            check(other(-1.0)[4:], ["nan", "nan"])
+            check(other(0.0)[3:], [1.0, -inf, -inf])  # Python raises for log(0)
+            check([other(0.0)[0], other(0.0)[2]], [0.0, 0.0])
+            check([other(-0.0)[0], other(-0.0)[2]], [-0.0, -0.0])
+            check(other(-0.0)[4:], [-inf, -inf])
+            check(other(inf)[3:], [inf, inf, inf])
+            check(other(-inf)[3:4], [0.0])
+            check(other(1000.0)[3:4], [inf])  # Python raises OverflowError
+            check(other(-1000.0)[3:4], [0.0])
+            assert float(other(inf)[2]) == pytest.approx(math.pi / 2, rel=1e-6)
+
+    @only_interp
+    def test_lanewise_unary_rejections(self):
+        src = """
+        from _simd import SIMD, sin, log
+
+        def int_vector() -> None:
+            sin(SIMD[i32, 2].splat(1))
+
+        def not_simd() -> None:
+            log(1.0)
+        """
+
+        def check_error(funcname: str, msg: str, got: str, extract: str) -> None:
+            errors = expect_errors(msg, (got, extract))
+            self.compile_raises(src, funcname, errors)
+
+        check_error(
+            "int_vector",
+            "invalid argument for `simd.sin`",
+            "expected a SIMD vector of floats, got `SIMD[i32, 2]`",
+            "SIMD[i32, 2].splat(1)",
+        )
+        check_error(
+            "not_simd",
+            "invalid argument for `simd.log`",
+            "expected a SIMD vector of floats, got `f64`",
+            "1.0",
         )
