@@ -132,15 +132,16 @@ intermediate representations produced by the SPy compiler.
 - `Tab` / `Shift+Tab`: enter the node mode, and select the next / previous node, see
   "Node mode". `Up` / `Down`, in node mode, go back to the line mode.
 - `m`: maximize the focused pane, or restore the two-pane layout.
-- `Right` / `Left` (also `e` / `c`): expand / collapse the active line, see
+- `Right` / `Left` (also `d` / `u`, for down / up the pretty levels): expand / collapse the active line, see
   "Redshift pane".
-- `Shift+Right` / `Shift+Left` (also `E` / `C`): expand / collapse the whole module.
+- `Shift+Right` / `Shift+Left` (also `D` / `U`): expand / collapse the whole module.
 - `0` to `5`: set the global pretty level, like `-P<N>`. There is one key for each level
   of `--pretty`, so the range follows the compiler.
 - `p` / `P`: open the checklist of the pretty rules, for the active line / for the
   whole module.
 - `r`: remove the override of the active line. `R`: remove all the overrides.
 - `n`: show / hide the names of the active nodes, see "Node mode".
+- `c`: show / hide the blue / red colors of the source pane.
 - `t`: toggle between the dark and the light color theme.
 - `?`: show the help. `q`: quit.
 - Ctrl and Shift are used only together with the arrows: plain arrows act on the
@@ -156,7 +157,13 @@ intermediate representations produced by the SPy compiler.
 - Both panes use the same color theme, based on GitHub's. The theme is dark by
   default, and the user can toggle it to the light one.
 
-- PLANNED: the user can toggle colorization (as in `spy colorize`)
+- The source pane can show the colors of `spy colorize`: the code which is evaluated at
+  compile time ("blue") and the code which is evaluated at run time ("red") have the same
+  colored background, with black text, which `spy colorize` uses, in both themes. They
+  replace the syntax colors of that code. They are on by default, and `c` toggles them.
+  The highlight of the active line is visible around them, and the highlight of a node
+  wins on its own span. If the compilation failed there is no color information: `c` does
+  nothing. The help window explains what the colors mean.
 
 - PLANNED: search, and filter by function/class/fqn/etc.
 

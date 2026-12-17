@@ -37,8 +37,8 @@ KEYBINDINGS = [
     ("Up / Down", "(in node mode) go back to the line mode"),
     ("m", "maximize / restore the focused pane"),
     ("Pretty rules", None),
-    ("Right / Left, e / c", "expand / collapse the active line"),
-    ("Shift+Right / Shift+Left, E / C", "expand / collapse the whole module"),
+    ("Right / Left, d / u", "expand / collapse the active line"),
+    ("Shift+Right / Shift+Left, D / U", "expand / collapse the whole module"),
     (f"0 .. {n_levels() - 1}", "set the global level, like -P<N>"),
     ("p / P", "choose the rules of the active line / of the module"),
     ("r / R", "remove the override of the active line / of all the lines"),
@@ -48,6 +48,7 @@ KEYBINDINGS = [
     ("Enter / Esc", "apply / cancel"),
     ("Other", None),
     ("n", "show / hide the node names after the active line"),
+    ("c", "show / hide the blue / red colors of the source pane"),
     ("t", "toggle the dark / light theme"),
     ("?", "show / hide this help"),
     ("q", "quit"),
@@ -69,6 +70,10 @@ def help_text() -> str:
             lines.append(f"  P{n:<4}{' '.join(rules)}")
     lines.append("")
     lines.append("A ● in the gutter marks a line which has its own rules.")
+    lines.append(
+        "Colors of the source pane: blue = known at compile time (redshift), "
+        "red = evaluated at run time."
+    )
     return "\n".join(lines).strip("\n")
 
 

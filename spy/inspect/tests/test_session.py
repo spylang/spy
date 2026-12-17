@@ -303,3 +303,28 @@ class TestSession:
     def test_no_nodes_for_errors(self, tmpdir: py.path.local) -> None:
         session = self.compile(tmpdir, 'def main() -> None:\n    x: i32 = "a"\n')
         assert session.render().tree is None
+
+    def test_colors(self, tmpdir: py.path.local) -> None:
+        src = """
+        @blue
+        def get_T():
+            return i32
+
+        def main() -> None:
+            T = get_T()
+            x: T = 1
+        """
+        session = self.compile(tmpdir, src)
+        assert session.colors is not None
+        # the same information of `spy colorize`: line -> [(first:last column, color)]
+        assert ("4:14", "blue") in session.colors[7]
+        assert all(
+            color in ("blue", "red")
+            for spans in session.colors.values()
+            for _, color in spans
+        )
+        assert 1 not in session.colors  # the blank line
+
+    def test_no_colors_on_errors(self, tmpdir: py.path.local) -> None:
+        session = self.compile(tmpdir, 'def main() -> None:\n    x: i32 = "a"\n')
+        assert session.colors is None

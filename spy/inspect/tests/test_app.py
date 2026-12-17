@@ -10,6 +10,7 @@ from textual.pilot import Pilot
 from spy import ast
 from spy.backend.spy import resolve_pretty_rules
 from spy.inspect.app import GUTTER, MARK, CodePane, InspectApp, PaneTitle, StatusBar
+from spy.inspect.colors import COLORIZE_BG, COLORIZE_FG
 from spy.inspect.dialogs import HelpScreen, RuleChecklist, help_text
 from spy.inspect.nodes import OutNode
 from spy.inspect.palette import DARK, LIGHT, Palette, contrast
@@ -57,6 +58,16 @@ def f(a: i32) -> i32:
 
 def main() -> None:
     f(1 + 2)
+"""
+
+COLORED = """
+@blue
+def get_T():
+    return i32
+
+def main() -> None:
+    T = get_T()
+    x: T = 1
 """
 
 ALL = resolve_pretty_rules()
@@ -345,9 +356,9 @@ class TestApp:
             assert app.global_rules == ALL
             assert rs.lines == base
             # the letters work as well
-            await press(pilot, "E", "E")
+            await press(pilot, "D", "D")
             assert level_name(app.global_rules) == "P3"
-            await press(pilot, "C")
+            await press(pilot, "U")
             assert level_name(app.global_rules) == "P4"
 
             # one line, from the source pane
@@ -367,9 +378,9 @@ class TestApp:
             await press(pilot, "left")
             assert app.overrides == {}  # equal to the global rules: not an override
             assert rs.lines == base
-            await press(pilot, "e", "e")
+            await press(pilot, "d", "d")
             assert level_name(app.overrides[3]) == "P3"
-            await press(pilot, "c")
+            await press(pilot, "u")
             assert level_name(app.overrides[3]) == "P4"
 
             # one line, from the redshift pane
@@ -467,7 +478,7 @@ class TestApp:
             assert "F6" in text and "Tab" in text and "node names" in text
             assert "P2" in text and "fqn" in text
             # the other keys do not act on the panes
-            await press(pilot, "E", "t", "m", "down")
+            await press(pilot, "D", "t", "m", "down")
             assert app.global_rules == ALL
             assert app.palette is DARK
             assert app.source_pane.active == 0
@@ -692,6 +703,8 @@ class TestApp:
         app = self.make_app(tmpdir, src)
         async with app.run_test() as pilot:
             pane, rs = self.panes(app)
+            # the colors of `spy colorize` replace the syntax colors
+            await press(pilot, "c")
             string = Style.parse(DARK.string).color
             assert self.fg_of(pane, 2, "first") == string
             assert self.fg_of(pane, 2, "# not") == string
@@ -985,6 +998,72 @@ class TestApp:
             await press(pilot, "tab", "shift+tab")
             assert app.focused is src
             assert src.node is None and src.active == 0
+
+    @pytest.mark.asyncio
+    async def test_colorize(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, COLORED)
+        async with app.run_test(size=(100, 20)) as pilot:
+            src, rs = self.panes(app)
+            blue = Style.parse(COLORIZE_BG["blue"]).color
+            plain = Style.parse(DARK.bg).color
+            # `T = get_T()` is blue: the colors are on by default
+            assert src.lines[6] == "    T = get_T()"
+            colors = self.bg_columns(src, 6)
+            assert {colors[GUTTER + c] for c in range(4, 15)} == {blue}
+            assert {colors[GUTTER + c] for c in (0, 3, 15)} == {plain}
+            # like `spy colorize`: black text on the colored background, in both themes
+            black = Style.parse(COLORIZE_FG).color
+            assert self.fg_of(src, 6, "get_T") == black
+            assert self.fg_of(src, 6, "T") == black
+            # the redshift pane has no colors
+            assert set(self.bg_columns(rs, 1).values()) == {plain}
+
+            # the highlight of the active line is under the colored code
+            await press(pilot, "down", "down", "down", "down", "down", "down", "down")
+            assert src.active == 7
+            await press(pilot, "up")
+            assert src.active == 6
+            colors = self.bg_columns(src, 6)
+            assert colors[GUTTER + 10] == blue
+            assert colors[GUTTER + 1] == Style.parse(DARK.active_focused).color
+
+            # the highlight of a node wins on its own span
+            await press(pilot, "tab")
+            assert self.node_text(src) == "T = get_T()"
+            colors = self.bg_columns(src, 6)
+            assert colors[GUTTER + 10] == Style.parse(DARK.active_node).color
+            # and it has the syntax colors again: black would be unreadable on it
+            assert self.fg_of(src, 6, "get_T") == Style.parse(DARK.fg).color
+            assert self.fg_of(src, 6, "T") == Style.parse(DARK.fg).color
+            # outside of the node the colors of `spy colorize` are still there
+            # `c` hides them, and shows them again
+            await press(pilot, "up", "up", "up")
+            await press(pilot, "c")
+            assert set(self.bg_columns(src, 6).values()) == {plain}
+            await press(pilot, "c")
+            assert blue in set(self.bg_columns(src, 6).values())
+
+            # they are the same in the light theme
+            await press(pilot, "t")
+            assert blue in set(self.bg_columns(src, 6).values())
+            assert self.fg_of(src, 6, "get_T") == black
+
+            # the help explains them
+            await press(pilot, "question_mark")
+            text = cast(HelpScreen, app.screen).text
+            assert "blue" in text and "red" in text and "compile time" in text
+
+    @pytest.mark.asyncio
+    async def test_colorize_without_colors(self, tmpdir: py.path.local) -> None:
+        # when the compilation fails there are no colors, and `b` does nothing
+        app = self.make_app(tmpdir, ERR)
+        async with app.run_test() as pilot:
+            src, rs = self.panes(app)
+            assert src.color_spans is None
+            before = [self.bg_columns(src, y) for y in range(len(src.lines))]
+            await press(pilot, "c")
+            assert [self.bg_columns(src, y) for y in range(len(src.lines))] == before
+            assert app.is_running
 
     def test_line_highlights_are_visible(self) -> None:
         for p in (DARK, LIGHT):

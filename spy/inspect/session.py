@@ -13,6 +13,7 @@ from spy.inspect.backend import MappingBackend
 from spy.inspect.errors import format_error
 from spy.inspect.nodes import OutputTree
 from spy.parser import Parser
+from spy.util import colors_coordinates
 from spy.vm.vm import SPyVM
 
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
@@ -72,6 +73,9 @@ class Session:
         self.modname = modname
         self.filename = filename
         self.failure = failure
+        # the colors of `spy colorize`: line -> [("first:last", color)]. It is None if
+        # we don't have them, because the compilation failed
+        self.colors: Optional[dict[int, list[tuple[str, str]]]] = None
         self.source_lines = open(filename).read().split("\n")
         # the AST of the source, as written by the user: it is None if it cannot be
         # parsed
@@ -112,11 +116,13 @@ class Session:
         modname = path.purebasename
         importer = ImportAnalyzer(vm, modname, use_spyc=False)
         importer.astcompile_all()
-        filename = importer.getmod(modname).filename
+        orig_mod = importer.getmod(modname)
         importer.import_all()
         vm.ast_color_map = {}
         vm.redshift(error_mode="eager")
-        return cls(vm, modname, filename)
+        session = cls(vm, modname, orig_mod.filename)
+        session.colors = colors_coordinates(orig_mod, vm.ast_color_map)
+        return session
 
     def render_failure(self, failure: Failure) -> Rendered:
         ansi = failure.text.rstrip("\n").split("\n")

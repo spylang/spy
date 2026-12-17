@@ -18,6 +18,7 @@ from textual.widgets import Static
 from spy import ast
 from spy.backend.spy import resolve_pretty_rules
 from spy.highlight import highlight_src
+from spy.inspect.colors import COLORIZE_BG, COLORIZE_FG, Run, color_runs
 from spy.inspect.dialogs import HelpScreen, RuleChecklist
 from spy.inspect.nodes import (
     AnyNode,
@@ -169,8 +170,14 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         highlight: bool = True,
         ansi: Optional[list[str]] = None,
         nav: Union[NodeTree, OutputTree, None] = None,
+        color_spans: Optional[dict[int, list[tuple[str, str]]]] = None,
     ) -> None:
         super().__init__(id=id)
+        # the blue / red colors of `spy colorize` (line -> spans), if we have them: they
+        # are shown unless the user hides them
+        self.color_spans = color_spans
+        self.show_colors = color_spans is not None
+        self._color_runs: dict[int, list[Run]] = {}
         # if present, the user can move between the nodes (statements and expressions)
         # of the text. The active line is the line where the active node starts
         # NodeTree for the source, OutputTree for the redshifted code: they have the
@@ -209,6 +216,7 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         self.node_links = []
         self.link_node = None
         self._strips.clear()
+        self._color_runs.clear()
         self._highlighted: Optional[list[str]] = None
         width = max((len(line) for line in lines), default=0)
         self.virtual_size = Size(width + GUTTER, len(lines))
@@ -382,13 +390,44 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
             self._strips[idx] = strip
         return strip
 
-    def with_span(self, strip: Strip, span: Span, color: str) -> Strip:
+    def runs_of(self, idx: int) -> list[Run]:
+        runs = self._color_runs.get(idx)
+        if runs is None:
+            spans = self.color_spans.get(idx + 1, []) if self.color_spans else []
+            runs = self._color_runs[idx] = color_runs(self.lines[idx], spans)
+        return runs
+
+    def with_colors(self, strip: Strip, idx: int) -> Strip:
+        """
+        Color the blue / red code like `spy colorize` does: a solid background with
+        black text, which replaces the syntax colors.
+        """
+        runs = self.runs_of(idx)
+        if not runs:
+            return strip
+        pieces = []
+        pos = 0
+        for start, end, color in runs:
+            pieces.append(strip.crop(pos, start))
+            bg = Style(bgcolor=COLORIZE_BG[color], color=COLORIZE_FG)
+            pieces.append(
+                Strip([Segment(seg.text, bg) for seg in strip.crop(start, end)])
+            )
+            pos = end
+        pieces.append(strip.crop(pos, strip.cell_length))
+        return Strip.join(pieces)
+
+    def with_span(self, strip: Strip, span: Span, color: str, plain: Strip) -> Strip:
+        """
+        Highlight a node. The node is taken from `plain`, which has the syntax colors,
+        because the colors of `spy colorize` (black text) are unreadable on it.
+        """
         _, start, end = span
         end = min(end, strip.cell_length)
         if start >= end:
             return strip
         before = strip.crop(0, start)
-        mid = strip.crop(start, end)
+        mid = plain.crop(start, end)
         after = strip.crop(end, strip.cell_length)
         node_style = Style(bgcolor=color)
         # the colors of the syntax have no background: the one of the node wins
@@ -427,12 +466,15 @@ class CodePane(ScrollView, can_focus=True, inherit_bindings=False):
         avail = max(0, width - GUTTER)
         text = self.highlighted(idx)
         p = self.palette
+        plain = text
+        if self.show_colors:
+            text = self.with_colors(text, idx)
         for link in self.node_links:
             if link[0] == idx:
-                text = self.with_span(text, link, p.active_unfocused)
+                text = self.with_span(text, link, p.active_unfocused, plain)
         if self.node_span is not None and self.node_span[0] == idx:
             color = p.active_node if self.has_focus else p.active_unfocused
-            text = self.with_span(text, self.node_span, color)
+            text = self.with_span(text, self.node_span, color, plain)
         label = self.tag_label(idx)
         line_len = len(self.lines[idx])
         text = text.crop(scroll_x, scroll_x + avail)
@@ -463,16 +505,18 @@ class InspectApp(App[None]):
         Binding("q", "quit", "Quit"),
         Binding("m", "toggle_maximize", "Maximize"),
         Binding("n", "toggle_tags", "Node names"),
+        Binding("c", "toggle_colors", "Colors"),
         Binding("t", "toggle_theme", "Theme"),
         Binding("question_mark", "help", "Help"),
         Binding("f6", "switch_pane", "Switch pane", show=False),
         # emacs style: Ctrl+X, then O
         Binding("ctrl+x", "chord", "Chord", show=False),
         Binding("o", "chord_o", "Switch pane", show=False),
-        Binding("right,e", "line_level(-1)", "Expand line", show=False),
-        Binding("left,c", "line_level(1)", "Collapse line", show=False),
-        Binding("shift+right,E", "global_level(-1)", "Expand all", show=False),
-        Binding("shift+left,C", "global_level(1)", "Collapse all", show=False),
+        # d / u: down / up the pretty levels (expand = more lowered)
+        Binding("right,d", "line_level(-1)", "Expand line", show=False),
+        Binding("left,u", "line_level(1)", "Collapse line", show=False),
+        Binding("shift+right,D", "global_level(-1)", "Expand all", show=False),
+        Binding("shift+left,U", "global_level(1)", "Collapse all", show=False),
         *[Binding(str(n), f"set_level({n})", show=False) for n in range(n_levels())],
         Binding("p", "edit_rules('line')", "Line rules", show=False),
         Binding("P", "edit_rules('global')", "Global rules", show=False),
@@ -509,7 +553,10 @@ class InspectApp(App[None]):
             with Vertical(id="source-box", classes="box"):
                 yield PaneTitle(f"{name} · source", id="source-title")
                 yield CodePane(
-                    self.session.source_lines, id="source", nav=self.node_tree
+                    self.session.source_lines,
+                    id="source",
+                    nav=self.node_tree,
+                    color_spans=self.session.colors,
                 )
             with Vertical(id="redshift-box", classes="box"):
                 yield PaneTitle(f"{name} · {self.stage}", id="redshift-title")
@@ -763,6 +810,12 @@ class InspectApp(App[None]):
         if isinstance(pane, CodePane):
             pane.adopt_link()
         self.update_status()
+
+    def action_toggle_colors(self) -> None:
+        pane = self.source_pane
+        if pane.color_spans is not None:
+            pane.show_colors = not pane.show_colors
+            pane.refresh()
 
     def action_toggle_tags(self) -> None:
         for pane in (self.source_pane, self.redshift_pane):
