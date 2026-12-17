@@ -1,5 +1,4 @@
 import math
-import sys
 
 from spy.errors import SPyError
 from spy.tests.support import CompilerTest
@@ -110,14 +109,11 @@ class TestBuiltins(CompilerTest):
         assert mod.rn(math.inf, 2) == math.inf
         assert mod.rn(-math.inf, -2) == -math.inf
         assert math.isnan(mod.rn(math.nan, 2))
-        # the sign of zero is preserved, as in CPython. We cannot check it for the C
-        # backend under pyodide: the -0.0 returned by the WASM function is a JS number,
-        # and pyodide converts it into the int 0
-        if not (self.backend == "C" and sys.platform == "emscripten"):
-            assert math.copysign(1.0, mod.rn(-0.04, 1)) == -1.0
-            assert math.copysign(1.0, mod.rn(-0.4, -1)) == -1.0
-            assert math.copysign(1.0, mod.rn(-1.5, -400)) == -1.0
-            assert math.copysign(1.0, mod.rn(0.04, 1)) == 1.0
+        # the sign of zero is preserved, as in CPython
+        assert math.copysign(1.0, mod.rn(-0.04, 1)) == -1.0
+        assert math.copysign(1.0, mod.rn(-0.4, -1)) == -1.0
+        assert math.copysign(1.0, mod.rn(-1.5, -400)) == -1.0
+        assert math.copysign(1.0, mod.rn(0.04, 1)) == 1.0
 
     def test_round_int_ndigits_range(self):
         src = """
