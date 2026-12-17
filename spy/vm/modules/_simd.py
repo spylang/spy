@@ -14,6 +14,7 @@ from spy.vm.builtin import builtin_classmethod, builtin_method
 from spy.vm.float32 import float32
 from spy.vm.function import FuncParam, W_Func, W_FuncType
 from spy.vm.irtag import IRTag
+from spy.vm.member import Member
 from spy.vm.modules.unsafe.div import ieee754_float_div
 from spy.vm.modules.unsafe.misc import sizeof
 from spy.vm.object import W_Object, W_Type
@@ -66,7 +67,8 @@ class W_SimdType(W_Type):
     The *type* of a SIMD vector, e.g. `SIMD[f32, 4]`.
     """
 
-    w_dtype: W_Type
+    w_dtype: Annotated[W_Type, Member("dtype")]
+    w_length: Annotated[W_I32, Member("length")]
     length: int
 
     def repr_hints(self) -> list[str]:
@@ -380,6 +382,33 @@ class W_Simd(W_Object):
     def w_DIV(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
         return _simd_binop_meta(vm, wam_self, "div")
 
+    # ===== elementwise bitwise ops (integer lanes only) =====
+
+    @builtin_method("__and__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_AND(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "and")
+
+    @builtin_method("__or__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_OR(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "or")
+
+    @builtin_method("__xor__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_XOR(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "xor")
+
+    @builtin_method("__lshift__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_LSHIFT(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "lshift")
+
+    @builtin_method("__rshift__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_RSHIFT(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "rshift")
+
     # ===== elementwise comparison: the result is a mask =====
 
     @builtin_method("__eq__", color="blue", kind="metafunc")
@@ -564,7 +593,15 @@ _BINOPS: dict[str, tuple[str, Any]] = {
     "sub": ("-", operator.sub),
     "mul": ("*", operator.mul),
     "div": ("/", ieee754_float_div),
+    # integer only; the shifts are special-cased in _simd_binop_meta
+    "and": ("&", operator.and_),
+    "or": ("|", operator.or_),
+    "xor": ("^", operator.xor),
+    "lshift": ("<<", None),
+    "rshift": (">>", None),
 }
+
+_INT_ONLY_BINOPS = frozenset({"and", "or", "xor", "lshift", "rshift"})
 
 _CMPS: dict[str, tuple[str, Any]] = {
     "eq": ("==", operator.eq),
@@ -643,6 +680,24 @@ def _invalid_mask_error(
     return err
 
 
+def _make_shift(dunder: str, nbits: int) -> Any:
+    """
+    Lanewise shift for the interpreter. Like in C, the shift count must be in
+    `[0, nbits)`: C does not check it (undefined behavior), the interpreter
+    raises. `>>` is arithmetic for signed lanes; `<<` wraps.
+    """
+
+    def shift(x: Any, n: Any) -> int:
+        n = int(n)
+        if not (0 <= n < nbits):
+            raise SPyError(
+                "W_ValueError", f"SIMD shift count must be in [0, {nbits}), got {n}"
+            )
+        return int(x) << n if dunder == "lshift" else int(x) >> n
+
+    return shift
+
+
 def _simd_binop_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
     w_simdtype = wam_self.w_static_T
     assert isinstance(w_simdtype, W_SimdType)
@@ -650,6 +705,10 @@ def _simd_binop_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
     c_op, op_py = _BINOPS[dunder]
     if dunder == "div" and w_dtype not in SIMD_FLOAT_DTYPES:
         return W_OpSpec.NULL
+    if dunder in _INT_ONLY_BINOPS and w_dtype not in SIMD_INT_DTYPES:
+        return W_OpSpec.NULL
+    if dunder in ("lshift", "rshift"):
+        op_py = _make_shift(dunder, sizeof(w_dtype) * 8)
     lane_ctor: Any = w_dtype.pyclass
     SIMD_T = Annotated[W_Simd, w_simdtype]
 
@@ -799,6 +858,7 @@ def w_SIMD(vm: "SPyVM", w_dtype: W_Type, w_length: W_I32) -> W_Dynamic:
 
     w_simdtype = W_SimdType.from_pyclass(fqn, W_Simd)
     w_simdtype.w_dtype = w_dtype
+    w_simdtype.w_length = w_length
     w_simdtype.length = length
     vm.make_fqn_const(w_simdtype)
 

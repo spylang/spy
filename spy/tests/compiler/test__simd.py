@@ -1275,3 +1275,83 @@ class TestSIMD(CompilerTest):
             "expected a SIMD vector of floats, got `f64`",
             "1.0",
         )
+
+    def test_bitwise(self):
+        src = """
+        from _simd import SIMD
+
+        def func[T](x: T, y: T, n: T) -> tuple[T, T, T, T, T]:
+            a = SIMD[T, 2].splat(x)
+            b = SIMD[T, 2].splat(y)
+            c = SIMD[T, 2].splat(n)
+            return (a & b)[1], (a | b)[1], (a ^ b)[1], (a << c)[1], (a >> c)[1]
+
+        f_i8 = func[i8]
+        f_u8 = func[u8]
+        f_i32 = func[i32]
+        f_u64 = func[u64]
+        """
+        mod = self.compile(src)
+        assert mod.f_i8(0b0110, 0b0011, 1) == (0b0010, 0b0111, 0b0101, 0b1100, 0b0011)
+        # << wraps, >> is arithmetic for signed lanes and logical for unsigned
+        assert mod.f_i8(-128, 1, 1) == (0, -127, -127, 0, -64)
+        assert mod.f_u8(0x80, 1, 7) == (0, 0x81, 0x81, 0, 1)
+        assert mod.f_i32(-16, 0xFF, 2) == (0xF0, -1, -241, -64, -4)
+        assert mod.f_u64(2**63, 1, 63) == (0, 2**63 + 1, 2**63 + 1, 0, 1)
+
+    @only_interp
+    def test_bitwise_rejections(self):
+        src = """
+        from _simd import SIMD
+
+        def float_and() -> None:
+            v = SIMD[f32, 2].splat(1.0)
+            v & v
+
+        def float_shift() -> None:
+            v = SIMD[f64, 2].splat(1.0)
+            v << v
+
+        def shift_too_large() -> None:
+            v = SIMD[u8, 2].splat(1)
+            v << SIMD[u8, 2].splat(8)
+
+        def shift_negative() -> None:
+            v = SIMD[i32, 2].splat(1)
+            v >> SIMD[i32, 2].splat(-1)
+        """
+        self.compile_raises(
+            src,
+            "float_and",
+            expect_errors("cannot do `SIMD[f32, 2]` & `SIMD[f32, 2]`"),
+        )
+        self.compile_raises(
+            src,
+            "float_shift",
+            expect_errors("cannot do `SIMD[f64, 2]` << `SIMD[f64, 2]`"),
+        )
+        # like in C the shift count must be in [0, bits), but only the
+        # interpreter checks it
+        mod = self.compile(src)
+        with pytest.raises(SPyError, match=r"shift count must be in \[0, 8\), got 8"):
+            mod.shift_too_large()
+        with pytest.raises(SPyError, match=r"shift count must be in \[0, 32\), got -1"):
+            mod.shift_negative()
+
+    def test_dtype_length_and_tuple_eq(self):
+        src = """
+        from _simd import SIMD
+
+        def type_params() -> tuple[bool, bool]:
+            T = SIMD[u8, 16]
+            return T.dtype == u8, T.length == 16
+
+        def tuple_eq() -> tuple[bool, bool]:
+            v = SIMD[i32, 2].splat(1)
+            w = SIMD[i32, 2](1, 2)
+            # `==` on a tuple of vectors is true if all the lanes are equal
+            return (v, w) == (v, w), (v, w) == (v, v)
+        """
+        mod = self.compile(src)
+        assert mod.type_params() == (True, True)
+        assert mod.tuple_eq() == (True, False)

@@ -1,3 +1,6 @@
+import math
+import struct
+
 import pytest
 
 from spy.errors import SPyError
@@ -8,7 +11,7 @@ class TestSIMD(CompilerTest):
     @only_interp
     def test_imports(self):
         src = """
-        from simd import SIMD, min, max, abs, sqrt, floor, ceil, trunc, round, ldexp
+        from simd import SIMD, min, max, abs, sqrt, floor, ceil, trunc, round, ldexp, frexp
         """
         self.compile(src)
 
@@ -101,3 +104,56 @@ class TestSIMD(CompilerTest):
             ("expected `SIMD[f32, 2]`, got `SIMD[f64, 2]`", "SIMD[f64, 2].splat(1.0)"),
         )
         self.compile_raises(src, "clamp_different_types", errors)
+
+    def test_frexp(self):
+        src = """
+        from simd import SIMD, frexp, ldexp
+
+        # lane 0 and lane 1 get x and -x
+        def func[T, E](x: T) -> tuple[T, E, T, E, T]:
+            v = SIMD[T, 2](x, -x)
+            m, e = frexp(v)
+            back = ldexp(m, e)
+            return m[0], e[0], m[1], e[1], back[0]
+
+        f_f32 = func[f32, i32]
+        f_f64 = func[f64, i64]
+        """
+        mod = self.compile(src)
+        inf = float("inf")
+
+        def to_f32(x: float) -> float:
+            return struct.unpack("f", struct.pack("f", x))[0]
+
+        def to_f64(x: float) -> float:
+            return x
+
+        # (function, smallest subnormal, rounding to the lane type)
+        cases = [(mod.f_f32, 2.0**-149, to_f32), (mod.f_f64, 5e-324, to_f64)]
+        for f, tiny, rnd in cases:
+            for x in [1.0, 0.5, 3.0, 6.5, 1e30, 1e-30, 1.5 * tiny, tiny]:
+                x = rnd(x)
+                m0, e0, m1, e1, back = f(x)
+                want_m, want_e = math.frexp(x)
+                assert (m0, e0) == (want_m, want_e)
+                assert (m1, e1) == (-want_m, want_e)
+                assert back == x
+            # zero keeps its sign, inf and NaN are returned unchanged
+            m0, e0, m1, e1, _ = f(0.0)
+            assert (e0, e1) == (0, 0)
+            assert [str(float(m)) for m in (m0, m1)] == ["0.0", "-0.0"]
+            assert f(inf)[:4] == (inf, 0, -inf, 0)
+            m0, e0, m1, e1, _ = f(float("nan"))
+            assert m0 != m0 and m1 != m1 and (e0, e1) == (0, 0)
+
+    @only_interp
+    def test_frexp_rejects_int(self):
+        src = """
+        from simd import SIMD, frexp
+
+        def int_vector() -> None:
+            frexp(SIMD[i32, 2].splat(1))
+        """
+        self.compile_raises(
+            src, "int_vector", expect_errors("frexp expects a SIMD vector of floats")
+        )

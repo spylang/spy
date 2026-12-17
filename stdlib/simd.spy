@@ -98,3 +98,61 @@ def clamp(m_x, m_lo, m_hi):
         return min(max(x, lo), hi)
 
     return OpSpec(impl)
+
+
+@blue
+def _frexp_params(F):
+    """
+    (int dtype with the same width, explicit mantissa bits, all-ones exponent
+    field, exponent bias, 2**mantissa bits) for the float dtype `F`.
+    """
+    if F == f32:
+        return i32, 23, 0xFF, 127, 8388608.0
+    if F == f64:
+        return i64, 52, 0x7FF, 1023, 4503599627370496.0
+    raise StaticError("frexp expects a SIMD vector of floats")
+
+
+@blue.metafunc
+def frexp(m_x):
+    """
+    frexp(x) -> (m, e), elementwise, with x == m * 2**e and 0.5 <= |m| < 1.
+
+    `x` is a vector of floats; `e` has the same lane width as the floats (i32
+    for f32, i64 for f64), like the exponent of `ldexp`. Zero keeps its sign
+    and gives e == 0; inf and NaN are returned unchanged with e == 0 (as in
+    glibc); subnormals are handled.
+
+    The exponent field is read from the bits of `x` (`reinterpret_as`), and
+    the mantissa is obtained by scaling `x` with `ldexp`.
+    """
+    X = m_x.static_type
+    F = X.dtype
+    N = X.length
+    P = _frexp_params(F)
+    I = P[0]
+    MBITS = P[1]
+    EMASK = P[2]
+    BIAS = P[3]
+    SCALE = P[4]
+    XI = SIMD[I, N]
+    XF = SIMD[F, N]
+
+    def impl(x: XF) -> tuple[XF, XI]:
+        zero = XI.zeros()
+
+        # subnormal (and zero) lanes have a null exponent field: scale them
+        # to make them normal, and compensate in the exponent
+        sub = (x.reinterpret_as(I) >> XI.splat(MBITS)) & XI.splat(EMASK) == zero
+        xs = sub.select(x * XF.splat(SCALE), x)
+
+        e_biased = (xs.reinterpret_as(I) >> XI.splat(MBITS)) & XI.splat(EMASK)
+        e = e_biased - XI.splat(BIAS - 1)  # the unbiased exponent + 1
+        m = ldexp(xs, zero - e)
+        e = e - (sub & XI.splat(MBITS))  # sub is -1 or 0 per lane: undo scaling
+
+        # zero, inf and NaN: nothing to extract
+        special = (xs == XF.zeros()) | (e_biased == XI.splat(EMASK))
+        return special.select(x, m), special.select(zero, e)
+
+    return OpSpec(impl)
