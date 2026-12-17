@@ -50,9 +50,15 @@ intermediate representations produced by the SPy compiler.
 
 - The user can temporarily maximize one pane and hide the other.
 
-- A status bar at the bottom of the window shows the global pretty level, and the
+- A key bar at the bottom of the window, like the one of `htop`, shows the most
+  common keys, each with a short label: the key is drawn as a colored chip, followed by
+  its label, e.g. `F1/? Help  Tab Node  p Rules  q Quit`. The list is the same in both
+  panes and in both modes. If the window is too narrow for all of them, the least
+  important ones are left out: `Help`, the first, and `Quit`, the last, are always shown.
+
+- A status bar at the top of the window, above the titles of the panes, shows the global pretty level, and the
   number and pretty level of the active source line, e.g. `global: P5 │ line 3: P4
-  (override) │ ? help`. A set of rules which is not one of `-P0` ... `-P5` is shown as
+  (override)`. A set of rules which is not one of `-P0` ... `-P5` is shown as
   `custom`. If the active line has no redshifted code (e.g. a blank line), no level is
   shown for it. It also shows the mode of the focused pane: `mode: line`, or
   `mode: node <name>` with the name of its active node, e.g. `mode: node
@@ -143,7 +149,7 @@ intermediate representations produced by the SPy compiler.
 - `n`: show / hide the names of the active nodes, see "Node mode".
 - `c`: show / hide the blue / red colors of the source pane.
 - `t`: toggle between the dark and the light color theme.
-- `?`: show the help. `q`: quit.
+- `?` (also `F1`): show the help. `q`: quit.
 - Ctrl and Shift are used only together with the arrows: plain arrows act on the
   active line, Shift acts on the whole module, Ctrl moves the view and changes
   nothing. The exceptions are `Shift+Tab` and `Ctrl+X O`.

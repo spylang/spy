@@ -47,7 +47,6 @@ A change is complete when the specification, implementation and tests are consis
 
 Tests should live inside `spy/inspect` and be segragated from the general test suite.
 
-<ai>
 The test suite must stay fast, because a quick feedback loop is important. The whole
 `spy/inspect` suite should run in a few seconds.
 
@@ -63,4 +62,3 @@ The test suite must stay fast, because a quick feedback loop is important. The w
   compilation. Use `TestApp.reset()` to go back to the initial state between two
   scenarios.
 - When you add a test, check its time with `pytest --durations=10`.
-</ai>

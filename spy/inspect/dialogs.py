@@ -50,7 +50,7 @@ KEYBINDINGS = [
     ("n", "show / hide the node names after the active line"),
     ("c", "show / hide the blue / red colors of the source pane"),
     ("t", "toggle the dark / light theme"),
-    ("?", "show / hide this help"),
+    ("F1, ?", "show / hide this help"),
     ("q", "quit"),
 ]
 
@@ -89,7 +89,7 @@ def apply_dialog_palette(screen: ModalScreen) -> None:
 class HelpScreen(ModalScreen[None]):
     DEFAULT_CSS = CSS
     BINDINGS = [
-        Binding("escape,question_mark,q", "close", "Close"),
+        Binding("escape,question_mark,f1,q", "close", "Close"),
     ]
 
     def __init__(self) -> None:

@@ -20,6 +20,7 @@ from spy.backend.spy import resolve_pretty_rules
 from spy.highlight import highlight_src
 from spy.inspect.colors import COLORIZE_BG, COLORIZE_FG, Run, color_runs
 from spy.inspect.dialogs import HelpScreen, RuleChecklist
+from spy.inspect.keybar import KeyBar
 from spy.inspect.nodes import (
     AnyNode,
     NodeTree,
@@ -114,7 +115,7 @@ class PaneTitle(Static):
 
 class StatusBar(Static):
     """
-    The line at the bottom of the window.
+    The line at the top of the window, above the titles of the panes.
     """
 
     def __init__(self) -> None:
@@ -496,7 +497,7 @@ class InspectApp(App[None]):
     CSS = """
     CodePane { height: 1fr; }
     PaneTitle { height: 1; padding: 0 1; }
-    StatusBar { height: 1; padding: 0 1; dock: bottom; }
+    StatusBar { height: 1; padding: 0 1; dock: top; }
     .box { width: 1fr; height: 100%; }
     #source-box { border-right: solid $primary; }
     """
@@ -507,7 +508,7 @@ class InspectApp(App[None]):
         Binding("n", "toggle_tags", "Node names"),
         Binding("c", "toggle_colors", "Colors"),
         Binding("t", "toggle_theme", "Theme"),
-        Binding("question_mark", "help", "Help"),
+        Binding("question_mark,f1", "help", "Help"),
         Binding("f6", "switch_pane", "Switch pane", show=False),
         # emacs style: Ctrl+X, then O
         Binding("ctrl+x", "chord", "Chord", show=False),
@@ -568,6 +569,7 @@ class InspectApp(App[None]):
                     nav=self.rendered.tree if self.node_tree is not None else None,
                 )
         yield StatusBar()
+        yield KeyBar()
 
     @property
     def source_pane(self) -> CodePane:
@@ -587,6 +589,7 @@ class InspectApp(App[None]):
             title.set_palette(self.palette)
         self.update_titles()
         self.query_one(StatusBar).set_palette(self.palette)
+        self.query_one(KeyBar).set_palette(self.palette)
 
     def update_titles(self) -> None:
         for name in ("source", "redshift"):
@@ -688,7 +691,7 @@ class InspectApp(App[None]):
 
     def update_status(self) -> None:
         if self.failed:
-            self.query_one(StatusBar).set_text(f"{self.stage} │ ? help")
+            self.query_one(StatusBar).set_text(self.stage)
             return
         n = self.current_src_line()
         line = "-"
@@ -705,7 +708,6 @@ class InspectApp(App[None]):
             if node is not None:
                 mode = f"node {format_names(pane.nav.names(node))}"
             text += f" │ mode: {mode}"
-        text += " │ ? help"
         self.query_one(StatusBar).set_text(text)
 
     def apply_rules(self) -> None:

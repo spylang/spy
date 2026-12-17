@@ -12,6 +12,7 @@ from spy.backend.spy import resolve_pretty_rules
 from spy.inspect.app import GUTTER, MARK, CodePane, InspectApp, PaneTitle, StatusBar
 from spy.inspect.colors import COLORIZE_BG, COLORIZE_FG
 from spy.inspect.dialogs import HelpScreen, RuleChecklist, help_text
+from spy.inspect.keybar import KEYS, KeyBar, key_bar_items
 from spy.inspect.nodes import OutNode
 from spy.inspect.palette import DARK, LIGHT, Palette, contrast
 from spy.inspect.rules import expand, level_name, n_levels, rules_of_level
@@ -485,10 +486,14 @@ class TestApp:
             assert app.source_pane.display and app.redshift_pane.display
             await press(pilot, "escape")
             assert not isinstance(app.screen, HelpScreen)
-            for key in ("question_mark", "q"):
-                await press(pilot, "question_mark", key)
+            for key in ("question_mark", "f1", "q"):
+                await press(pilot, "f1", key)
                 assert not isinstance(app.screen, HelpScreen)
                 assert app.is_running
+            # F1 opens it as well as `?`
+            await press(pilot, "question_mark")
+            assert isinstance(app.screen, HelpScreen)
+            await press(pilot, "escape")
 
     @pytest.mark.asyncio
     async def test_checklists(self, tmpdir: py.path.local) -> None:
@@ -1049,7 +1054,7 @@ class TestApp:
             assert self.fg_of(src, 6, "get_T") == black
 
             # the help explains them
-            await press(pilot, "question_mark")
+            await press(pilot, "f1")
             text = cast(HelpScreen, app.screen).text
             assert "blue" in text and "red" in text and "compile time" in text
 
@@ -1064,6 +1069,59 @@ class TestApp:
             await press(pilot, "c")
             assert [self.bg_columns(src, y) for y in range(len(src.lines))] == before
             assert app.is_running
+
+    def test_key_bar_items(self) -> None:
+        everything = key_bar_items(1000)
+        assert everything == KEYS
+        # `Help` is the first and `Quit` the last: they are the last to go
+        assert KEYS[0][1] == "Help" and KEYS[-1][1] == "Quit"
+        labels = [label for _, label in KEYS]
+        assert (
+            "Line" not in labels and "(un)pretty" in labels and "Node names" in labels
+        )
+        widths = []
+        for width in range(10, 120):
+            items = key_bar_items(width)
+            assert items[0] == KEYS[0] and items[-1] == KEYS[-1]
+            # the others keep their order
+            assert [i for i in items if i in KEYS] == items
+            widths.append(len(items))
+        assert widths == sorted(widths)  # a wider window never has less
+        assert len(key_bar_items(40)) < len(KEYS)
+
+    @pytest.mark.asyncio
+    async def test_key_bar(self, tmpdir: py.path.local) -> None:
+        app = self.make_app(tmpdir, SRC)
+        async with app.run_test(size=(120, 20)) as pilot:
+            bar = app.query_one(KeyBar)
+            status = app.query_one(StatusBar)
+            title = app.query_one("#source-title", PaneTitle)
+            # the status bar is at the top, the key bar at the bottom
+            assert status.region.y == 0
+            assert title.region.y == 1
+            assert bar.region.y == 19
+            assert "? help" not in status.text
+            text = bar.render_text(120).plain
+            for key, label in KEYS:
+                assert f"{key} {label}" in text
+            # the keys are chips with a color of their own
+            segs = [(s.text, s.style) for s in bar.render_text(120).render(app.console)]
+            keys = [st for t, st in segs if t.strip() == "Tab" and st is not None]
+            labels = [st for t, st in segs if t.strip() == "Node" and st is not None]
+            assert keys and labels and keys[0].bgcolor != labels[0].bgcolor
+
+            # it follows the theme and the size of the window
+            await press(pilot, "t")
+            assert bar.palette is LIGHT
+            await pilot.resize_terminal(40, 20)
+            await pilot.pause()
+            text = bar.render_text(40).plain
+            assert text.lstrip().startswith("F1/? Help")
+            assert "q Quit" in text
+            assert "Theme" not in text
+            # it does not change when we move around
+            await press(pilot, "tab", "f6", "down")
+            assert bar.render_text(40).plain == text
 
     def test_line_highlights_are_visible(self) -> None:
         for p in (DARK, LIGHT):
