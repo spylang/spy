@@ -584,6 +584,106 @@ class W_Simd(W_Object):
 
         return W_OpSpec(w_reinterpret, [wam_self])
 
+    # ===== lane conversion: v.cast_to(T) =====
+
+    @builtin_method("cast_to", color="blue", kind="metafunc")
+    @staticmethod
+    def w_CAST_TO(vm: "SPyVM", wam_self: W_MetaArg, wam_T: W_MetaArg) -> W_OpSpec:
+        """
+        v.cast_to(T): each lane is converted by value to the lane type `T`,
+        like the scalar conversions `f32(x)`, `f64(x)`. `T` must be a lane
+        dtype with the same byte-width as the current one, so that the number
+        of lanes is unchanged.
+
+        The only non-identity conversions are int -> float of the same
+        lane width (i32/u32 -> f32, i64/u64 -> f64), which can never be
+        undefined behavior in C.
+        """
+        w_simdtype = wam_self.w_static_T
+        assert isinstance(w_simdtype, W_SimdType)
+        w_src_dtype = w_simdtype.w_dtype
+        src = w_simdtype.fqn.human_name(vm)
+
+        if not wam_T.is_blue():
+            err = SPyError("W_TypeError", f"`{src}.cast_to` expects a blue dtype")
+            err.add("error", "this is red", wam_T.loc)
+            raise err
+
+        w_T = wam_T.w_blueval
+        if isinstance(w_T, W_SimdType):
+            got = w_T.fqn.human_name(vm)
+            err = SPyError("W_TypeError", "expected a lane dtype, got a SIMD type")
+            err.add("error", f"this is `{got}`", wam_T.loc)
+            raise err
+        if not isinstance(w_T, W_Type):
+            got = wam_T.w_static_T.fqn.human_name(vm)
+            err = SPyError("W_TypeError", f"expected a lane dtype, got `{got}`")
+            err.add("error", f"this is `{got}`", wam_T.loc)
+            raise err
+        if w_T not in SIMD_DTYPES:
+            got = w_T.fqn.human_name(vm)
+            err = SPyError(
+                "W_TypeError",
+                f"SIMD element type must be a numeric primitive, got `{got}`",
+            )
+            err.add("error", f"this is `{got}`", wam_T.loc)
+            raise err
+
+        w_dst_simdtype = vm.fast_call(SIMD.w_SIMD, [w_T, W_I32(w_simdtype.length)])
+        assert isinstance(w_dst_simdtype, W_SimdType)
+        dst = w_dst_simdtype.fqn.human_name(vm)
+
+        if sizeof(w_T) != sizeof(w_src_dtype):
+            err = SPyError(
+                "W_TypeError",
+                f"cannot cast `{src}` to `{dst}`: lane byte-width mismatch",
+            )
+            err.add("error", f"this is `{src}`", wam_self.loc)
+            raise err
+
+        if w_T is not w_src_dtype:
+            if w_src_dtype in SIMD_INT_DTYPES and w_T in SIMD_INT_DTYPES:
+                # same-width int -> int keeps the bits: that is reinterpret_as
+                err = SPyError(
+                    "W_TypeError",
+                    f"cannot cast `{src}` to `{dst}`: same-width int-to-int "
+                    f"conversion keeps the bits, use `reinterpret_as` instead",
+                )
+                err.add("error", f"this is `{src}`", wam_self.loc)
+                raise err
+            if w_src_dtype in SIMD_FLOAT_DTYPES:
+                # the only same-width float -> float pair is the identity,
+                # handled above, so here T is an int: float -> int is not
+                # provided yet (a C cast is UB for NaN and out-of-range)
+                err = SPyError(
+                    "W_TypeError",
+                    f"cannot cast `{src}` to `{dst}`: "
+                    f"float-to-int conversion is not supported yet",
+                )
+                err.add("error", f"this is `{src}`", wam_self.loc)
+                raise err
+            # what remains is int -> float of the same lane width: exactly the
+            # accepted pairs i32/u32 -> f32 and i64/u64 -> f64
+
+        SIMD_SRC = Annotated[W_Simd, w_simdtype]
+        SIMD_DST = Annotated[W_Simd, w_dst_simdtype]
+        irtag = IRTag("simd.cast")
+
+        @vm.register_builtin_func(
+            w_simdtype.fqn, "cast_to", [w_T.fqn], irtag=irtag, is_pure=True
+        )
+        def w_cast(vm: "SPyVM", w_v: SIMD_SRC) -> SIMD_DST:
+            if w_T is w_src_dtype:
+                return w_v
+            # int -> float, round-to-nearest-even like the scalar conversions
+            # and like C: W_F32(int) rounds once to the nearest f32 (also for
+            # ints > 2**53), W_F64(int) is float(int)
+            dst_ctor: Any = w_T.pyclass
+            lanes_w = [dst_ctor(int(w_lane.value)) for w_lane in w_v.lanes_w]  # type: ignore
+            return W_Simd(w_dst_simdtype, lanes_w)
+
+        return W_OpSpec(w_cast, [wam_self])
+
 
 # ===== arithmetic, comparison, select and reductions =====
 

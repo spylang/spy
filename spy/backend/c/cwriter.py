@@ -637,6 +637,9 @@ class CFuncWriter:
         elif irtag.tag == "simd.reinterpret":
             return self.fmt_simd_reinterpret(fqn, call)
 
+        elif irtag.tag == "simd.cast":
+            return self.fmt_simd_cast(fqn, call)
+
         elif irtag.tag == "ptr.getfield":
             return self.fmt_ptr_getfield(fqn, call, irtag)
 
@@ -992,6 +995,16 @@ class CFuncWriter:
         assert call.w_T is not None
         c_targettype = self.ctx.w2c(call.w_T)
         return C.Cast(c_targettype, c_v)
+
+    def fmt_simd_cast(self, fqn: FQN, call: ast.Call) -> C.Expr:
+        # v.cast_to(T): per-lane numeric conversion (int -> float). The lane
+        # count is the same, so __builtin_convertvector applies (gcc >= 9
+        # and clang).
+        assert len(call.args) == 1
+        c_v = self.fmt_expr(call.args[0])
+        assert call.w_T is not None
+        c_targettype = self.ctx.w2c(call.w_T)
+        return C.Literal(f"__builtin_convertvector({c_v}, {c_targettype})")
 
     def fmt_ptr_getfield(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
         assert isinstance(call.args[1], ast.StrLiteral)

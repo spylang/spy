@@ -888,6 +888,118 @@ class TestSIMD(CompilerTest):
         )
         self.compile_raises(src, "non_dtype_target", errors)
 
+    def test_cast_to(self):
+        src = """
+        from _simd import SIMD
+
+        def generic[T_src, T_dst](x: T_src) -> T_dst:
+            return SIMD[T_src, 2].splat(x).cast_to(T_dst)[0]
+
+        i32_f32 = generic[i32, f32]
+        u32_f32 = generic[u32, f32]
+        i64_f64 = generic[i64, f64]
+        u64_f64 = generic[u64, f64]
+        i32_i32 = generic[i32, i32]
+
+        def to_float(x: i32) -> f32:
+            v = SIMD[i32, 4].iota(x, 1)
+            return v.cast_to(f32)[3]
+
+        def not_the_same() -> tuple[i32, u32]:
+            v = SIMD[i32, 2].splat(1)
+            return v.cast_to(f32).reinterpret_as(i32)[0], v.reinterpret_as(u32)[0]
+        """
+        mod = self.compile(src)
+        # small values convert exactly
+        assert mod.i32_f32(1) == 1.0
+        assert mod.i32_f32(-3) == -3.0
+        assert mod.u32_f32(42) == 42.0
+        assert mod.i64_f64(-5) == -5.0
+        assert mod.u64_f64(123456789) == 123456789.0
+        # large values: round-to-nearest-even, as for the scalar conversions
+        assert mod.i32_f32(16777217) == 16777216.0  # 2**24 + 1 -> 2**24
+        assert mod.i32_f32(-16777217) == -16777216.0
+        assert mod.u32_f32(4294967295) == 4294967296.0  # 2**32 - 1 -> 2**32
+        assert mod.i64_f64(2**53 + 1) == 9007199254740992.0  # -> 2**53
+        assert mod.u64_f64(2**64 - 1) == 18446744073709551616.0  # -> 2**64
+        # identity: nothing to convert
+        assert mod.i32_i32(-5) == -5
+        # iota + cast_to, and cast_to vs reinterpret_as on the same input
+        assert mod.to_float(10) == 13.0
+        assert mod.not_the_same() == (0x3F800000, 1)
+
+    @only_interp
+    def test_cast_to_rejections(self):
+        src = """
+        from _simd import SIMD
+
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def int_to_int() -> u32:
+            v = SIMD[i32, 4].zeros()
+            return v.cast_to(u32)[0]
+
+        def float_to_int() -> i32:
+            v = SIMD[f32, 4].zeros()
+            return v.cast_to(i32)[0]
+
+        def width_mismatch() -> f64:
+            v = SIMD[i32, 4].zeros()
+            return v.cast_to(f64)[0]
+
+        def simd_target() -> f32:
+            v = SIMD[i32, 4].zeros()
+            return v.cast_to(SIMD[f32, 4])[0]
+
+        def non_dtype_target() -> f32:
+            v = SIMD[i32, 4].zeros()
+            return v.cast_to(Point)[0]
+
+        def scalar_receiver() -> u32:
+            x: i32 = 0
+            return x.cast_to(u32)
+        """
+        errors = expect_errors(
+            "cannot cast `SIMD[i32, 4]` to `SIMD[u32, 4]`: same-width int-to-int "
+            "conversion keeps the bits, use `reinterpret_as` instead",
+            ("this is `SIMD[i32, 4]`", "v"),
+        )
+        self.compile_raises(src, "int_to_int", errors)
+
+        errors = expect_errors(
+            "cannot cast `SIMD[f32, 4]` to `SIMD[i32, 4]`: "
+            "float-to-int conversion is not supported yet",
+            ("this is `SIMD[f32, 4]`", "v"),
+        )
+        self.compile_raises(src, "float_to_int", errors)
+
+        errors = expect_errors(
+            "cannot cast `SIMD[i32, 4]` to `SIMD[f64, 4]`: lane byte-width mismatch",
+            ("this is `SIMD[i32, 4]`", "v"),
+        )
+        self.compile_raises(src, "width_mismatch", errors)
+
+        errors = expect_errors(
+            "expected a lane dtype, got a SIMD type",
+            ("this is `SIMD[f32, 4]`", "SIMD[f32, 4]"),
+        )
+        self.compile_raises(src, "simd_target", errors)
+
+        errors = expect_errors(
+            "SIMD element type must be a numeric primitive, got `test::Point`",
+            ("this is `test::Point`", "Point"),
+        )
+        self.compile_raises(src, "non_dtype_target", errors)
+
+        errors = expect_errors(
+            "method `i32::cast_to` does not exist",
+            ("this is `i32`", "x"),
+        )
+        self.compile_raises(src, "scalar_receiver", errors)
+
     # ===== elementwise functions =====
 
     def test_min_max(self):
