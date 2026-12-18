@@ -7,7 +7,7 @@ from spy.backend.spy import SPyBackend
 from spy.fqn import FQN
 from spy.inspect.nodes import EOL, OutNode, OutputTree, is_noise
 from spy.location import Loc
-from spy.textbuilder import ANN_CLOSE, ANN_OPEN, ANN_SEP
+from spy.textbuilder import ANN_CLOSE, ANN_OPEN, ANN_SEP, annotate
 from spy.vm.function import W_ASTFunc
 from spy.vm.vm import SPyVM
 
@@ -142,7 +142,7 @@ class MappingBackend(SPyBackend):
         if isinstance(expr, ast.StrLiteral) and expr.value == "":
             return text
         self.expr_records[node_id] = (type(expr).__name__, expr.loc)
-        return f"{ANN_OPEN}{node_id}{ANN_SEP}{text}{ANN_CLOSE}"
+        return annotate(text, str(node_id))
 
     def dump_w_func(self, fqn: FQN, w_func: W_ASTFunc) -> None:
         start = self._current_index()
