@@ -177,7 +177,9 @@ class TestDoppler:
         expected_unpretty = """
         def foo(b: `unsafe::raw_ptr[test::Box]`) -> None:
             _$t$0: `unsafe::raw_ptr[test::Box]` = b$0
-            `unsafe::ptr_setfield[i32]::impl`(_$t$0, 'value', 0, `unsafe::ptr_getfield[i32]::byval`(_$t$0, 'value', 0) + 3)
+            `unsafe::ptr_setfield[i32]::impl`(
+                _$t$0, 'value', 0, `unsafe::ptr_getfield[i32]::byval`(_$t$0, 'value', 0) + 3
+            )
         """
         self.assert_dump(
             expected_unpretty, funcname="foo", pretty=("no-aug", "no-metafunc")
@@ -201,7 +203,9 @@ class TestDoppler:
         def foo(d: `_testing_helpers::Dummy`) -> None:
             _$t$0: `_testing_helpers::Dummy` = d$0
             _$a$0: i32 = 2
-            `_testing_helpers::Dummy::__setitem__`(_$t$0, _$a$0, `_testing_helpers::Dummy::__getitem__`(_$t$0, _$a$0) + 3)
+            `_testing_helpers::Dummy::__setitem__`(
+                _$t$0, _$a$0, `_testing_helpers::Dummy::__getitem__`(_$t$0, _$a$0) + 3
+            )
         """
         self.assert_dump(
             expected_unpretty, funcname="foo", pretty=("no-aug", "no-metafunc")
@@ -222,7 +226,13 @@ class TestDoppler:
 
         expected_unpretty = """
         def foo(x: i32, w: i32) -> str:
-            return `__spy__::fstring`('a ', `_fstring::f`(x$0 + 3, 'r', `__spy__::fstring`('>', `_fstring::f`(w$0 + 7, '', ''))), ' {b}')
+            return `__spy__::fstring`(
+                'a ',
+                `_fstring::f`(
+                    x$0 + 3, 'r', `__spy__::fstring`('>', `_fstring::f`(w$0 + 7, '', ''))
+                ),
+                ' {b}'
+            )
         """
         self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-fstring",))
 
@@ -605,8 +615,18 @@ class TestDoppler:
         # without the "raise" rule, we show a call to operator::raise
         expected = f"""
         def foo() -> None:
-            `operator::raise`('TypeError', 'foo', '{fname}', 3)
-            `operator::raise`('ValueError', '', '{fname}', 4)
+            `operator::raise`(
+                'TypeError',
+                'foo',
+                '{fname}',
+                3
+            )
+            `operator::raise`(
+                'ValueError',
+                '',
+                '{fname}',
+                4
+            )
         """
         self.assert_dump(expected, pretty=("no-raise",))
 
@@ -833,7 +853,9 @@ class TestDoppler:
         def callmethod(d: `_testing_helpers::Dummy`, i: i32) -> i32:
             return d$0.get(i$0 + 3) + 3
 
-        def binop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+        def binop(
+            a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`
+        ) -> `_testing_helpers::Dummy`:
             return a$0 + b$0
 
         def cmpop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> bool:
@@ -871,7 +893,9 @@ class TestDoppler:
         def callmethod(d: `_testing_helpers::Dummy`, i: i32) -> i32:
             return `_testing_helpers::Dummy::get`(d$0, i$0 + 3) + 3
 
-        def binop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> `_testing_helpers::Dummy`:
+        def binop(
+            a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`
+        ) -> `_testing_helpers::Dummy`:
             return `_testing_helpers::Dummy::__add__`(a$0, b$0)
 
         def cmpop(a: `_testing_helpers::Dummy`, b: `_testing_helpers::Dummy`) -> bool:
@@ -942,7 +966,9 @@ class TestDoppler:
         expected_call = """
         def foo(a: i32, b: i32, c: i32, d: `_testing_helpers::Dummy`) -> i32:
             x$0: i32 = a$0 * (b$0 + c$0)
-            y$0: `_testing_helpers::Dummy` = `_testing_helpers::Dummy::__add__`(d$0, `_testing_helpers::Dummy::__add__`(d$0, d$0))
+            y$0: `_testing_helpers::Dummy` = `_testing_helpers::Dummy::__add__`(
+                d$0, `_testing_helpers::Dummy::__add__`(d$0, d$0)
+            )
             return x$0
         """
         self.assert_dump(expected_call, funcname="foo", pretty=("no-metafunc",))

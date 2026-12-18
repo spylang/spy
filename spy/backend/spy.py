@@ -12,7 +12,7 @@ from spy import ast
 from spy.analyze.sym import FrameInfo
 from spy.fqn import FQN
 from spy.parser import Parser
-from spy.textbuilder import TextBuilder
+from spy.textbuilder import TextBuilder, group
 from spy.util import magic_dispatch
 from spy.vm.b import TYPES, B
 from spy.vm.exc import W_Exception
@@ -149,6 +149,7 @@ class SPyBackend:
         *,
         pretty: Iterable[str] = (),
         pretty_rules: Optional[frozenset[str]] = None,
+        max_width: int = 88,
     ) -> None:
         # pretty` is a list of user-supplied items to resolve. `pretty_rules` is an
         # already resolved set, the two are mutually exclusive
@@ -158,7 +159,7 @@ class SPyBackend:
         else:
             assert not tuple(pretty), "pass either `pretty` or `pretty_rules`"
             self.pretty_rules = pretty_rules
-        self.out = TextBuilder(use_colors=False)
+        self.out = TextBuilder(use_colors=False, max_width=max_width)
         self.w = self.out.w
         self.wl = self.out.wl
         # these are initialized by dump_w_func
@@ -263,7 +264,7 @@ class SPyBackend:
                 l.append(f"*{n}: {t}")
             else:
                 assert False
-        return ", ".join(l)
+        return group(l)
 
     def fmt_w_obj(self, w_obj: W_Object) -> str:
         if isinstance(w_obj, W_Type) and issubclass(w_obj.pyclass, W_InterpList):
@@ -421,7 +422,7 @@ class SPyBackend:
             n = funcarg.name
             t = self.fmt_expr(funcarg.type)
             paramlist.append(f"{n}: {t}")
-        params = ", ".join(paramlist)
+        params = group(paramlist)
         ret = self.fmt_expr(funcdef.return_type)
         self.scope_stack.append(funcdef.frameinfo)
         self.wl(f"def {name}({params}) -> {ret}:")
@@ -545,14 +546,14 @@ class SPyBackend:
     def emit_stmt_SetItem(self, node: ast.SetItem) -> None:
         t = self.fmt_expr(node.target)
         arglist = [self.fmt_expr(arg) for arg in node.args]
-        args = ", ".join(arglist)
+        args = group(arglist)
         v = self.fmt_expr(node.value)
         self.wl(f"{t}[{args}] = {v}")
 
     def emit_stmt_AugSetItem(self, node: ast.AugSetItem) -> None:
         t = self.fmt_expr(node.target)
         arglist = [self.fmt_expr(arg) for arg in node.args]
-        args = ", ".join(arglist)
+        args = group(arglist)
         v = self.fmt_expr(node.value)
         self.wl(f"{t}[{args}] {node.op}= {v}")
 
@@ -926,20 +927,20 @@ class SPyBackend:
             # standard case
             name = self.fmt_expr(call.func)
             arglist = [self.fmt_expr(arg) for arg in call.args]
-            args = ", ".join(arglist)
+            args = group(arglist)
             return f"{name}({args})"
 
     def fmt_expr_CallMethod(self, callm: ast.CallMethod) -> str:
         t = self.fmt_expr(callm.target)
         m = callm.method.value
         arglist = [self.fmt_expr(arg) for arg in callm.args]
-        args = ", ".join(arglist)
+        args = group(arglist)
         return f"{t}.{m}({args})"
 
     def fmt_expr_GetItem(self, getitem: ast.GetItem) -> str:
         v = self.fmt_expr(getitem.value)
         arglist = [self.fmt_expr(arg) for arg in getitem.args]
-        args = ", ".join(arglist)
+        args = group(arglist)
         return f"{v}[{args}]"
 
     def fmt_expr_GetAttr(self, node: ast.GetAttr) -> str:
@@ -948,12 +949,12 @@ class SPyBackend:
 
     def fmt_expr_List(self, node: ast.List) -> str:
         itemlist = [self.fmt_expr(it) for it in node.items]
-        items = ", ".join(itemlist)
+        items = group(itemlist)
         return f"[{items}]"
 
     def fmt_expr_Tuple(self, node: ast.Tuple) -> str:
         itemlist = [self.fmt_expr(it) for it in node.items]
-        items = ", ".join(itemlist)
+        items = group(itemlist)
         return f"({items})"
 
     def fmt_expr_Slice(self, node: ast.Slice) -> str:
@@ -970,4 +971,4 @@ class SPyBackend:
         pairs = [
             f"{self.fmt_expr(kv.key)}: {self.fmt_expr(kv.value)}" for kv in node.items
         ]
-        return "{" + ", ".join(pairs) + "}"
+        return "{" + group(pairs) + "}"
