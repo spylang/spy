@@ -212,7 +212,7 @@ class TextBuilder:
                 depth -= 1
 
         # write up to OPEN, then the items, then CLOSE and the rest
-        self.writeline(flatten(s[:start]), color=color, bg=bg)
+        self.writeline(s[:start], color=color, bg=bg)
         with self.indent():
             body = s[start + 1 : end]
             if self.fits(flatten(body)):

@@ -290,6 +290,20 @@ class TestTextBuilder:
         """)
         assert b.build() == expected
 
+    def test_max_width_split_head(self):
+        b = TextBuilder(max_width=14)
+        f = "f" + group("(", ["aaaa", "bbbb"], ")")
+        g = "g" + group("(", ["cccc", "dddd"], ")")
+        b.wl(f"{f} + {g}")
+        expected = textwrap.dedent("""\
+        f(
+            aaaa, bbbb
+        ) + g(
+            cccc, dddd
+        )
+        """)
+        assert b.build() == expected
+
     def test_max_width_counts_text_already_written(self):
         b = TextBuilder(max_width=20)
         b.w("x = ")
