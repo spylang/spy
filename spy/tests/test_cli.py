@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import textwrap
@@ -13,9 +14,19 @@ from spy.cli import app
 from spy.tests.test_highlight import ansi_to_readable
 from spy.textbuilder import decolorize
 
+IS_DARWIN = sys.platform == "darwin"
+
 PYODIDE_EXE = spy.ROOT.dirpath().join("pyodide", "venv", "bin", "python")
 if not PYODIDE_EXE.exists():
     PYODIDE_EXE = None  # type: ignore
+
+
+def flat(output: str) -> str:
+    """
+    Make a CLI error message easy to grep: typer draws errors in a box and
+    wraps long lines, so drop the box and collapse whitespace.
+    """
+    return " ".join(re.sub(r"[│╭╮╰╯─]", " ", decolorize(output)).split())
 
 
 @pytest.mark.usefixtures("init")
@@ -310,6 +321,67 @@ class TestMain:
             print(out)
             assert False, f"command failed: {cmd}"
         assert out == "hello world"
+
+    @pytest.fixture
+    def spy_cache(self, monkeypatch):
+        """
+        The libspy variants built by a test go to a private cache, not to the
+        one of the user.
+        """
+        cache = self.tmpdir.join("spy-cache")
+        monkeypatch.setenv("SPY_CACHE_DIR", str(cache))
+        return cache
+
+    def build_cpu(self, *args: str) -> Any:
+        # not self.run: we also want to check the failures
+        cmdline = ["build", "--build-dir", str(self.tmpdir), "--gc", "none", *args]
+        return self.runner.invoke(app, [*cmdline, str(self.main_spy)])
+
+    def test_build_cpu_requires_native_target(self):
+        res = self.build_cpu("--target", "wasi", "--cpu", "native")
+        assert res.exit_code == 2  # click.UsageError
+        assert "--cpu can only be used with --target native" in flat(res.output)
+
+    def test_build_cpu_unknown_to_the_compiler(self):
+        # we fail before generating anything
+        res = self.build_cpu("--cpu", "not-a-real-cpu")
+        assert res.exit_code == 2
+        assert "'not-a-real-cpu' is not a valid --cpu value" in flat(res.output)
+        assert not self.tmpdir.join("build.ninja").check()
+
+    @pytest.mark.skipif(IS_DARWIN, reason="native CPU names vary with Apple clang")
+    def test_build_cpu(self, spy_cache, capfd):
+        res = self.build_cpu("--cpu", "native", "-x", "--release")
+        assert res.exit_code == 0, res.exception
+        out, err = capfd.readouterr()
+        assert "hello world" in out
+        # the executable links to the libspy built for this CPU
+        [libdir] = spy_cache.join("libspy", "native").listdir()
+        assert libdir.basename.startswith("release-cpu-native-")
+        ninja = self.tmpdir.join("build.ninja").read()
+        assert "-march=native" in ninja
+        assert f"-L {libdir}" in ninja
+
+    @pytest.mark.skipif(IS_DARWIN, reason="--static is not supported on macOS")
+    def test_build_cpu_static(self, spy_cache, capfd):
+        res = self.build_cpu("--static", "--cpu", "native", "-x")
+        assert res.exit_code == 0, res.exception
+        out, err = capfd.readouterr()
+        assert "hello world" in out
+        assert spy_cache.join("libspy", "native-static").check(dir=True)
+
+    def test_cache_clear(self, spy_cache):
+        spy_cache.join("libspy", "native", "release-cpu-native-" + "0" * 16).ensure(
+            "libspy.a"
+        )
+        spy_cache.join("libspy", "native", "debug-cpu-native-" + "1" * 16).ensure(
+            "libspy.a"
+        )
+        _, stdout = self.run("cache", "clear")
+        assert "2" in stdout
+        assert not spy_cache.join("libspy").check()
+        _, stdout = self.run("cache", "clear")
+        assert "Nothing to remove" in stdout
 
     def test_build_and_execute(self, capfd):
         res, stdout = self.run(

@@ -11,7 +11,13 @@ Usage:
 """
 
 import argparse
+import hashlib
+import os
+import re
+import shlex
+import subprocess
 import sys
+import tempfile
 from os import getenv
 from typing import Optional
 
@@ -140,6 +146,7 @@ def get_cflags(
     build_type: BuildType,
     output_kind: OutputKind = "exe",
     warning_as_error: bool = False,
+    cpu: Optional[str] = None,
 ) -> list[str]:
     _check_target(target)
     _check_build_type(build_type)
@@ -149,6 +156,7 @@ def get_cflags(
     else:
         warning_flags = _WARNING_CFLAGS
     include = ["-I", str(_INCLUDE)]
+    cpu_flags = [f"-march={cpu}"] if cpu is not None else []
     return (
         _BASE_CFLAGS
         + _TARGET_CFLAGS[target]
@@ -156,6 +164,7 @@ def get_cflags(
         + _OUTPUT_KIND_CFLAGS[output_kind]
         + warning_flags
         + include
+        + cpu_flags
     )
 
 
@@ -163,6 +172,93 @@ def get_ldflags(target: str, build_type: BuildType) -> list[str]:
     _check_target(target)
     _check_build_type(build_type)
     return _TARGET_LDFLAGS[target] + _BUILD_TYPE_LDFLAGS[build_type]
+
+
+# A --cpu value ends up on a command line and in the name of a directory (see
+# spy.libspy.builder.ensure_libspy). Rather than trying to quote/sanitize it, we
+# accept only what real values look like: 'native', 'x86-64-v3', 'x86_64_v3',
+# 'armv8.2-a+crc', 'znver4', ...
+#
+# The values are those of the C compiler, which are not the same for gcc/clang
+# and zig (used by --static): e.g. 'x86-64-v3' vs 'x86_64_v3'.
+_CPU_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+
+
+def validate_cpu(cpu: str) -> str:
+    """
+    Return `cpu` unchanged if it is syntactically a sane CPU name, else raise
+    ValueError. This does NOT check that the compiler knows it: see check_cpu
+    for that.
+    """
+    if not _CPU_RE.fullmatch(cpu):
+        raise ValueError(
+            f"invalid --cpu value {cpu!r}: it must start with a letter or "
+            f"a digit, and contain only letters, digits and '.', '_', '+', '-'"
+        )
+    return cpu
+
+
+def _cpu_probe_cmd(target: str, cpu: str, *args: str) -> list[str]:
+    """
+    Command line of the C compiler of `target`, configured for `cpu`, which
+    compiles an empty C file read from stdin with the given extra `args`.
+    """
+    target_flags = [f for f in _TARGET_CFLAGS[target] if f.startswith("--target=")]
+    return [*shlex.split(get_cc(target)), *target_flags, f"-march={cpu}", *args]
+
+
+def check_cpu(target: str, cpu: str) -> None:
+    """
+    Check that `cpu` is a valid CPU for the C compiler of `target`, by asking
+    the compiler itself (it takes a few ms).
+
+    Raise ValueError with a short, user-friendly message if it is not: this is
+    nicer than letting the build fail with the raw compiler output (zig
+    prints the list of all the CPUs it knows).
+    """
+    validate_cpu(cpu)
+    _check_target(target)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cmd = _cpu_probe_cmd(
+            target, cpu, "-x", "c", "-c", "-", "-o", os.path.join(tmpdir, "probe.o")
+        )
+        res = subprocess.run(cmd, input="", capture_output=True, text=True)
+    if res.returncode == 0:
+        return
+
+    # zig prints "info: available CPUs ..." before the actual error: look for it
+    lines = [line.strip() for line in res.stderr.splitlines() if line.strip()]
+    errors = [line for line in lines if "error" in line]
+    reason = errors[0] if errors else (lines[0] if lines else "unknown error")
+    msg = f"{cpu!r} is not a valid --cpu value for {get_cc(target)!r}: {reason}"
+    if target == "native-static":
+        msg += (
+            "\n--static builds use zig cc, which has its own CPU names (e.g. "
+            "'x86_64_v3' instead of 'x86-64-v3'; list them with "
+            "`python -m ziglang targets`). 'native' works everywhere."
+        )
+    raise ValueError(msg)
+
+
+def resolve_cpu(target: str, cpu: str) -> str:
+    """
+    Return a fingerprint of what the C compiler of `target` really generates
+    code for when it is given `cpu`. It is the digest of the macros which the
+    compiler predefines (__AVX2__, __FMA__, __sapphirerapids__, the compiler
+    version, ...), so it works the same way with gcc, clang and zig.
+
+    The point is that 'native' is not a CPU: it means "the CPU of this
+    machine", and the same string can lead to different code on another
+    machine. Anything which must be tied to the generated code (such as a
+    cache key) has to use this fingerprint, never the raw value of --cpu.
+    """
+    validate_cpu(cpu)
+    _check_target(target)
+    cmd = _cpu_probe_cmd(target, cpu, "-dM", "-E", "-x", "c", "-")
+    res = subprocess.run(cmd, input="", capture_output=True, text=True, check=True)
+    return hashlib.sha256(
+        "\n".join(sorted(res.stdout.splitlines())).encode()
+    ).hexdigest()
 
 
 def get_build_dirname(build_type: BuildType, output_kind: OutputKind = "exe") -> str:
