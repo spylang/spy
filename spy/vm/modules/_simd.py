@@ -1090,6 +1090,14 @@ def _elementwise_error(
     return err
 
 
+def _float_lane(w_x: W_Object) -> Any:
+    return float(w_x.value)  # type: ignore
+
+
+def _int_lane(w_x: W_Object) -> Any:
+    return w_x.value  # type: ignore
+
+
 def _simd_elementwise_meta(
     vm: "SPyVM", fname: str, wams: Sequence[W_MetaArg]
 ) -> W_OpSpec:
@@ -1135,8 +1143,7 @@ def _simd_elementwise_meta(
 
     # the lane constructor wraps ints (e.g. abs(i8(-128)) == -128) and rounds
     # f32 results
-    def lane(w_x: W_Object) -> Any:
-        return float(w_x.value) if is_float else w_x.value  # type: ignore
+    lane = _float_lane if is_float else _int_lane
 
     if arity == 1:
 

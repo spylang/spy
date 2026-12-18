@@ -157,3 +157,60 @@ class TestSIMD(CompilerTest):
         self.compile_raises(
             src, "int_vector", expect_errors("frexp expects a SIMD vector of floats")
         )
+
+    def test_exp(self):
+        src = """
+        from simd import SIMD, exp
+
+        def func[T](x: T, y: T) -> tuple[T, T]:
+            v = exp(SIMD[T, 2](x, y))
+            return v[0], v[1]
+
+        f_f32 = func[f32]
+        f_f64 = func[f64]
+        """
+        mod = self.compile(src)
+        inf, nan = float("inf"), float("nan")
+
+        def to_f32(x: float) -> float:
+            return struct.unpack("f", struct.pack("f", x))[0]
+
+        def to_f64(x: float) -> float:
+            return x
+
+        # (function, rounding to the lane type, relative tolerance,
+        #  smallest normal, largest finite)
+        cases = [
+            (mod.f_f32, to_f32, 1.5e-7, 2.0**-126, 3.4e38),
+            (mod.f_f64, to_f64, 4e-16, 2.0**-1022, 1.7e308),
+        ]
+        for f, rnd, rel, tiny, huge in cases:
+            xs = [i * 0.37 - 80 for i in range(430)] + [0.0, 1e-9, -1e-9]
+            for x in xs:
+                for got, arg in zip(f(x, x + 0.1), (x, x + 0.1)):
+                    want = math.exp(rnd(arg))
+                    if tiny < want < huge:
+                        assert float(got) == pytest.approx(want, rel=rel)
+            # NaN gives NaN, overflow gives inf and underflow gives 0
+            assert f(0.0, 0.0) == (1.0, 1.0)
+            assert f(inf, -inf) == (inf, 0.0)
+            assert f(1000.0, -1000.0) == (inf, 0.0)
+            nan_res = f(nan, 1.0)[0]
+            assert nan_res != nan_res
+        # exact limits of the range
+        got32 = float(mod.f_f32(88.72, -103.0)[0])
+        assert got32 == pytest.approx(math.exp(to_f32(88.72)), rel=1.5e-7)
+        got64 = float(mod.f_f64(709.78, -745.0)[0])
+        assert got64 == pytest.approx(math.exp(709.78), rel=4e-16)
+
+    @only_interp
+    def test_exp_rejects_int(self):
+        src = """
+        from simd import SIMD, exp
+
+        def int_vector() -> None:
+            exp(SIMD[i32, 2].splat(1))
+        """
+        self.compile_raises(
+            src, "int_vector", expect_errors("exp expects a SIMD vector of floats")
+        )

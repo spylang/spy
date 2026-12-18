@@ -1156,6 +1156,21 @@ class TestSIMD(CompilerTest):
         assert mod.first_f64(1e308, 1.7, 1.7e308) == inf
         assert mod.first_f64(-1e308, 1.7, -1.7e308) == -inf
 
+    def test_elementwise_in_unrolled_loop(self):
+        # the same builtin is registered at each iteration
+        src = """
+        from _simd import SIMD, fma, min
+
+        def func(x: f64) -> f64:
+            v = SIMD[f64, 2].splat(x)
+            w = v
+            for c in unroll((1.0, 2.0, 3.0)):
+                w = min(fma(w, v, SIMD[f64, 2].splat(c)), v * v * v)
+            return w[0]
+        """
+        mod = self.compile(src)
+        assert mod.func(1.0) == 1.0
+
     @only_interp
     def test_elementwise_rejections(self):
         src = """
