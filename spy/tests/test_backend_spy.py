@@ -692,6 +692,23 @@ class TestSPyBackend(CompilerTest):
         self.compile(src)
         self.assert_dump(src, max_width=20)
 
+    def test_wrap_blockexpr(self):
+        self.compile("""
+        def foo() -> i32:
+            return __block__('''
+                x: i32 = 1
+                x
+            ''') + 2
+        """)
+        expected = """
+        def foo() -> i32:
+            return __block__(
+                x$0: i32 = 1;
+                x$0
+            ) + 2
+        """
+        self.assert_dump(expected, max_width=24)
+
     def test_typed_consts(self):
         self.backend = "doppler"
         src = """

@@ -304,6 +304,20 @@ class TestTextBuilder:
         """)
         assert b.build() == expected
 
+    def test_max_width_custom_sep(self):
+        b = TextBuilder(max_width=12)
+        b.wl(f"f({group(['aa', 'bb'], sep=';')})")
+        b.wl(f"f({group(['aaaa', 'bbbb', 'cccc'], sep=';')})")
+        expected = textwrap.dedent("""\
+        f(aa; bb)
+        f(
+            aaaa;
+            bbbb;
+            cccc
+        )
+        """)
+        assert b.build() == expected
+
     def test_max_width_counts_text_already_written(self):
         b = TextBuilder(max_width=20)
         b.w("x = ")

@@ -31,12 +31,12 @@ SEP = "\x02"
 CLOSE = "\x03"
 
 
-def group(items: list[str]) -> str:
+def group(items: list[str], sep: str = ",") -> str:
     """
     Format a group of comma separated items which can be split into
     multiple lines if needed by max_width.
     """
-    return f"{OPEN}{SEP.join(items)}{CLOSE}"
+    return OPEN + (sep + SEP).join(items) + CLOSE
 
 
 def split_items(body: str) -> list[str]:
@@ -63,7 +63,7 @@ def flatten(s: str) -> str:
     """
     Remove the invisible markers from a group()
     """
-    return s.replace(OPEN, "").replace(CLOSE, "").replace(SEP, ", ")
+    return s.replace(OPEN, "").replace(CLOSE, "").replace(SEP, " ")
 
 
 class TextBuilder:
@@ -220,10 +220,8 @@ class TextBuilder:
                 self.writeline(flatten(body), color=color, bg=bg)
             else:
                 # whole body doesn't fit. Print one item per line
-                items = split_items(body)
-                for i, item in enumerate(items):
-                    comma = "," if i < len(items) - 1 else ""
-                    self.writeline(item + comma, color=color, bg=bg)
+                for item in split_items(body):
+                    self.writeline(item, color=color, bg=bg)
         self.writeline(flatten(s[end + 1 :]), color=color, bg=bg)
 
     def fits(self, s: str) -> bool:

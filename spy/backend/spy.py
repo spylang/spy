@@ -149,7 +149,7 @@ class SPyBackend:
         *,
         pretty: Iterable[str] = (),
         pretty_rules: Optional[frozenset[str]] = None,
-        max_width: int = 88,
+        max_width: Optional[int] = 88,
     ) -> None:
         # pretty` is a list of user-supplied items to resolve. `pretty_rules` is an
         # already resolved set, the two are mutually exclusive
@@ -827,7 +827,9 @@ class SPyBackend:
         return "{" + value + conversion + spec + "}"
 
     def fmt_expr_BlockExpr(self, block: ast.BlockExpr) -> str:
-        b = SPyBackend(self.vm, pretty_rules=self.pretty_rules)
+        # each statement becomes one item of the group below, so the nested
+        # backend must not split it into more lines
+        b = SPyBackend(self.vm, pretty_rules=self.pretty_rules, max_width=None)
         b.w_func = self.w_func
         b.scope_stack = self.scope_stack
         b.vars_declared = self.vars_declared
@@ -835,7 +837,7 @@ class SPyBackend:
             b.emit_stmt(stmt)
         parts = [l for l in b.out.build().splitlines() if l]
         parts.append(self.fmt_expr(block.value))
-        return "__block__(" + "; ".join(parts) + ")"
+        return f"__block__({group(parts, sep=';')})"
 
     def fmt_expr_AssignExpr(self, assignexpr: ast.AssignExpr) -> str:
         return self._fmt_assignexpr(
