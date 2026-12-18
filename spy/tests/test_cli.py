@@ -1,5 +1,4 @@
 import json
-import re
 import subprocess
 import sys
 import textwrap
@@ -11,27 +10,11 @@ from typer.testing import CliRunner
 
 import spy
 from spy.cli import app
+from spy.textbuilder import ANSI_ESCAPE, decolorize
 
 PYODIDE_EXE = spy.ROOT.dirpath().join("pyodide", "venv", "bin", "python")
 if not PYODIDE_EXE.exists():
     PYODIDE_EXE = None  # type: ignore
-
-# https://stackoverflow.com/a/14693789
-# 7-bit C1 ANSI sequences
-ANSI_ESCAPE = re.compile(
-    r"""
-    \x1B  # ESC
-    (?:   # 7-bit C1 Fe (except CSI)
-        [@-Z\\-_]
-    |     # or [ for CSI, followed by a control sequence
-        \[
-        [0-?]*  # Parameter bytes
-        [ -/]*  # Intermediate bytes
-        [@-~]   # Final byte
-    )
-""",
-    re.VERBOSE,
-)
 
 
 def ansi_to_readable(s: str) -> str:
@@ -46,10 +29,6 @@ def ansi_to_readable(s: str) -> str:
         return mapping.get(code, "")
 
     return ANSI_ESCAPE.sub(repl, s)
-
-
-def decolorize(s: str) -> str:
-    return ANSI_ESCAPE.sub("", s)
 
 
 @pytest.mark.usefixtures("init")
