@@ -297,7 +297,22 @@ class TestHTMLBackend:
             return a
         """)
         ret = self.get_node(d, "Return")
-        assert ret["children"][0]["node"]["src"] == "`test::bar`(x$0, 1)"
+        expected = """
+        <Return> (stmt, default)
+            | return bar(x, 1)
+            value: <Call> (expr, amber)
+                | `test::bar`(x$0, 1)
+                func: <FQNConst> (expr, amber)
+                    | `test::bar`
+                    fqn: <test::bar> (leaf, emerald)
+                args[0]: <NameLocalDirect> (expr, amber)
+                    | x$0
+                    sym: <x$0> (leaf, emerald)
+                args[1]: <Const: W_I32(1)> (expr, amber)
+                    | 1
+                    w_val: <W_I32(1)> (leaf, emerald)
+        """
+        self.assert_dump(ret, expected, show_src=True)
 
     def test_colorize(self):
         d = self.colorize("""
