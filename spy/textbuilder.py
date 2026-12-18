@@ -31,6 +31,23 @@ SEP = "\x02"
 CLOSE = "\x03"
 
 
+# <ai>Invisible annotations for the users of TextBuilder. An annotation is ANN_OPEN, some
+# text (the payload) and ANN_SEP; it is closed by ANN_CLOSE. They are not part of the
+# final text, so max_width does not count them. The user must remove them from the
+# output.</ai>
+ANN_OPEN = "\ue000"
+ANN_SEP = "\ue001"
+ANN_CLOSE = "\ue002"
+ANN_RE = re.compile(f"{ANN_OPEN}[^{ANN_SEP}]*{ANN_SEP}|{ANN_CLOSE}")
+
+
+def strip_annotations(s: str) -> str:
+    """
+    <ai>Remove the annotations (ANN_OPEN, ANN_SEP, ANN_CLOSE) from `s`.</ai>
+    """
+    return ANN_RE.sub("", s)
+
+
 def group(items: list[str], sep: str = ",") -> str:
     """
     Format a group of comma separated items which can be split into
@@ -233,8 +250,10 @@ class TextBuilder:
         # a non-empty current line already contains the indentation, else add it
         current = self.lines[-1]
         assert isinstance(current, str)
-        used = len(decolorize(current)) if current else self.level * 4
-        return used + len(s) <= self.max_width
+        used = (
+            len(strip_annotations(decolorize(current))) if current else self.level * 4
+        )
+        return used + len(strip_annotations(s)) <= self.max_width
 
     def writeblock(
         self, s: str, *, color: Optional[str] = None, bg: Optional[str] = None

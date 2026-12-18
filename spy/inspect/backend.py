@@ -7,15 +7,14 @@ from spy.backend.spy import SPyBackend
 from spy.fqn import FQN
 from spy.inspect.nodes import EOL, OutNode, OutputTree, is_noise
 from spy.location import Loc
+from spy.textbuilder import ANN_CLOSE, ANN_OPEN, ANN_SEP
 from spy.vm.function import W_ASTFunc
 from spy.vm.vm import SPyVM
 
-# Private use characters, which we put around the text of an expression to find out where
-# it ends up in the output: see `MappingBackend.fmt_expr`.
-OPEN = "\ue000"
-SEP = "\ue001"
-CLOSE = "\ue002"
-MARKER = re.compile(f"{OPEN}(\\d+){SEP}|{CLOSE}")
+# The annotations which we put around the text of an expression to find out where it ends
+# up in the output: see `MappingBackend.fmt_expr`. TextBuilder does not count them for
+# max_width.
+ANN_RE = re.compile(f"{ANN_OPEN}(\\d+){ANN_SEP}|{ANN_CLOSE}")
 
 
 class MappingBackend(SPyBackend):
@@ -38,6 +37,13 @@ class MappingBackend(SPyBackend):
         overrides: Optional[dict[int, frozenset[str]]] = None,
     ) -> None:
         super().__init__(vm, pretty_rules=rules)
+        # the first output line of the last `wl`: a stmt can be split in many lines
+        self._last_wl_start = 0
+        # where the first `wl` of `dump_w_func` ends: the header of a function can take
+        # many lines
+        self._header_end: Optional[int] = None
+        self._out_wl = self.out.wl
+        self.wl = self._wl  # type: ignore[assignment]
         self.filename = filename
         self.global_rules = rules
         self.overrides = overrides or {}
@@ -53,6 +59,12 @@ class MappingBackend(SPyBackend):
     def _new_id(self) -> int:
         self._next_id += 1
         return self._next_id
+
+    def _wl(self, s: str = "") -> None:
+        self._last_wl_start = self._current_index()
+        self._out_wl(s)
+        if self._header_end is None:
+            self._header_end = self._current_index()
 
     def _current_index(self) -> int:
         # the last element of `out.lines` is the line which is being written
@@ -99,7 +111,7 @@ class MappingBackend(SPyBackend):
         end = self._current_index()
         # a stmt which printed nothing has no place in the output
         if end > start:
-            own = start if isinstance(node, self.HEADER_FIRST) else end - 1
+            own = start if isinstance(node, self.HEADER_FIRST) else self._last_wl_start
             self.stmt_records.append((node_id, type(node).__name__, node.loc, own))
 
     def emit_stmt(self, stmt: ast.Stmt) -> None:
@@ -112,7 +124,7 @@ class MappingBackend(SPyBackend):
 
     def fmt_expr(self, expr: ast.Expr) -> str:
         """
-        Surround the text of each expr with markers, which `build_lines` turns into
+        Surround the text of each expr with annotations, which `build_lines` turns into
         the position of the expr in the output.
         """
         parent = self._expr_stack[-1] if self._expr_stack else None
@@ -124,27 +136,29 @@ class MappingBackend(SPyBackend):
         finally:
             self._expr_stack.pop()
         # there is code in the backend which compares the text of these ones, e.g. to
-        # hide the `None`s of a slice: it would not work with the markers
+        # hide the `None`s of a slice: it would not work with the annotations
         if isinstance(parent, ast.Slice):
             return text
         if isinstance(expr, ast.StrLiteral) and expr.value == "":
             return text
         self.expr_records[node_id] = (type(expr).__name__, expr.loc)
-        return f"{OPEN}{node_id}{SEP}{text}{CLOSE}"
+        return f"{ANN_OPEN}{node_id}{ANN_SEP}{text}{ANN_CLOSE}"
 
     def dump_w_func(self, fqn: FQN, w_func: W_ASTFunc) -> None:
         start = self._current_index()
         node_id = self._new_id()
+        self._header_end = None
         with self.rules_for(w_func.funcdef.loc):
             super().dump_w_func(fqn, w_func)
         self._record_stmt(node_id, w_func.funcdef, start)
         loc = w_func.funcdef.loc
-        # only the `def` line: the body is tagged by its own stmts
-        self._tag(start, start + 1, loc.filename, loc.line_start)
+        # only the `def` header: the body is tagged by its own stmts
+        assert self._header_end is not None
+        self._tag(start, self._header_end, loc.filename, loc.line_start)
 
     def build_lines(self, modname: str) -> list[str]:
         """
-        Dump the module, and return its lines without the markers. `self.tree` has
+        Dump the module, and return its lines without the annotations. `self.tree` has
         the nodes which were printed.
         """
         text = self.dump_mod(modname)
@@ -156,8 +170,8 @@ class MappingBackend(SPyBackend):
         self, text: str
     ) -> tuple[list[str], dict[int, tuple[int, int, int, int]]]:
         """
-        Remove the markers from `text`. For each id, return the (0-based line, column)
-        where the text which was surrounded by the markers starts and ends.
+        Remove the annotations from `text`. For each id, return the (0-based line, column)
+        where the text which was surrounded by the annotations starts and ends.
         """
         lines = []
         open_ids: list[tuple[int, int, int]] = []
@@ -166,7 +180,7 @@ class MappingBackend(SPyBackend):
             parts = []
             col = 0
             pos = 0
-            for m in MARKER.finditer(raw):
+            for m in ANN_RE.finditer(raw):
                 chunk = raw[pos : m.start()]
                 parts.append(chunk)
                 col += len(chunk)

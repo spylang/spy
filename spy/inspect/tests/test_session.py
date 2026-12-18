@@ -5,9 +5,9 @@ import py.path
 import pytest
 
 from spy.backend.spy import SPyBackend, resolve_pretty_rules
-from spy.inspect.backend import CLOSE, OPEN, SEP
 from spy.inspect.nodes import EOL, format_names
 from spy.inspect.session import Rendered, Session
+from spy.textbuilder import ANN_CLOSE, ANN_OPEN, ANN_SEP
 
 
 class TestSession:
@@ -247,6 +247,25 @@ class TestSession:
             "AugAssign"
         ]
 
+    def test_wrapped_lines(self, tmpdir: py.path.local) -> None:
+        src = """
+        def long_function_name(first_argument: i32, second_argument: i32, third_argument: i32) -> i32:
+            first_result = first_argument + second_argument + third_argument + first_argument
+            return first_result + second_argument + third_argument + first_argument + 1
+        """
+        session = self.compile(tmpdir, src)
+        out = session.render(resolve_pretty_rules(["none"]))
+        assert out.tree is not None
+        # the def and the stmts are split in many lines, but all of them come from the
+        # line of the stmt
+        header = [i for i, n in enumerate(out.src_lines) if n == 2]
+        assert header == [0, 1, 2, 3, 4]
+        # a stmt is a node of its first line
+        starts = {node.span[0]: node.names for node in out.tree.nodes if node.is_stmt}
+        assert starts[0] == ["FuncDef"]
+        assert starts[5] == ["AssignLocal"]
+        assert starts[14] == ["Return"]
+
     def test_inlined_call_statements(self, tmpdir: py.path.local) -> None:
         src = """
         from __spy__ import force_inline
@@ -279,7 +298,7 @@ class TestSession:
             stmt_line
         ]
 
-    def test_markers_do_not_leak(self, tmpdir: py.path.local) -> None:
+    def test_annotations_do_not_leak(self, tmpdir: py.path.local) -> None:
         src = """
         def add(a: i32, b: i32) -> i32:
             return a + b
@@ -294,7 +313,7 @@ class TestSession:
             rules = resolve_pretty_rules(names)
             out = session.render(rules)
             text = "\n".join(out.lines)
-            assert not any(c in text for c in (OPEN, SEP, CLOSE))
+            assert not any(c in text for c in (ANN_OPEN, ANN_SEP, ANN_CLOSE))
             # the output is the one of the normal backend
             assert session.vm is not None
             plain = SPyBackend(session.vm, pretty_rules=rules).dump_mod(session.modname)
