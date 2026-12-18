@@ -39,6 +39,26 @@ def group(open: str, items: list[str], close: str) -> str:
     return f"{open}{OPEN}{SEP.join(items)}{CLOSE}{close}"
 
 
+def split_items(body: str) -> list[str]:
+    """
+    Split the body of a group at its top-level SEPs. The SEPs of nested groups
+    are not split.
+    """
+    items = []
+    depth = 0
+    start = 0
+    for i, ch in enumerate(body):
+        if ch == OPEN:
+            depth += 1
+        elif ch == CLOSE:
+            depth -= 1
+        elif ch == SEP and depth == 0:
+            items.append(body[start:i])
+            start = i + 1
+    items.append(body[start:])
+    return items
+
+
 def flatten(s: str) -> str:
     """
     Remove the invisible markers from a group()
@@ -194,7 +214,16 @@ class TextBuilder:
         # write up to OPEN, then the items, then CLOSE and the rest
         self.writeline(flatten(s[:start]), color=color, bg=bg)
         with self.indent():
-            self.writeline(flatten(s[start + 1 : end]), color=color, bg=bg)
+            body = s[start + 1 : end]
+            if self.fits(flatten(body)):
+                # the whole body fits in a line
+                self.writeline(flatten(body), color=color, bg=bg)
+            else:
+                # whole body doesn't fit. Print one item per line
+                items = split_items(body)
+                for i, item in enumerate(items):
+                    comma = "," if i < len(items) - 1 else ""
+                    self.writeline(flatten(item) + comma, color=color, bg=bg)
         self.writeline(flatten(s[end + 1 :]), color=color, bg=bg)
 
     def fits(self, s: str) -> bool:

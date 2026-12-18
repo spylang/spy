@@ -199,7 +199,7 @@ class TestTextBuilder:
         assert b.build() == "f(aaaa, bbbb)\n"
 
     def test_max_width_split(self):
-        b = TextBuilder(max_width=10)
+        b = TextBuilder(max_width=16)
         b.wl("x = f" + group("(", ["aaaa", "bbbb"], ")") + " + 1")
         expected = textwrap.dedent("""\
         x = f(
@@ -214,13 +214,13 @@ class TestTextBuilder:
         assert b.build() == "aaaa + bbbb + cccc\n"
 
     def test_max_width_indent(self):
-        b = TextBuilder(max_width=16)
-        b.wl("f" + group("(", ["aaaa", "bbbb"], ")"))
+        b = TextBuilder(max_width=18)
+        b.wl("foo" + group("(", ["aaaa", "bbbb"], ")"))
         with b.indent():
-            b.wl("f" + group("(", ["aaaa", "bbbb"], ")"))
+            b.wl("foo" + group("(", ["aaaa", "bbbb"], ")"))
         expected = textwrap.dedent("""\
-        f(aaaa, bbbb)
-            f(
+        foo(aaaa, bbbb)
+            foo(
                 aaaa, bbbb
             )
         """)
@@ -239,12 +239,37 @@ class TestTextBuilder:
         assert b.build() == expected
 
     def test_max_width_nested_group(self):
-        b = TextBuilder(max_width=20)
+        b = TextBuilder(max_width=24)
         inner = "g" + group("(", ["bbbb", "cccc"], ")")
-        b.wl("f" + group("(", ["aaaa", inner], ")"))
+        b.wl("ffffff" + group("(", ["aaaa", inner], ")"))
+        expected = textwrap.dedent("""\
+        ffffff(
+            aaaa, g(bbbb, cccc)
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_one_item_per_line(self):
+        b = TextBuilder(max_width=12)
+        b.wl("f" + group("(", ["aaaa", "bbbb", "cccc"], ")"))
         expected = textwrap.dedent("""\
         f(
-            aaaa, g(bbbb, cccc)
+            aaaa,
+            bbbb,
+            cccc
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_one_item_per_line_nested(self):
+        b = TextBuilder(max_width=20)
+        inner = "g" + group("(", ["bbbb", "cccc"], ")")
+        b.wl("f" + group("(", ["aaaa", inner, "dddd"], ")"))
+        expected = textwrap.dedent("""\
+        f(
+            aaaa,
+            g(bbbb, cccc),
+            dddd
         )
         """)
         assert b.build() == expected
