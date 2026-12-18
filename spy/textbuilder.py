@@ -1,18 +1,85 @@
+import re
 import textwrap
 from contextlib import contextmanager
 from typing import Iterator, Optional, Union
+
+# https://stackoverflow.com/a/14693789
+# 7-bit C1 ANSI sequences
+ANSI_ESCAPE = re.compile(
+    r"""
+    \x1B  # ESC
+    (?:   # 7-bit C1 Fe (except CSI)
+        [@-Z\\-_]
+    |     # or [ for CSI, followed by a control sequence
+        \[
+        [0-?]*  # Parameter bytes
+        [ -/]*  # Intermediate bytes
+        [@-~]   # Final byte
+    )
+""",
+    re.VERBOSE,
+)
+
+
+def decolorize(s: str) -> str:
+    return ANSI_ESCAPE.sub("", s)
+
+
+# Invisible markers around a group of comma-separated items, see group()
+OPEN = "\x01"
+SEP = "\x02"
+CLOSE = "\x03"
+
+
+def group(items: list[str], sep: str = ",") -> str:
+    """
+    Format a group of comma separated items which can be split into
+    multiple lines if needed by max_width.
+    """
+    return OPEN + (sep + SEP).join(items) + CLOSE
+
+
+def split_items(body: str) -> list[str]:
+    """
+    Split the body of a group at its top-level SEPs. The SEPs of nested groups
+    are not split.
+    """
+    items = []
+    depth = 0
+    start = 0
+    for i, ch in enumerate(body):
+        if ch == OPEN:
+            depth += 1
+        elif ch == CLOSE:
+            depth -= 1
+        elif ch == SEP and depth == 0:
+            items.append(body[start:i])
+            start = i + 1
+    items.append(body[start:])
+    return items
+
+
+def flatten(s: str) -> str:
+    """
+    Remove the invisible markers from a group()
+    """
+    return s.replace(OPEN, "").replace(CLOSE, "").replace(SEP, " ")
 
 
 class TextBuilder:
     level: int  # indentation level
     lines: list[Union[str, "TextBuilder"]]
     use_colors: bool
+    max_width: Optional[int]
     color_level: list[tuple[Optional[str], Optional[str]]]  # stack of (color, bg) pairs
 
-    def __init__(self, *, use_colors: bool = False) -> None:
+    def __init__(
+        self, *, use_colors: bool = False, max_width: Optional[int] = None
+    ) -> None:
         self.level = 0
         self.lines = [""]
         self.use_colors = use_colors
+        self.max_width = max_width
         self.fmt = ColorFormatter(use_colors)
         self.color_level = [(None, None)]  # Start with no color
 
@@ -70,7 +137,7 @@ class TextBuilder:
         The nested builder can be written independently of the outer one, and
         it will be built automatically when the outer is built.
         """
-        nested = TextBuilder(use_colors=self.use_colors)
+        nested = TextBuilder(use_colors=self.use_colors, max_width=self.max_width)
         if not detached:
             self.attach_nested_builder(nested)
         return nested
@@ -119,8 +186,55 @@ class TextBuilder:
     def writeline(
         self, s: str = "", *, color: Optional[str] = None, bg: Optional[str] = None
     ) -> None:
-        self.write(s, color=color, bg=bg)
-        self.lines.append("")
+        """
+        Write a line. If it is longer than max_width, split it black-style at the
+        last group().
+        """
+        # first, try to write the whole line without splitting
+        flat = flatten(s)
+        end = s.rfind(CLOSE)
+        if end == -1 or self.fits(flat):
+            self.write(flat, color=color, bg=bg)
+            self.lines.append("")
+            return
+
+        # it didn't fit. Time to format it into multiple lines. `end` points to a CLOSE,
+        # find its OPEN
+        depth = 0
+        start = end
+        while True:
+            start -= 1
+            if s[start] == CLOSE:
+                depth += 1
+            elif s[start] == OPEN:
+                if depth == 0:
+                    break
+                depth -= 1
+
+        # write up to OPEN, then the items, then CLOSE and the rest
+        self.writeline(s[:start], color=color, bg=bg)
+        with self.indent():
+            body = s[start + 1 : end]
+            if self.fits(flatten(body)):
+                # the whole body fits in a line
+                self.writeline(flatten(body), color=color, bg=bg)
+            else:
+                # whole body doesn't fit. Print one item per line
+                for item in split_items(body):
+                    self.writeline(item, color=color, bg=bg)
+        self.writeline(flatten(s[end + 1 :]), color=color, bg=bg)
+
+    def fits(self, s: str) -> bool:
+        """
+        Does `s` fit in the current line?
+        """
+        if self.max_width is None:
+            return True
+        # a non-empty current line already contains the indentation, else add it
+        current = self.lines[-1]
+        assert isinstance(current, str)
+        used = len(decolorize(current)) if current else self.level * 4
+        return used + len(s) <= self.max_width
 
     def writeblock(
         self, s: str, *, color: Optional[str] = None, bg: Optional[str] = None

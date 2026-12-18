@@ -71,8 +71,10 @@ def run_sanity_check_fixture(tmpdir_factory):
 
 @only_interp
 class TestSPyBackend(CompilerTest):
-    def assert_dump(self, expected: str, *, modname: str = "test") -> None:
-        b = SPyBackend(self.vm)
+    def assert_dump(
+        self, expected: str, *, modname: str = "test", max_width: int = 88
+    ) -> None:
+        b = SPyBackend(self.vm, max_width=max_width)
         got = b.dump_mod(modname).strip()
         self.assert_same(got, expected)
 
@@ -611,6 +613,101 @@ class TestSPyBackend(CompilerTest):
             x$0: i32 = 1
             return x$0
         """)
+
+    def test_wrap_call(self):
+        src = """
+        def foo() -> None:
+            bar(aaaaa, bbbbb)
+        """
+        expected = """
+        def foo() -> None:
+            bar(
+                aaaaa, bbbbb
+            )
+        """
+        self.compile(src)
+        self.assert_dump(expected, max_width=20)
+
+    def test_wrap_def(self):
+        src = """
+        def foo(a: i32, b: i32) -> None:
+            def bar(a: i32, b: i32) -> None:
+                pass
+        """
+        expected = """
+        def foo(
+            a: i32, b: i32
+        ) -> None:
+            def bar(
+                a: i32, b: i32
+            ) -> None:
+                pass
+        """
+        self.compile(src)
+        self.assert_dump(expected, max_width=24)
+
+    def test_wrap_brackets(self):
+        src = """
+        def foo() -> None:
+            obj.meth(aaaaa, bbbbb)
+            obj[aaaaa, bbbbb]
+            obj[aaaaa, bbbbb] = 0
+            obj[aaaaa, bbbbb] += 1
+            x = [aaaaa, bbbbb]
+            y = (aaaaa, bbbbb)
+            z = {aaaaa: bbbbb}
+        """
+        expected = """
+        def foo() -> None:
+            obj.meth(
+                aaaaa, bbbbb
+            )
+            obj[
+                aaaaa, bbbbb
+            ]
+            obj[
+                aaaaa, bbbbb
+            ] = 0
+            obj[
+                aaaaa, bbbbb
+            ] += 1
+            x$0 = [
+                aaaaa, bbbbb
+            ]
+            y$0 = (
+                aaaaa, bbbbb
+            )
+            z$0 = {
+                aaaaa: bbbbb
+            }
+        """
+        self.compile(src)
+        self.assert_dump(expected, max_width=20)
+
+    def test_wrap_dont_split_fstring(self):
+        src = """
+        def foo() -> str:
+            return f"{bar(aaaaa, bbbbb)}"
+        """
+        self.compile(src)
+        self.assert_dump(src, max_width=20)
+
+    def test_wrap_blockexpr(self):
+        self.compile("""
+        def foo() -> i32:
+            return __block__('''
+                x: i32 = 1
+                x
+            ''') + 2
+        """)
+        expected = """
+        def foo() -> i32:
+            return __block__(
+                x$0: i32 = 1;
+                x$0
+            ) + 2
+        """
+        self.assert_dump(expected, max_width=24)
 
     def test_typed_consts(self):
         self.backend = "doppler"
