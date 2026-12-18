@@ -31,23 +31,6 @@ SEP = "\x02"
 CLOSE = "\x03"
 
 
-# <ai>Invisible annotations for the users of TextBuilder. An annotation is ANN_OPEN, some
-# text (the payload) and ANN_SEP; it is closed by ANN_CLOSE. They are not part of the
-# final text, so max_width does not count them. The user must remove them from the
-# output.</ai>
-ANN_OPEN = "\ue000"
-ANN_SEP = "\ue001"
-ANN_CLOSE = "\ue002"
-ANN_RE = re.compile(f"{ANN_OPEN}[^{ANN_SEP}]*{ANN_SEP}|{ANN_CLOSE}")
-
-
-def strip_annotations(s: str) -> str:
-    """
-    <ai>Remove the annotations (ANN_OPEN, ANN_SEP, ANN_CLOSE) from `s`.</ai>
-    """
-    return ANN_RE.sub("", s)
-
-
 def group(items: list[str], sep: str = ",") -> str:
     """
     Format a group of comma separated items which can be split into
@@ -81,6 +64,28 @@ def flatten(s: str) -> str:
     Remove the invisible markers from a group()
     """
     return s.replace(OPEN, "").replace(CLOSE, "").replace(SEP, " ")
+
+
+# ANNOTATIONS: users of TextBuilder can write "annotations", which contain inline
+# metadata in the string. The annotations are not supposed to end up in the final text
+# and the user is responsible to strip them AFTER calling build.  The annotations don't
+# count for the purpose of computing the width of a line for max_width, see
+# TextBuilder.fits().
+ANN_OPEN = "\ue000"
+ANN_SEP = "\ue001"
+ANN_CLOSE = "\ue002"
+ANN_RE = re.compile(f"{ANN_OPEN}[^{ANN_SEP}]*{ANN_SEP}|{ANN_CLOSE}")
+
+
+def annotate(text: str, payload: str) -> str:
+    """
+    Attach `payload` to `text`
+    """
+    return ANN_OPEN + payload + ANN_SEP + text + ANN_CLOSE
+
+
+def strip_annotations(s: str) -> str:
+    return ANN_RE.sub("", s)
 
 
 class TextBuilder:

@@ -3,11 +3,9 @@ import textwrap
 import pytest
 
 from spy.textbuilder import (
-    ANN_CLOSE,
-    ANN_OPEN,
-    ANN_SEP,
     ColorFormatter,
     TextBuilder,
+    annotate,
     group,
 )
 
@@ -346,10 +344,9 @@ class TestTextBuilder:
     def test_max_width_ignores_annotations(self):
         # <ai>The annotations are not part of the final text, so they must not count.</ai>
         b = TextBuilder(max_width=20)
-        b.w(f"{ANN_OPEN}1{ANN_SEP}x = {ANN_CLOSE}")
-        b.wl(f"{ANN_OPEN}22{ANN_SEP}f({group(['aaaa', 'bbbb'])}){ANN_CLOSE}")
-        expected = f"{ANN_OPEN}1{ANN_SEP}x = {ANN_CLOSE}"
-        expected += f"{ANN_OPEN}22{ANN_SEP}f(aaaa, bbbb){ANN_CLOSE}\n"
+        b.w(annotate("x = ", "1"))
+        b.wl(annotate(f"f({group(['aaaa', 'bbbb'])})", "22"))
+        expected = annotate("x = ", "1") + annotate("f(aaaa, bbbb)", "22") + "\n"
         assert b.build() == expected
 
 
