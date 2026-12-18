@@ -569,7 +569,28 @@ class TestSPyBackend(CompilerTest):
         """)
         self.assert_dump("""
         def foo() -> i32:
-            return __block__(x$0: i32 = 1; x$0) + 2
+            return __block__(
+                x$0: i32 = 1
+                x$0
+            ) + 2
+        """)
+
+    def test_blockexpr_nested_if(self):
+        self.compile("""
+        def foo(a: i32) -> i32:
+            return __block__('''
+                if a:
+                    pass
+                a
+            ''') + 2
+        """)
+        self.assert_dump("""
+        def foo(a: i32) -> i32:
+            return __block__(
+                if a$0:
+                    pass
+                a$0
+            ) + 2
         """)
 
     def test_blockexpr_stmt(self):
@@ -703,7 +724,7 @@ class TestSPyBackend(CompilerTest):
         expected = """
         def foo() -> i32:
             return __block__(
-                x$0: i32 = 1;
+                x$0: i32 = 1
                 x$0
             ) + 2
         """

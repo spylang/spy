@@ -827,17 +827,21 @@ class SPyBackend:
         return "{" + value + conversion + spec + "}"
 
     def fmt_expr_BlockExpr(self, block: ast.BlockExpr) -> str:
-        # each statement becomes one item of the group below, so the nested
-        # backend must not split it into more lines
-        b = SPyBackend(self.vm, pretty_rules=self.pretty_rules, max_width=None)
+        # Format the stmts with a nested SPyBackend.  The nested max_width takes into
+        # account the current indentation.
+        max_width = self.out.max_width
+        if max_width is not None:
+            max_width -= 4 * (self.out.level + 1)
+        b = SPyBackend(self.vm, pretty_rules=self.pretty_rules, max_width=max_width)
         b.w_func = self.w_func
         b.scope_stack = self.scope_stack
         b.vars_declared = self.vars_declared
         for stmt in block.body:
             b.emit_stmt(stmt)
-        parts = [l for l in b.out.build().splitlines() if l]
-        parts.append(self.fmt_expr(block.value))
-        return f"__block__({group(parts, sep=';')})"
+        b.wl(b.fmt_expr(block.value))
+        lines = [l for l in b.out.build().splitlines() if l]
+        body = "\n".join("    " + l for l in lines)
+        return f"__block__(\n{body}\n)"
 
     def fmt_expr_AssignExpr(self, assignexpr: ast.AssignExpr) -> str:
         return self._fmt_assignexpr(

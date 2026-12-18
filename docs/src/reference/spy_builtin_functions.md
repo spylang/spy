@@ -122,5 +122,10 @@ def main() -> None:
 ```sh
 # spy rs inline_demo.spy
 def main() -> None:
-    `_print::_print_one[i32]::impl`(__block__(x$0: i32 = 1; x$0 + 1))
+    `_print::_print_one[i32]::impl`(
+        __block__(
+            x$0: i32 = 1
+            x$0 + 1
+        )
+    )
 ```
