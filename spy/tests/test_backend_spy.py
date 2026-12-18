@@ -684,6 +684,14 @@ class TestSPyBackend(CompilerTest):
         self.compile(src)
         self.assert_dump(expected, max_width=20)
 
+    def test_wrap_dont_split_fstring(self):
+        src = """
+        def foo() -> str:
+            return f"{bar(aaaaa, bbbbb)}"
+        """
+        self.compile(src)
+        self.assert_dump(src, max_width=20)
+
     def test_typed_consts(self):
         self.backend = "doppler"
         src = """

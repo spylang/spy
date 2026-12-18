@@ -12,7 +12,7 @@ from spy import ast
 from spy.analyze.sym import FrameInfo
 from spy.fqn import FQN
 from spy.parser import Parser
-from spy.textbuilder import TextBuilder, group
+from spy.textbuilder import TextBuilder, flatten, group
 from spy.util import magic_dispatch
 from spy.vm.b import TYPES, B
 from spy.vm.exc import W_Exception
@@ -818,7 +818,8 @@ class SPyBackend:
         return "".join(parts)
 
     def _fmt_FormattedExpr(self, item: ast.FormattedExpr) -> str:
-        value = self.fmt_expr(item.value)
+        # an f-string cannot be split across lines: flatten() to remove the markers
+        value = flatten(self.fmt_expr(item.value))
         conversion = f"!{item.conversion}" if item.conversion else ""
         spec = ""
         if item.format_spec is not None:
