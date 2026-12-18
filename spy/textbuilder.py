@@ -223,7 +223,7 @@ class TextBuilder:
                 items = split_items(body)
                 for i, item in enumerate(items):
                     comma = "," if i < len(items) - 1 else ""
-                    self.writeline(flatten(item) + comma, color=color, bg=bg)
+                    self.writeline(item + comma, color=color, bg=bg)
         self.writeline(flatten(s[end + 1 :]), color=color, bg=bg)
 
     def fits(self, s: str) -> bool:

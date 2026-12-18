@@ -274,6 +274,22 @@ class TestTextBuilder:
         """)
         assert b.build() == expected
 
+    def test_max_width_split_item_recursively(self):
+        b = TextBuilder(max_width=12)
+        inner = "g" + group("(", ["bbbb", "cccc"], ")")
+        b.wl("f" + group("(", ["aaaa", inner, "dddd"], ")"))
+        expected = textwrap.dedent("""\
+        f(
+            aaaa,
+            g(
+                bbbb,
+                cccc
+            ),
+            dddd
+        )
+        """)
+        assert b.build() == expected
+
     def test_max_width_counts_text_already_written(self):
         b = TextBuilder(max_width=20)
         b.w("x = ")
