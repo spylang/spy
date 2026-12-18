@@ -986,7 +986,13 @@ class TestDoppler:
         """)
         expected = """
         def foo(a: i32, b: i32) -> i32:
-            return __block__(x$0: i32 = a$0; x$0 + 1) + __block__(x$1: i32 = b$0; x$1 + 1)
+            return __block__(
+                x$0: i32 = a$0
+                x$0 + 1
+            ) + __block__(
+                x$1: i32 = b$0
+                x$1 + 1
+            )
         """
         self.assert_dump(expected, funcname="foo", pretty=("no-inlined-call",))
 

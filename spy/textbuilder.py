@@ -66,6 +66,28 @@ def flatten(s: str) -> str:
     return s.replace(OPEN, "").replace(CLOSE, "").replace(SEP, " ")
 
 
+# ANNOTATIONS: users of TextBuilder can write "annotations", which contain inline
+# metadata in the string. The annotations are not supposed to end up in the final text
+# and the user is responsible to strip them AFTER calling build.  The annotations don't
+# count for the purpose of computing the width of a line for max_width, see
+# TextBuilder.fits().
+ANN_OPEN = "\ue000"
+ANN_SEP = "\ue001"
+ANN_CLOSE = "\ue002"
+ANN_RE = re.compile(f"{ANN_OPEN}[^{ANN_SEP}]*{ANN_SEP}|{ANN_CLOSE}")
+
+
+def annotate(text: str, payload: str) -> str:
+    """
+    Attach `payload` to `text`
+    """
+    return ANN_OPEN + payload + ANN_SEP + text + ANN_CLOSE
+
+
+def strip_annotations(s: str) -> str:
+    return ANN_RE.sub("", s)
+
+
 class TextBuilder:
     level: int  # indentation level
     lines: list[Union[str, "TextBuilder"]]
@@ -233,8 +255,10 @@ class TextBuilder:
         # a non-empty current line already contains the indentation, else add it
         current = self.lines[-1]
         assert isinstance(current, str)
-        used = len(decolorize(current)) if current else self.level * 4
-        return used + len(s) <= self.max_width
+        used = (
+            len(strip_annotations(decolorize(current))) if current else self.level * 4
+        )
+        return used + len(strip_annotations(s)) <= self.max_width
 
     def writeblock(
         self, s: str, *, color: Optional[str] = None, bg: Optional[str] = None

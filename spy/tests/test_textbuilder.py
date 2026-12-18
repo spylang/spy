@@ -2,7 +2,12 @@ import textwrap
 
 import pytest
 
-from spy.textbuilder import ColorFormatter, TextBuilder, group
+from spy.textbuilder import (
+    ColorFormatter,
+    TextBuilder,
+    annotate,
+    group,
+)
 
 
 class TestTextBuilder:
@@ -335,6 +340,14 @@ class TestTextBuilder:
         b.w("x = ", color="red")
         b.wl(f"f({group(['aaaa', 'bbbb'])})")
         assert b.build() == "\x1b[31;01mx = \x1b[00mf(aaaa, bbbb)\n"
+
+    def test_max_width_ignores_annotations(self):
+        # <ai>The annotations are not part of the final text, so they must not count.</ai>
+        b = TextBuilder(max_width=20)
+        b.w(annotate("x = ", "1"))
+        b.wl(annotate(f"f({group(['aaaa', 'bbbb'])})", "22"))
+        expected = annotate("x = ", "1") + annotate("f(aaaa, bbbb)", "22") + "\n"
+        assert b.build() == expected
 
 
 class TestColorFormatter:

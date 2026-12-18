@@ -9,6 +9,7 @@ from spy.cli.commands.completion import completion
 from spy.cli.commands.execute import execute
 from spy.cli.commands.format import format
 from spy.cli.commands.imports import imports
+from spy.cli.commands.inspect import inspect
 from spy.cli.commands.parse import parse
 from spy.cli.commands.pyparse import pyparse
 from spy.cli.commands.redshift import redshift
@@ -33,6 +34,7 @@ app.spy_command(execute, name="execute", default=True, strict_argv=True)
 app.spy_command(build, name="build", strict_argv=True)
 app.spy_command(redshift, name="redshift | rs", strict_argv=True)
 app.spy_command(colorize, name="colorize")
+app.spy_command(inspect, name="inspect")
 app.spy_command(astcompile, name="astcompile")
 app.spy_command(parse, name="parse")
 app.spy_command(pyparse, name="pyparse")

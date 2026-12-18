@@ -10,25 +10,12 @@ from typer.testing import CliRunner
 
 import spy
 from spy.cli import app
-from spy.textbuilder import ANSI_ESCAPE, decolorize
+from spy.tests.test_highlight import ansi_to_readable
+from spy.textbuilder import decolorize
 
 PYODIDE_EXE = spy.ROOT.dirpath().join("pyodide", "venv", "bin", "python")
 if not PYODIDE_EXE.exists():
     PYODIDE_EXE = None  # type: ignore
-
-
-def ansi_to_readable(s: str) -> str:
-    mapping = {
-        "\x1b[48;5;174m": "[R]",  # 256-color: light pink (red)
-        "\x1b[48;5;110m": "[B]",  # 256-color: light steel blue (blue)
-        "\x1b[0m": "[/COLOR]",  # reset (end of color)
-    }
-
-    def repl(match):
-        code = match.group(0)
-        return mapping.get(code, "")
-
-    return ANSI_ESCAPE.sub(repl, s)
 
 
 @pytest.mark.usefixtures("init")
@@ -236,18 +223,19 @@ class TestMain:
         """
         test1_spy = self.write("test1.spy", src)
         _, stdout = self.run("colorize", test1_spy, decolorize_stdout=False)
-        # B stands for Blue, R for Red, [/COLOR] means that the ANSI has been reset
+        color_map = {"bg_red": "R", "bg_blue": "B", "black": None}
+        # [/] means RESET
         expected = textwrap.dedent("""
         def factorial(n: i32) -> i32:
-            [R]res = [/COLOR][B]1[/COLOR]
-            for i in [B]range[/COLOR][R](n)[/COLOR]:
-                [R]res *= (i+[/COLOR][B]1[/COLOR][R])[/COLOR]
-            return [R]res[/COLOR]
+            [R]res = [/][B]1[/]
+            for i in [B]range[/][R](n)[/]:
+                [R]res *= (i+[/][B]1[/][R])[/]
+            return [R]res[/]
 
         def main() -> None:
-            [B]print[/COLOR][R]([/COLOR][B]factorial[/COLOR][R]([/COLOR][B]5[/COLOR][R]))[/COLOR]
+            [B]print[/][R]([/][B]factorial[/][R]([/][B]5[/][R]))[/]
         """)  # noqa
-        assert ansi_to_readable(stdout.strip()) == expected.strip()
+        assert ansi_to_readable(stdout.strip(), color_map) == expected.strip()
 
         src = """
         @blue
@@ -266,10 +254,10 @@ class TestMain:
             return int
 
         def main() -> None:
-            [B]T = get_Type()[/COLOR]    # T is blue
-            [B]print[/COLOR][R]([/COLOR][B]T[/COLOR][R])[/COLOR]
+            [B]T = get_Type()[/]    # T is blue
+            [B]print[/][R]([/][B]T[/][R])[/]
         """)  # noqa
-        assert ansi_to_readable(stdout.strip()) == expected.strip()
+        assert ansi_to_readable(stdout.strip(), color_map) == expected.strip()
 
     def test_cwrite(self):
         self.run("build", "--no-compile", "--build-dir", self.tmpdir, self.main_spy)
