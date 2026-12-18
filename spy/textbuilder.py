@@ -31,12 +31,12 @@ SEP = "\x02"
 CLOSE = "\x03"
 
 
-def group(open: str, items: list[str], close: str) -> str:
+def group(items: list[str]) -> str:
     """
-    Format a bracketed group of comma separated items which can be split into
+    Format a group of comma separated items which can be split into
     multiple lines if needed by max_width.
     """
-    return f"{open}{OPEN}{SEP.join(items)}{CLOSE}{close}"
+    return f"{OPEN}{SEP.join(items)}{CLOSE}"
 
 
 def split_items(body: str) -> list[str]:

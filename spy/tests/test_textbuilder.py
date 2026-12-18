@@ -190,17 +190,17 @@ class TestTextBuilder:
 
     def test_max_width_none(self):
         b = TextBuilder()
-        b.wl("f" + group("(", ["a" * 50, "b" * 50], ")"))
+        b.wl(f"f({group(['a' * 50, 'b' * 50])})")
         assert b.build() == "f(" + "a" * 50 + ", " + "b" * 50 + ")\n"
 
     def test_max_width_fits(self):
         b = TextBuilder(max_width=20)
-        b.wl("f" + group("(", ["aaaa", "bbbb"], ")"))
+        b.wl(f"f({group(['aaaa', 'bbbb'])})")
         assert b.build() == "f(aaaa, bbbb)\n"
 
     def test_max_width_split(self):
         b = TextBuilder(max_width=16)
-        b.wl("x = f" + group("(", ["aaaa", "bbbb"], ")") + " + 1")
+        b.wl(f"x = f({group(['aaaa', 'bbbb'])}) + 1")
         expected = textwrap.dedent("""\
         x = f(
             aaaa, bbbb
@@ -215,9 +215,9 @@ class TestTextBuilder:
 
     def test_max_width_indent(self):
         b = TextBuilder(max_width=18)
-        b.wl("foo" + group("(", ["aaaa", "bbbb"], ")"))
+        b.wl(f"foo({group(['aaaa', 'bbbb'])})")
         with b.indent():
-            b.wl("foo" + group("(", ["aaaa", "bbbb"], ")"))
+            b.wl(f"foo({group(['aaaa', 'bbbb'])})")
         expected = textwrap.dedent("""\
         foo(aaaa, bbbb)
             foo(
@@ -228,8 +228,8 @@ class TestTextBuilder:
 
     def test_max_width_split_last_group(self):
         b = TextBuilder(max_width=20)
-        f = "f" + group("(", ["aaaa", "bbbb"], ")")
-        g = "g" + group("(", ["cccc", "dddd"], ")")
+        f = f"f({group(['aaaa', 'bbbb'])})"
+        g = f"g({group(['cccc', 'dddd'])})"
         b.wl(f"{f} + {g}")
         expected = textwrap.dedent("""\
         f(aaaa, bbbb) + g(
@@ -240,8 +240,8 @@ class TestTextBuilder:
 
     def test_max_width_nested_group(self):
         b = TextBuilder(max_width=24)
-        inner = "g" + group("(", ["bbbb", "cccc"], ")")
-        b.wl("ffffff" + group("(", ["aaaa", inner], ")"))
+        inner = f"g({group(['bbbb', 'cccc'])})"
+        b.wl(f"ffffff({group(['aaaa', inner])})")
         expected = textwrap.dedent("""\
         ffffff(
             aaaa, g(bbbb, cccc)
@@ -251,7 +251,7 @@ class TestTextBuilder:
 
     def test_max_width_one_item_per_line(self):
         b = TextBuilder(max_width=12)
-        b.wl("f" + group("(", ["aaaa", "bbbb", "cccc"], ")"))
+        b.wl(f"f({group(['aaaa', 'bbbb', 'cccc'])})")
         expected = textwrap.dedent("""\
         f(
             aaaa,
@@ -263,8 +263,8 @@ class TestTextBuilder:
 
     def test_max_width_one_item_per_line_nested(self):
         b = TextBuilder(max_width=20)
-        inner = "g" + group("(", ["bbbb", "cccc"], ")")
-        b.wl("f" + group("(", ["aaaa", inner, "dddd"], ")"))
+        inner = f"g({group(['bbbb', 'cccc'])})"
+        b.wl(f"f({group(['aaaa', inner, 'dddd'])})")
         expected = textwrap.dedent("""\
         f(
             aaaa,
@@ -276,8 +276,8 @@ class TestTextBuilder:
 
     def test_max_width_split_item_recursively(self):
         b = TextBuilder(max_width=12)
-        inner = "g" + group("(", ["bbbb", "cccc"], ")")
-        b.wl("f" + group("(", ["aaaa", inner, "dddd"], ")"))
+        inner = f"g({group(['bbbb', 'cccc'])})"
+        b.wl(f"f({group(['aaaa', inner, 'dddd'])})")
         expected = textwrap.dedent("""\
         f(
             aaaa,
@@ -292,8 +292,8 @@ class TestTextBuilder:
 
     def test_max_width_split_head(self):
         b = TextBuilder(max_width=14)
-        f = "f" + group("(", ["aaaa", "bbbb"], ")")
-        g = "g" + group("(", ["cccc", "dddd"], ")")
+        f = f"f({group(['aaaa', 'bbbb'])})"
+        g = f"g({group(['cccc', 'dddd'])})"
         b.wl(f"{f} + {g}")
         expected = textwrap.dedent("""\
         f(
@@ -308,7 +308,7 @@ class TestTextBuilder:
         b = TextBuilder(max_width=20)
         b.w("x = ")
         b.w("yyyyyy")
-        b.wl("f" + group("(", ["aaaa", "bbbb"], ")"))
+        b.wl(f"f({group(['aaaa', 'bbbb'])})")
         expected = textwrap.dedent("""\
         x = yyyyyyf(
             aaaa, bbbb
@@ -319,7 +319,7 @@ class TestTextBuilder:
     def test_max_width_ignores_colors(self):
         b = TextBuilder(use_colors=True, max_width=20)
         b.w("x = ", color="red")
-        b.wl("f" + group("(", ["aaaa", "bbbb"], ")"))
+        b.wl(f"f({group(['aaaa', 'bbbb'])})")
         assert b.build() == "\x1b[31;01mx = \x1b[00mf(aaaa, bbbb)\n"
 
 
