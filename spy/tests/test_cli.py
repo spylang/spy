@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import textwrap
@@ -13,9 +14,19 @@ from spy.cli import app
 from spy.tests.test_highlight import ansi_to_readable
 from spy.textbuilder import decolorize
 
+IS_DARWIN = sys.platform == "darwin"
+
 PYODIDE_EXE = spy.ROOT.dirpath().join("pyodide", "venv", "bin", "python")
 if not PYODIDE_EXE.exists():
     PYODIDE_EXE = None  # type: ignore
+
+
+def flat(output: str) -> str:
+    """
+    Make a CLI error message easy to grep: typer draws errors in a box and
+    wraps long lines, so drop the box and collapse whitespace.
+    """
+    return " ".join(re.sub(r"[│╭╮╰╯─]", " ", decolorize(output)).split())
 
 
 @pytest.mark.usefixtures("init")
@@ -310,6 +321,67 @@ class TestMain:
             print(out)
             assert False, f"command failed: {cmd}"
         assert out == "hello world"
+
+    @pytest.fixture
+    def spy_cache(self, monkeypatch):
+        """
+        The libspy variants built by a test go to a private cache, not to the
+        one of the user.
+        """
+        cache = self.tmpdir.join("spy-cache")
+        monkeypatch.setenv("SPY_CACHE_DIR", str(cache))
+        return cache
+
+    def build_march(self, *args: str) -> Any:
+        # not self.run: we also want to check the failures
+        cmdline = ["build", "--build-dir", str(self.tmpdir), "--gc", "none", *args]
+        return self.runner.invoke(app, [*cmdline, str(self.main_spy)])
+
+    def test_build_march_requires_native_target(self):
+        res = self.build_march("--target", "wasi", "--march", "native")
+        assert res.exit_code == 2  # click.UsageError
+        assert "--march can only be used with --target native" in flat(res.output)
+
+    def test_build_march_unknown_to_the_compiler(self):
+        # we fail before generating anything
+        res = self.build_march("--march", "not-a-real-arch")
+        assert res.exit_code == 2
+        assert "'not-a-real-arch' is not a valid -march value" in flat(res.output)
+        assert not self.tmpdir.join("build.ninja").check()
+
+    @pytest.mark.skipif(IS_DARWIN, reason="-march=native varies with Apple clang")
+    def test_build_march(self, spy_cache, capfd):
+        res = self.build_march("--march", "native", "-x", "--release")
+        assert res.exit_code == 0, res.exception
+        out, err = capfd.readouterr()
+        assert "hello world" in out
+        # the executable links to the libspy built for this march
+        [libdir] = spy_cache.join("libspy", "native").listdir()
+        assert libdir.basename.startswith("release-march-native-")
+        ninja = self.tmpdir.join("build.ninja").read()
+        assert "-march=native" in ninja
+        assert f"-L {libdir}" in ninja
+
+    @pytest.mark.skipif(IS_DARWIN, reason="--static is not supported on macOS")
+    def test_build_march_static(self, spy_cache, capfd):
+        res = self.build_march("--static", "--march", "native", "-x")
+        assert res.exit_code == 0, res.exception
+        out, err = capfd.readouterr()
+        assert "hello world" in out
+        assert spy_cache.join("libspy", "native-static").check(dir=True)
+
+    def test_cache_clear(self, spy_cache):
+        spy_cache.join("libspy", "native", "release-march-native-" + "0" * 16).ensure(
+            "libspy.a"
+        )
+        spy_cache.join("libspy", "native", "debug-march-native-" + "1" * 16).ensure(
+            "libspy.a"
+        )
+        _, stdout = self.run("cache", "clear")
+        assert "2" in stdout
+        assert not spy_cache.join("libspy").check()
+        _, stdout = self.run("cache", "clear")
+        assert "Nothing to remove" in stdout
 
     def test_build_and_execute(self, capfd):
         res, stdout = self.run(
