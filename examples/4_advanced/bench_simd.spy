@@ -1,0 +1,365 @@
+"""
+Benchmarks comparing scalar (non-SIMD) and SIMD implementations of a few
+simple elementwise / reduction kernels.
+
+Build and run (release mode):
+
+  spy build -x --release bench_simd.spy
+
+The SIMD vector size is the module constant SIMD_BYTES (in bytes, so the number
+of lanes depends on the dtype: SIMD_BYTES // sizeof(dtype)). Edit it to compare
+different widths, e.g. 16 (SSE / NEON), 32 (AVX2) or 64 (AVX-512).
+
+Note that without `-march` the C compiler can only use the baseline instruction
+set of the CPU (SSE2 on x86-64), so wider vectors are split in several
+instructions and the speedups are underestimated. In particular, `simd.exp`
+uses `fma`: without hardware support, each `fma` is a (slow) libm call, and the
+exp benchmark is several times slower than the scalar one.  The SPy arrays are allocated
+with an alignment of SIMD_BYTES and are cast to arrays of SIMD vectors with
+`cast`, so there is no explicit load or store: `vx = xv[i]` and `ov[i] = v`.
+"""
+
+import simd
+
+from __spy__ import is_compiled
+from math import exp
+from time import time
+from simd import SIMD
+from unsafe import gc_alloc, gc_ptr, align, align_cast, cast, sizeof
+
+# size of the SIMD vectors in bytes (also the alignment of the arrays)
+SIMD_BYTES = 16
+
+
+@blue.generic
+def simd_width_of(T):
+    """Number of lanes of a SIMD vector of dtype T."""
+    return SIMD_BYTES // sizeof(T)
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+
+
+def fill[T](arr: gc_ptr[T], n: i32, start: T, step: T) -> None:
+    # computed from the index (not accumulated) so that the values do not
+    # depend on the rounding errors of the dtype
+    for i in range(n):
+        arr[i] = start + step * i
+
+
+def approx_eq[T](a: T, b: T, rel_tol: T) -> bool:
+    d = abs(a - b)
+    ok = d / abs(a) < rel_tol
+    return ok
+
+
+def report[T](name: str, ts: f64, tv: f64, ref: T, got: T, rel_tol: T = 1e-4) -> None:
+    ratio = ts / tv
+    # WIP: f64.__format__: format spec not supported
+    scalar = round(ts, 4)
+    simd = round(tv, 4)
+    speedup = round(ratio, 2)
+    ok = approx_eq[T](ref, got, rel_tol)
+    print(
+        f"# {name:<8} {scalar= } s,  {simd= } s,  {speedup= } x,  "
+        f"ok= {str(ok)},  {ref= }"
+    )
+
+
+# ---------------------------------------------------------------------------
+# SAXPY:  out = a * x + y
+# ---------------------------------------------------------------------------
+
+
+def saxpy_scalar[T](a: T, x: gc_ptr[T], y: gc_ptr[T], out: gc_ptr[T], n: i32) -> None:
+    for i in range(n):
+        out[i] = a * x[i] + y[i]
+
+
+def saxpy_simd[T](
+    a: T,
+    x: gc_ptr[T, align(SIMD_BYTES)],
+    y: gc_ptr[T, align(SIMD_BYTES)],
+    out: gc_ptr[T, align(SIMD_BYTES)],
+    n: i32,
+) -> None:
+    W = simd_width_of[T]
+    xv = cast[SIMD[T, W]](x)
+    yv = cast[SIMD[T, W]](y)
+    ov = cast[SIMD[T, W]](out)
+    va = SIMD[T, W].splat(a)
+    nv: i32 = n // W
+    for i in range(nv):
+        ov[i] = va * xv[i] + yv[i]
+    for j in range(nv * W, n):
+        out[j] = a * x[j] + y[j]
+
+
+# ---------------------------------------------------------------------------
+# Masked elementwise:  ReLU  (max(x, 0))
+# ---------------------------------------------------------------------------
+
+
+def relu_scalar[T](x: gc_ptr[T], out: gc_ptr[T], n: i32) -> None:
+    for i in range(n):
+        v = x[i]
+        if v > 0.0:
+            out[i] = v
+        else:
+            out[i] = 0.0
+
+
+def relu_simd[T](
+    x: gc_ptr[T, align(SIMD_BYTES)],
+    out: gc_ptr[T, align(SIMD_BYTES)],
+    n: i32,
+) -> None:
+    W = simd_width_of[T]
+    xv = cast[SIMD[T, W]](x)
+    ov = cast[SIMD[T, W]](out)
+    zero = SIMD[T, W].zeros()
+    nv: i32 = n // W
+    for i in range(nv):
+        ov[i] = simd.max(xv[i], zero)
+    for j in range(nv * W, n):
+        v = x[j]
+        if v > 0.0:
+            out[j] = v
+        else:
+            out[j] = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Reduction:  dot product  (sum(x * y))
+# ---------------------------------------------------------------------------
+
+
+def dot_scalar[T](x: gc_ptr[T], y: gc_ptr[T], n: i32) -> T:
+    total: T = 0.0
+    for i in range(n):
+        total = total + x[i] * y[i]
+    return total
+
+
+def dot_simd[T](
+    x: gc_ptr[T, align(SIMD_BYTES)],
+    y: gc_ptr[T, align(SIMD_BYTES)],
+    n: i32,
+) -> T:
+    W = simd_width_of[T]
+    xv = cast[SIMD[T, W]](x)
+    yv = cast[SIMD[T, W]](y)
+    acc = SIMD[T, W].zeros()
+    nv: i32 = n // W
+    for i in range(nv):
+        acc = acc + xv[i] * yv[i]
+    total = acc.reduce_add()
+    for j in range(nv * W, n):
+        total = total + x[j] * y[j]
+    return total
+
+
+# -----------------------------------------
+# Reduction:  sum of squares  (sum(x * x))
+# -----------------------------------------
+
+
+def squares_scalar[T](x: gc_ptr[T], n: i32) -> T:
+    total: T = 0.0
+    for i in range(n):
+        total = total + x[i] * x[i]
+    return total
+
+
+def squares_simd[T](x: gc_ptr[T, align(SIMD_BYTES)], n: i32) -> T:
+    W = simd_width_of[T]
+    xv = cast[SIMD[T, W]](x)
+    acc = SIMD[T, W].zeros()
+    nv: i32 = n // W
+    for i in range(nv):
+        v = xv[i]
+        acc = acc + v * v
+    total = acc.reduce_add()
+    for j in range(nv * W, n):
+        total = total + x[j] * x[j]
+    return total
+
+
+# -------------------------------------------------------------
+# Elementwise:  exp(x) — opaque scalar call vs `simd.exp`
+# -------------------------------------------------------------
+#
+# The scalar loop calls the real (non-inlined) libm exp on every element (math
+# functions only accept f64 for now, so f32 values are converted). The
+# compiler cannot see through the external call, so this loop does NOT
+# autovectorize.
+#
+# `simd.exp` is written in SPy (argument reduction, polynomial and bit
+# manipulations, see stdlib/simd.spy) and only uses operations that lower to
+# vector instructions, so the whole loop body is vectorized. This is exactly
+# why vectorized math libraries (SVML, SLEEF) exist.
+
+
+def exp_scalar[T](x: gc_ptr[T], out: gc_ptr[T], n: i32) -> None:
+    for i in range(n):
+        xd: f64 = x[i]
+        out[i] = exp(xd)
+
+
+def exp_simd[T](
+    x: gc_ptr[T, align(SIMD_BYTES)],
+    out: gc_ptr[T, align(SIMD_BYTES)],
+    n: i32,
+) -> None:
+    W = simd_width_of[T]
+    xv = cast[SIMD[T, W]](x)
+    ov = cast[SIMD[T, W]](out)
+    nv: i32 = n // W
+    for i in range(nv):
+        ov[i] = simd.exp(xv[i])
+    # scalar tail for the remainder (uses the real exp, like the scalar path)
+    for j in range(nv * W, n):
+        xd: f64 = x[j]
+        out[j] = exp(xd)
+
+
+def bench_dtype[T](N: i32, repeat: i32) -> None:
+    dtype = T
+
+    a: dtype = 2.0
+    x = gc_alloc[dtype, align(SIMD_BYTES)](N)
+    y = gc_alloc[dtype, align(SIMD_BYTES)](N)
+    out = gc_alloc[dtype, align(SIMD_BYTES)](N)
+
+    fill[dtype](x, N, 1.0, 0.0001)
+    fill[dtype](y, N, 0.5, -0.0001)
+
+    W = simd_width_of[dtype]
+
+    print(f"\ndtype    = {dtype}")
+    print(f"simd W   = {W}")
+    print()
+
+    # --- SAXPY ---
+    t0 = time()
+    for _ in range(repeat):
+        saxpy_scalar[dtype](a, x, y, out, N)
+    ts = time() - t0
+
+    t0 = time()
+    for _ in range(repeat):
+        saxpy_simd[dtype](a, x, y, out, N)
+    tv = time() - t0
+
+    saxpy_scalar[dtype](a, x, y, out, N)
+    ref = out[N // 2]
+    saxpy_simd[dtype](a, x, y, out, N)
+    got = out[N // 2]
+    print("Autovectorized scalar; no win, expected")
+    report[dtype]("SAXPY", ts, tv, ref, got)
+
+    # --- ReLU ---
+    t0 = time()
+    for _ in range(repeat):
+        relu_scalar[dtype](x, out, N)
+    ts = time() - t0
+
+    t0 = time()
+    for _ in range(repeat):
+        relu_simd[dtype](x, out, N)
+    tv = time() - t0
+
+    relu_scalar[dtype](x, out, N)
+    ref = out[N // 2]
+    relu_simd[dtype](x, out, N)
+    got = out[N // 2]
+    report[dtype]("ReLU", ts, tv, ref, got)
+
+    # --- Dot product ---
+    # The scalar loop cannot be vectorized by the C compiler without
+    # reordering the additions (no -ffast-math).
+    print("No autovectorize without reordering (no -ffast-math)")
+    # sink is printed at the end to avoid dead-code elimination
+    sink = gc_alloc[dtype](2)
+
+    t0 = time()
+    for _ in range(repeat):
+        sink[0] += dot_scalar[dtype](x, y, N)
+    ts = time() - t0
+
+    t0 = time()
+    for _ in range(repeat):
+        sink[1] += dot_simd[dtype](x, y, N)
+    tv = time() - t0
+
+    ref = dot_scalar[dtype](x, y, N)
+    got = dot_simd[dtype](x, y, N)
+    report[dtype]("Dot", ts, tv, ref, got)
+
+    # --- Sum of squares ---
+    t0 = time()
+    for _ in range(repeat):
+        sink[0] += squares_scalar[dtype](x, N)
+    ts = time() - t0
+
+    t0 = time()
+    for _ in range(repeat):
+        sink[1] += squares_simd[dtype](x, N)
+    tv = time() - t0
+
+    ref = squares_scalar[dtype](x, N)
+    got = squares_simd[dtype](x, N)
+    report[dtype]("Squares", ts, tv, ref, got)
+
+    # --- Elementwise exp: opaque scalar call vs simd.exp ---
+    print("No autovectorize libm exp call")
+    # Full-range input [-20, 20]
+    exp_in = gc_alloc[dtype, align(SIMD_BYTES)](N)
+    fill[dtype](exp_in, N, -20.0, 40.0 / N)
+
+    t0 = time()
+    for _ in range(repeat):
+        exp_scalar[dtype](exp_in, out, N)
+    ts = time() - t0
+
+    t0 = time()
+    for _ in range(repeat):
+        exp_simd[dtype](exp_in, out, N)
+    tv = time() - t0
+
+    exp_scalar[dtype](exp_in, out, N)
+    ref = out[N // 2]
+    exp_simd[dtype](exp_in, out, N)
+    got = out[N // 2]
+    # ok = approx_eq[dtype](ref, got, 1e-5)
+    report[dtype]("Exp", ts, tv, ref, got)
+
+    print(
+        f"(sink: {sink[0] / sink[0]} {sink[1] / sink[1]}, "
+        "printed to avoid dead-code elimination)"
+    )
+
+
+def main(argv: list[str]) -> None:
+    # Defaults: large arrays when compiled, tiny ones in the interpreter.
+    # To compare the printed values of the two modes, pass the same sizes
+    # to both:
+    #
+    #   spy bench_simd.spy 128 1
+    #   spy build -x bench_simd.spy 128 1
+    if is_compiled():
+        N = 1 << 20  # ~1M elements
+        repeat = 200
+    else:
+        N = 1 << 7
+        repeat = 1
+    if len(argv) > 1:
+        N = int(argv[1])
+    if len(argv) > 2:
+        repeat = int(argv[2])
+    print(f"N        = {N}")
+    print(f"repeat   = {repeat}")
+    bench_dtype[f32](N, repeat)
+    bench_dtype[f64](N, repeat)
