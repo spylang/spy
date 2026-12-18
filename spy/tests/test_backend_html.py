@@ -288,6 +288,17 @@ class TestHTMLBackend:
         """
         self.assert_dump(ret, expected, show_src=True)
 
+    def test_redshift_src_call(self):
+        d = self.redshift("""
+        def foo(x: i32) -> i32:
+            return bar(x, 1)
+
+        def bar(a: i32, b: i32) -> i32:
+            return a
+        """)
+        ret = self.get_node(d, "Return")
+        assert ret["children"][0]["node"]["src"] == "`test::bar`(x$0, 1)"
+
     def test_colorize(self):
         d = self.colorize("""
         def foo(x: i32) -> i32:
