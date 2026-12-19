@@ -5,7 +5,6 @@
 import ast as py_ast
 import re
 import textwrap
-from ctypes import c_float as float32
 from types import NoneType
 from typing import NoReturn, Optional, cast
 
@@ -19,6 +18,7 @@ from spy.fqn import FQN
 from spy.location import Loc
 from spy.magic_py_parse import magic_py_parse
 from spy.util import magic_dispatch
+from spy.vm.float32 import float32
 
 
 def is_py_Name(py_expr: py_ast.expr, expected: str) -> bool:

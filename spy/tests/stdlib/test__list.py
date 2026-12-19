@@ -1,7 +1,7 @@
 import pytest
 
 from spy.errors import SPyError
-from spy.tests.support import CompilerTest
+from spy.tests.support import CompilerTest, no_C
 
 
 class TestList(CompilerTest):
@@ -822,3 +822,33 @@ class TestList(CompilerTest):
         assert mod.i32_contains(0) == False
         assert mod.str_contains("world") == True
         assert mod.str_contains("foo") == False
+
+    def test_repr_str(self):
+        src = """
+        def repr_ints() -> str:
+            return repr([1, 2, 3])
+
+        def str_ints() -> str:
+            return str([1, 2])
+        """
+        mod = self.compile(src)
+        assert mod.repr_ints() == "[1, 2, 3]"
+        assert mod.str_ints() == "[1, 2]"
+
+    @pytest.mark.skip(
+        reason="list[dynamic] not supported yet: sizeof(dynamic) "
+        "and list.__repr__ has no recursion guard"
+    )
+    @no_C
+    def test_repr_recursive(self):
+        # Known limitation: CPython special-cases recursive reprs.
+        src = """
+        def repr_recursive() -> str:
+            l: list[dynamic] = []
+            l.append(1)
+            l.append(2)
+            l.append(l)
+            return repr(l)
+        """
+        mod = self.compile(src)
+        assert mod.repr_recursive() == "[1, 2, [...]]"

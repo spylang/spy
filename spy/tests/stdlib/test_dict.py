@@ -1,5 +1,7 @@
+import pytest
+
 from spy.errors import SPyError
-from spy.tests.support import CompilerTest, only_interp, skip_backends
+from spy.tests.support import CompilerTest, no_C, only_interp, skip_backends
 from spy.vm.b import B
 
 
@@ -339,3 +341,42 @@ class TestDict(CompilerTest):
         """
         mod = self.compile(src)
         assert mod.test() == 2 * 3
+
+    def test_repr_str(self):
+        src = """
+        def repr_empty() -> str:
+            d = dict[i32, i32]()
+            return repr(d)
+
+        def repr_ints() -> str:
+            d = dict[i32, i32]()
+            d[1] = 10
+            d[2] = 20
+            return repr(d)
+
+        def str_ints() -> str:
+            d = dict[i32, i32]()
+            d[1] = 10
+            return str(d)
+        """
+        mod = self.compile(src)
+        assert mod.repr_empty() == "{}"
+        assert mod.repr_ints() == "{1: 10, 2: 20}"
+        assert mod.str_ints() == "{1: 10}"
+
+    @pytest.mark.skip(
+        reason="dict[str, dynamic] not supported yet: sizeof(dynamic) "
+        "and dict.__repr__ has no recursion guard"
+    )
+    @no_C
+    def test_repr_recursive(self):
+        # Known limitation: CPython special-cases recursive reprs
+        src = """
+        def repr_recursive() -> str:
+            d = dict[str, dynamic]()
+            d["a"] = 1
+            d["b"] = d
+            return repr(d)
+        """
+        mod = self.compile(src)
+        assert mod.repr_recursive() == "{'a': 1, 'b': {...}}"

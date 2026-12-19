@@ -1,5 +1,4 @@
 import json
-import re
 import subprocess
 import sys
 import textwrap
@@ -11,45 +10,12 @@ from typer.testing import CliRunner
 
 import spy
 from spy.cli import app
+from spy.tests.test_highlight import ansi_to_readable
+from spy.textbuilder import decolorize
 
 PYODIDE_EXE = spy.ROOT.dirpath().join("pyodide", "venv", "bin", "python")
 if not PYODIDE_EXE.exists():
     PYODIDE_EXE = None  # type: ignore
-
-# https://stackoverflow.com/a/14693789
-# 7-bit C1 ANSI sequences
-ANSI_ESCAPE = re.compile(
-    r"""
-    \x1B  # ESC
-    (?:   # 7-bit C1 Fe (except CSI)
-        [@-Z\\-_]
-    |     # or [ for CSI, followed by a control sequence
-        \[
-        [0-?]*  # Parameter bytes
-        [ -/]*  # Intermediate bytes
-        [@-~]   # Final byte
-    )
-""",
-    re.VERBOSE,
-)
-
-
-def ansi_to_readable(s: str) -> str:
-    mapping = {
-        "\x1b[48;5;174m": "[R]",  # 256-color: light pink (red)
-        "\x1b[48;5;110m": "[B]",  # 256-color: light steel blue (blue)
-        "\x1b[0m": "[/COLOR]",  # reset (end of color)
-    }
-
-    def repl(match):
-        code = match.group(0)
-        return mapping.get(code, "")
-
-    return ANSI_ESCAPE.sub(repl, s)
-
-
-def decolorize(s: str) -> str:
-    return ANSI_ESCAPE.sub("", s)
 
 
 @pytest.mark.usefixtures("init")
@@ -68,7 +34,8 @@ class TestMain:
         self.runner = CliRunner()
         src = """
         def main() -> None:
-            print("hello world")
+            var msg = "hello world"
+            print(msg)
         """
         self.main_spy = self.write("main.spy", src)
 
@@ -122,7 +89,33 @@ class TestMain:
         assert stdout.startswith("Module(")
 
     def test_astcompile(self):
-        _, stdout = self.run("astcompile", self.main_spy)
+        src = """
+        def main() -> None:
+            for i in range(3):
+                print(i)
+        """
+        f = self.write("test.spy", src)
+        _, stdout = self.run("astcompile", f)
+        expected = """
+        def main() -> None:
+            for i$0 in range(3):
+                print(i$0)
+        """
+        assert stdout.strip() == textwrap.dedent(expected).strip()
+
+        _, stdout = self.run("astcompile", "--pretty=no-for", f)
+        expected = """
+        def main() -> None:
+            _$iter$0 = range(3).__fastiter__()
+            while _$iter$0.__continue_iteration__():
+                i$0 = _$iter$0.__item__()
+                _$iter$0 = _$iter$0.__next__()
+                print(i$0)
+        """
+        assert stdout.strip() == textwrap.dedent(expected).strip()
+
+    def test_astcompile_ast(self):
+        _, stdout = self.run("astcompile", "--format", "ast", self.main_spy)
         assert stdout.startswith("Module(")
         assert "stage='astcompiled'" in stdout
 
@@ -131,19 +124,6 @@ class TestMain:
         out = self.tmpdir.join("build", "main_astcompile.html")
         assert out.exists()
         assert f"Written {out}" in stdout
-
-    def test_astcompile_spy_output(self):
-        src = """
-        def main() -> None:
-            for i in range(3):
-                print(i)
-        """
-        f = self.write("test.spy", src)
-        _, stdout = self.run("astcompile", "--format", "spy", f)
-        # `for` should be desugared to `while` in the astcompiled tree
-        assert "for " not in stdout
-        assert "while " in stdout
-        assert stdout.startswith("def main() -> None:")
 
     def test_execute(self):
         argsets = [["execute"], []]  # No subcommand is equivalent to execute command
@@ -182,9 +162,20 @@ class TestMain:
         _, stdout = self.run("redshift", "--format", "ast", self.main_spy)
         assert stdout.startswith("`main::main` = FuncDef(")
 
-    def test_redshift_full_fqn(self):
-        _, stdout = self.run("redshift", "--full-fqn", self.main_spy)
-        assert "_print::println[str]::p" in stdout
+    def test_redshift_pretty(self):
+        # default is -Pall
+        _, stdout_default = self.run("redshift", self.main_spy)
+        _, stdout = self.run("redshift", "-Pall", self.main_spy)
+        assert "print(msg$0)" in stdout
+        assert stdout_default == stdout
+
+        # turn off metafunc
+        _, stdout = self.run("redshift", "--pretty=no-metafunc", self.main_spy)
+        assert "`_print::println[str]`(msg$0)" in stdout
+
+        # -P0 is fully raw
+        _, stdout = self.run("redshift", "-P0", self.main_spy)
+        assert "`_print::println[str]::p`(LocalDirect(msg$0))" in stdout
 
     def test_redshift_spy_output(self):
         _, stdout = self.run("redshift", self.main_spy)
@@ -232,18 +223,19 @@ class TestMain:
         """
         test1_spy = self.write("test1.spy", src)
         _, stdout = self.run("colorize", test1_spy, decolorize_stdout=False)
-        # B stands for Blue, R for Red, [/COLOR] means that the ANSI has been reset
+        color_map = {"bg_red": "R", "bg_blue": "B", "black": None}
+        # [/] means RESET
         expected = textwrap.dedent("""
         def factorial(n: i32) -> i32:
-            [R]res = [/COLOR][B]1[/COLOR]
-            for i in [B]range[/COLOR][R](n)[/COLOR]:
-                [R]res *= (i+[/COLOR][B]1[/COLOR][R])[/COLOR]
-            return [R]res[/COLOR]
+            [R]res = [/][B]1[/]
+            for i in [B]range[/][R](n)[/]:
+                [R]res *= (i+[/][B]1[/][R])[/]
+            return [R]res[/]
 
         def main() -> None:
-            [B]print[/COLOR][R]([/COLOR][B]factorial[/COLOR][R]([/COLOR][B]5[/COLOR][R]))[/COLOR]
+            [B]print[/][R]([/][B]factorial[/][R]([/][B]5[/][R]))[/]
         """)  # noqa
-        assert ansi_to_readable(stdout.strip()) == expected.strip()
+        assert ansi_to_readable(stdout.strip(), color_map) == expected.strip()
 
         src = """
         @blue
@@ -262,10 +254,10 @@ class TestMain:
             return int
 
         def main() -> None:
-            [B]T = get_Type()[/COLOR]    # T is blue
-            [B]print[/COLOR][R]([/COLOR][B]T[/COLOR][R])[/COLOR]
+            [B]T = get_Type()[/]    # T is blue
+            [B]print[/][R]([/][B]T[/][R])[/]
         """)  # noqa
-        assert ansi_to_readable(stdout.strip()) == expected.strip()
+        assert ansi_to_readable(stdout.strip(), color_map) == expected.strip()
 
     def test_cwrite(self):
         self.run("build", "--no-compile", "--build-dir", self.tmpdir, self.main_spy)
@@ -514,3 +506,61 @@ class TestMain:
         assert res.exit_code == 0
         output = decolorize(res.output)
         assert output.split() == [str(f), "aaa", "bbb", "ccc", "--timeit"]
+
+    def test_no_vm_options_for_commands_without_vm(self):
+        # `format` doesn't use the VM: it must not show the VM options
+        res = self.runner.invoke(app, ["format", "--help"])
+        assert res.exit_code == 0
+        output = decolorize(res.output)
+        assert "--pdb" not in output
+        assert "--spdb" not in output
+
+    def test_vm_options_for_commands_with_vm(self):
+        res = self.runner.invoke(app, ["execute", "--help"])
+        assert res.exit_code == 0
+        output = decolorize(res.output)
+        assert "--pdb" in output
+        assert "--spdb" in output
+
+    def test_self_completion_show(self):
+        res = self.runner.invoke(app, ["self", "completion", "show", "--shell", "bash"])
+        assert res.exit_code == 0, res.output
+        assert "complete -o default -F" in res.output
+        # "show" is the default action
+        res = self.runner.invoke(app, ["self", "completion", "--shell", "zsh"])
+        assert res.exit_code == 0, res.output
+        assert "#compdef" in res.output
+
+    def test_self_completion_install(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HOME", str(tmp_path))
+        res = self.runner.invoke(
+            app, ["self", "completion", "install", "--shell", "bash"]
+        )
+        assert res.exit_code == 0, res.output
+        assert "completion installed" in res.output
+        scripts = list((tmp_path / ".bash_completions").glob("*.sh"))
+        assert len(scripts) == 1
+        assert "complete -o default -F" in scripts[0].read_text()
+        assert f"source '{scripts[0]}'" in (tmp_path / ".bashrc").read_text()
+
+    def run_completion(self, words: str, cword: int) -> Any:
+        # under CliRunner the prog name is "root", so the completion env var
+        # is _ROOT_COMPLETE
+        env = {
+            "_ROOT_COMPLETE": "complete_bash",
+            "COMP_WORDS": words,
+            "COMP_CWORD": str(cword),
+        }
+        res = self.runner.invoke(app, [], env=env)
+        assert res.exit_code == 0, res.output
+        return res.output.splitlines()
+
+    def test_shell_completion_protocol(self):
+        assert self.run_completion("spy bu", 1) == ["build"]  # codespell:ignore bu
+
+    def test_shell_completion_aliases(self):
+        # each alias of 'redshift | rs' is offered separately
+        assert self.run_completion("spy r", 1) == ["redshift", "rs"]
+
+    def test_shell_completion_subcommand_group(self):
+        assert self.run_completion("spy self ", 2) == ["completion"]

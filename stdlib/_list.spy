@@ -6,7 +6,7 @@ A generic dynamic array implementation similar to Python's list.
 
 from unsafe import gc_alloc, gc_ptr, ptr_copy, ptr_copy_slice, ptr_move_slice
 from operator import OpSpec, MetaArg
-from __spy__ import interp_list, EmptyListType
+from __spy__ import interp_list, EmptyListType, lookup_fqn
 
 from _slice import Slice, tuple3
 
@@ -90,6 +90,24 @@ def list(T):
 
         def __len__(self) -> i32:
             return self.__ll__.length
+
+        def __repr__(self) -> str:
+            # we don't support circular imports: see tuple.__repr__
+            StrBuilder = lookup_fqn("strbuilder::StrBuilder")
+            ll = self.__ll__
+            sb = StrBuilder(ll.length * 4 + 2)
+            sb.append("[")
+            for i in range(ll.length):
+                if i > 0:
+                    sb.append(", ")
+                # repr() needs a value, not a gc_ref
+                item: T = ll.items[i]
+                sb.append(repr(item))
+            sb.append("]")
+            return sb.build()
+
+        def __str__(self) -> str:
+            return repr(self)
 
         @blue.metafunc
         def __getitem__(m_self, m_x: MetaArg):

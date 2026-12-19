@@ -82,23 +82,27 @@ class W_OpImpl(W_Object):
     _w_func: Optional[W_Func]
     _args: Optional[list[ArgSpec]]
     _w_const: Optional[W_Object]
+    is_direct_call: bool
 
     def __init__(
         self,
         w_functype: W_FuncType,
         w_func: Optional[W_Func],
         args: Optional[list[ArgSpec]],
+        *,
+        is_direct_call: bool,
     ) -> None:
         self.w_functype = w_functype
         self._w_func = w_func
         self._args = args
         self._w_const = None
+        self.is_direct_call = is_direct_call
 
     @staticmethod
     def const(vm: "SPyVM", w_const: W_Object) -> "W_OpImpl":
         w_T = vm.dynamic_type(w_const)
         w_functype = W_FuncType.new([], w_T, color="blue")
-        w_opimpl = W_OpImpl(w_functype, None, None)
+        w_opimpl = W_OpImpl(w_functype, None, None, is_direct_call=False)
         w_opimpl._w_const = w_const
         return w_opimpl
 

@@ -1,19 +1,18 @@
 import math
 from typing import TYPE_CHECKING
 
-from spy.fqn import FQN
 from spy.vm.primitive import W_F64
 from spy.vm.registry import ModuleRegistry
 
 if TYPE_CHECKING:
     from spy.vm.vm import SPyVM
 
-MATH = ModuleRegistry("math")
+MATH = ModuleRegistry("_math")
 
 
 @MATH.builtin_func("__INIT__", color="blue")
 def w_INIT(vm: "SPyVM") -> None:
-    w_mod = vm.modules_w["math"]
+    w_mod = vm.modules_w["_math"]
     w_mod.setattr("pi", vm.wrap(math.pi))
     w_mod.setattr("tau", vm.wrap(math.tau))
     w_mod.setattr("e", vm.wrap(math.e))
@@ -124,3 +123,13 @@ def w_fabs(vm: "SPyVM", w_x: W_F64) -> W_F64:
     x = vm.unwrap_f64(w_x)
     res = math.fabs(x)
     return vm.wrap(res)
+
+
+@MATH.builtin_func
+def w_rint(vm: "SPyVM", w_x: W_F64) -> W_F64:
+    """Round to the nearest integral value, ties to even, as a float."""
+    x = vm.unwrap_f64(w_x)
+    if math.isnan(x) or math.isinf(x):
+        return vm.wrap(x)
+    # keep the sign of zero, like C's rint
+    return vm.wrap(math.copysign(float(round(x)), x))

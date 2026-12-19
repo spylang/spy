@@ -71,7 +71,7 @@ Structs can be instantiated directly, and are **immutable**:
 p = Point(1, 2)
 print(p.x, p.y)
 
-p.x = 3 # TypeError
+p.x = 3  # TypeError
 ```
 
 Structs have **inline storage**:
@@ -92,6 +92,7 @@ For example:
 class Rect:
     a: Point
     b: Point
+
 
 assert sizeof(Point) == sizeof(int) * 2
 assert sizeof(Rect) == sizeof(int) * 4
@@ -273,7 +274,7 @@ Contrarily to pointers, references cannot be indexed and cannot be `NULL`. Moreo
 
 ```python
 def foo(r: raw_ptr[Rect]) -> None:
-    r2: Rect = r   # ERROR: cannot convert raw_ptr[Rect] to Rect
+    r2: Rect = r  # ERROR: cannot convert raw_ptr[Rect] to Rect
     p: Point = r.a  # works: r.a is raw_ref[Point], and it's converted to a Point
 ```
 

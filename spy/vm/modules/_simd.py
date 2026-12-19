@@ -2,14 +2,18 @@
 This module implements the low-level internal `_simd` VM module, exposing `SIMD`.
 """
 
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+import operator
+from typing import TYPE_CHECKING, Annotated, Any
 
 from spy.errors import SPyError
 from spy.fqn import FQN
 from spy.vm.b import B
 from spy.vm.builtin import builtin_classmethod, builtin_method
-from spy.vm.function import FuncParam, W_BuiltinFunc, W_Func, W_FuncType
+from spy.vm.float32 import float32
+from spy.vm.function import FuncParam, W_Func, W_FuncType
 from spy.vm.irtag import IRTag
+from spy.vm.modules.unsafe.div import ieee754_float_div
+from spy.vm.modules.unsafe.misc import sizeof
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
 from spy.vm.primitive import W_I32, W_Dynamic
@@ -34,6 +38,24 @@ SIMD_DTYPES = (
     B.w_u64,
     B.w_f64,
 )
+
+
+# The mask of a comparison is the signed-int vector with the same lane width
+# (this is what gcc/clang return for `vector_size` comparisons), with lanes
+# -1 (true) or 0 (false).
+SIMD_MASK_DTYPE = {
+    B.w_i8: B.w_i8,
+    B.w_u8: B.w_i8,
+    B.w_i32: B.w_i32,
+    B.w_u32: B.w_i32,
+    B.w_f32: B.w_i32,
+    B.w_i64: B.w_i64,
+    B.w_u64: B.w_i64,
+    B.w_f64: B.w_i64,
+}
+
+SIMD_INT_DTYPES = frozenset({B.w_i8, B.w_u8, B.w_i32, B.w_u32, B.w_i64, B.w_u64})
+SIMD_FLOAT_DTYPES = frozenset({B.w_f32, B.w_f64})
 
 
 @SIMD.builtin_type("SimdType")
@@ -105,26 +127,8 @@ class W_Simd(W_Object):
             err.add("error", f"this is `{t}`", wam_self.loc)
             raise err
 
-        # the applevel signature is this:
-        #     def __make__(v1: T, v2: T, ..., vN: T) -> SIMD[T, N]
-        #
-        # but the interp-level signature uses varargs for convenience, so we must
-        # compute w_functype explicitly.  See test_builtin::test_explicit_functype.
-
-        w_T = w_simdtype.w_dtype
-        params = [FuncParam(w_T, "simple") for _ in range(length)]
-        w_functype = W_FuncType.new(params, w_simdtype)
-
-        @vm.register_builtin_func(
-            w_simdtype.fqn,
-            "__make__",
-            irtag=IRTag("simd.make"),
-            w_functype=w_functype,
-        )
-        def w_make(vm: "SPyVM", *args_w: W_Object) -> W_Simd:
-            assert len(args_w) == w_simdtype.length
-            return W_Simd(w_simdtype, list(args_w))
-
+        w_make = vm.lookup_global(w_simdtype.fqn.join("__make__"))
+        assert isinstance(w_make, W_Func)
         return W_OpSpec(w_make, list(args_wam))
 
     # ===== constructors which don't take one value per lane =====
@@ -136,16 +140,9 @@ class W_Simd(W_Object):
         assert isinstance(w_simdtype, W_SimdType)
         w_dtype = w_simdtype.w_dtype
         N = w_simdtype.length
-        SIMD_T = Annotated[W_Simd, w_simdtype]
-        T = Annotated[W_Object, w_dtype]
-
-        @vm.register_builtin_func(w_simdtype.fqn, "zeros", irtag=IRTag("simd.zeros"))
-        def w_zeros(vm: "SPyVM") -> SIMD_T:
-            zero = 0.0 if w_dtype in (B.w_f32, B.w_f64) else 0
-            lanes_w = [w_dtype.pyclass(zero) for _ in range(N)]  # type: ignore
-            return W_Simd(w_simdtype, lanes_w)
-
-        return W_OpSpec(w_zeros, [])
+        zero = 0.0 if w_dtype in (B.w_f32, B.w_f64) else 0
+        lanes_w = [w_dtype.pyclass(zero) for _ in range(N)]  # type: ignore
+        return W_OpSpec.const(W_Simd(w_simdtype, lanes_w))
 
     @builtin_classmethod("splat", color="blue", kind="metafunc")
     @staticmethod
@@ -155,11 +152,116 @@ class W_Simd(W_Object):
         SIMD_T = Annotated[W_Simd, w_simdtype]
         T = Annotated[W_Object, w_simdtype.w_dtype]
 
-        @vm.register_builtin_func(w_simdtype.fqn, "splat", irtag=IRTag("simd.splat"))
+        @vm.register_builtin_func(
+            w_simdtype.fqn, "splat", irtag=IRTag("simd.splat"), is_pure=True
+        )
         def w_splat(vm: "SPyVM", w_x: T) -> SIMD_T:
             return W_Simd(w_simdtype, [w_x] * w_simdtype.length)
 
         return W_OpSpec(w_splat, [wam_x])
+
+    @builtin_classmethod("iota", color="blue", kind="metafunc")
+    @staticmethod
+    def w_IOTA(vm: "SPyVM", wam_self: W_MetaArg, *args_wam: W_MetaArg) -> W_OpSpec:
+        """
+        `SIMD[T, N].iota(start=0, step=1)` returns the vector whose lane `i`
+        is `start + i * step`.
+
+        Integer lanes never wrap around: if a lane falls outside the range of
+        `T`, an error is raised, at compile time when `start` and `step` are
+        blue and at runtime otherwise.
+        """
+        w_simdtype = wam_self.w_blueval
+        assert isinstance(w_simdtype, W_SimdType)
+        w_dtype = w_simdtype.w_dtype
+        N = w_simdtype.length
+        SIMD_T = Annotated[W_Simd, w_simdtype]
+        T = Annotated[W_Object, w_dtype]
+        t = w_simdtype.fqn.human_name(vm)
+        dtype = w_dtype.fqn.human_name(vm)
+
+        if len(args_wam) > 2:
+            err = SPyError(
+                "W_TypeError",
+                f"`{t}.iota` expects at most 2 arguments (start, step), "
+                f"got {len(args_wam)}",
+            )
+            err.add("error", f"this is `{t}`", wam_self.loc)
+            raise err
+
+        args_wam_full = list(args_wam)
+        if len(args_wam_full) == 0:
+            w_zero = w_dtype.pyclass(0)  # type: ignore
+            args_wam_full.append(W_MetaArg.from_w_obj(vm, w_zero, loc=wam_self.loc))
+        if len(args_wam_full) == 1:
+            w_one = w_dtype.pyclass(1)  # type: ignore
+            args_wam_full.append(W_MetaArg.from_w_obj(vm, w_one, loc=wam_self.loc))
+
+        dtype_limits = vm.int_limits(w_dtype)
+        blue_int_args = all(
+            wam.is_blue() and vm.int_limits(wam.w_static_T) is not None
+            for wam in args_wam_full
+        )
+        if dtype_limits is not None and blue_int_args:
+            # all the lanes are known at compile time: check them now and
+            # return a constant, so that no check is needed at runtime
+            start_i = int(args_wam_full[0].w_blueval.value)  # type: ignore
+            step_i = int(args_wam_full[1].w_blueval.value)  # type: ignore
+            lanes = [start_i + i * step_i for i in range(N)]
+            lo, hi = dtype_limits
+            for lane, value in enumerate(lanes):
+                if not lo <= value <= hi:
+                    err = SPyError(
+                        "W_TypeError",
+                        f"`{t}.iota` overflows `{dtype}`: lane {lane} would be {value}",
+                    )
+                    err.add("error", f"this is `{t}`", wam_self.loc)
+                    raise err
+            lanes_w = [w_dtype.pyclass(v) for v in lanes]  # type: ignore
+            return W_OpSpec.const(W_Simd(w_simdtype, lanes_w))
+
+        if dtype_limits is None:
+            # float dtypes: lanes follow C float semantics, no overflow check
+            @vm.register_builtin_func(
+                w_simdtype.fqn, "iota", irtag=IRTag("simd.iota"), is_pure=True
+            )
+            def w_iota(vm: "SPyVM", w_start: T, w_step: T) -> SIMD_T:
+                start = w_start.value  # type: ignore
+                step = w_step.value  # type: ignore
+                items: list
+                # for f32, `start` and `step` are `float32`: every operation
+                # is rounded to f32
+                to_lane = float32 if w_dtype is B.w_f32 else float
+                items = [start + step * to_lane(i) for i in range(N)]
+                lanes_w = [w_dtype.pyclass(x) for x in items]  # type: ignore
+                return W_Simd(w_simdtype, lanes_w)
+
+        else:
+            # int dtypes with red arguments: check at runtime that no lane
+            # overflows instead of wrapping
+            @vm.register_builtin_func(
+                w_simdtype.fqn, "iota", irtag=IRTag("simd.iota"), is_pure=True
+            )
+            def w_iota(vm: "SPyVM", w_start: T, w_step: T) -> SIMD_T:
+                start = w_start.value  # type: ignore
+                step = w_step.value  # type: ignore
+                assert dtype_limits is not None
+                lo, hi = dtype_limits
+                start_i = int(start)
+                step_i = int(step)
+                items = []
+                for i in range(N):
+                    v = start_i + i * step_i
+                    if not lo <= v <= hi:
+                        raise SPyError(
+                            "W_PanicError",
+                            f"`{t}.iota` overflows `{dtype}`: lane {i} would be {v}",
+                        )
+                    items.append(v)
+                lanes_w = [w_dtype.pyclass(x) for x in items]  # type: ignore
+                return W_Simd(w_simdtype, lanes_w)
+
+        return W_OpSpec(w_iota, args_wam_full)
 
     # ===== conversion from a list or a tuple =====
 
@@ -198,6 +300,9 @@ class W_Simd(W_Object):
         w_converter = vm.lookup_global(FQN(f"simd::{converter}"))
         w_impl = vm.getitem_w(w_converter, w_dtype, vm.wrap(length), w_gotT)
         assert isinstance(w_impl, W_Func)
+        if wam_obj.is_blue():
+            w_res = vm.fast_call(w_impl, [wam_obj.w_blueval])
+            return W_OpSpec.const(w_res)
         return W_OpSpec(w_impl, [wam_obj])
 
     # ===== lane read: v[i] (red index) -> simd.getitem =====
@@ -251,6 +356,198 @@ class W_Simd(W_Object):
 
         return W_OpSpec(w_simd_with_lane, [wam_self, wam_i, wam_x])
 
+    # ===== elementwise arithmetic: a + b, a - b, a * b, a / b (floats only) =====
+
+    @builtin_method("__add__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_ADD(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "add")
+
+    @builtin_method("__sub__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_SUB(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "sub")
+
+    @builtin_method("__mul__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_MUL(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "mul")
+
+    @builtin_method("__div__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_DIV(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_binop_meta(vm, wam_self, "div")
+
+    # ===== elementwise comparison: the result is a mask =====
+
+    @builtin_method("__eq__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_EQ(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_cmp_meta(vm, wam_self, "eq")
+
+    @builtin_method("__ne__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_NE(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_cmp_meta(vm, wam_self, "ne")
+
+    @builtin_method("__lt__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_LT(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_cmp_meta(vm, wam_self, "lt")
+
+    @builtin_method("__le__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_LE(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_cmp_meta(vm, wam_self, "le")
+
+    @builtin_method("__gt__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_GT(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_cmp_meta(vm, wam_self, "gt")
+
+    @builtin_method("__ge__", color="blue", kind="metafunc")
+    @staticmethod
+    def w_GE(vm: "SPyVM", wam_self: W_MetaArg, wam_other: W_MetaArg) -> W_OpSpec:
+        return _simd_cmp_meta(vm, wam_self, "ge")
+
+    # ===== mask.select(a, b) =====
+
+    @builtin_method("select", color="blue", kind="metafunc")
+    @staticmethod
+    def w_SELECT(
+        vm: "SPyVM", wam_self: W_MetaArg, wam_a: W_MetaArg, wam_b: W_MetaArg
+    ) -> W_OpSpec:
+        w_mask_t = wam_self.w_static_T
+        w_op_t = wam_a.w_static_T
+        assert isinstance(w_mask_t, W_SimdType)
+        if not isinstance(w_op_t, W_SimdType):
+            return W_OpSpec.NULL
+        if not _is_valid_mask(w_mask_t, w_op_t):
+            raise _invalid_mask_error(vm, wam_self, w_mask_t, w_op_t)
+
+        MASK_T = Annotated[W_Simd, w_mask_t]
+        SIMD_T = Annotated[W_Simd, w_op_t]
+
+        @vm.register_builtin_func(
+            w_op_t.fqn, "__select__", [w_mask_t.fqn], irtag=IRTag("simd.select")
+        )
+        def w_select(vm: "SPyVM", w_mask: MASK_T, w_a: SIMD_T, w_b: SIMD_T) -> SIMD_T:
+            # The C code is a bitwise blend, which only agrees with this for
+            # canonical masks (lanes 0 or -1), i.e. the result of a comparison.
+            lanes_w = [
+                w_x if int(w_m.value) != 0 else w_y
+                for w_m, w_x, w_y in zip(w_mask.lanes_w, w_a.lanes_w, w_b.lanes_w)
+            ]
+            return W_Simd(w_op_t, lanes_w)
+
+        return W_OpSpec(w_select)
+
+
+# ===== arithmetic, comparison and select =====
+
+# (C operator, Python implementation used by the interpreter)
+_BINOPS: dict[str, tuple[str, Any]] = {
+    "add": ("+", operator.add),
+    "sub": ("-", operator.sub),
+    "mul": ("*", operator.mul),
+    "div": ("/", ieee754_float_div),
+}
+
+_CMPS: dict[str, tuple[str, Any]] = {
+    "eq": ("==", operator.eq),
+    "ne": ("!=", operator.ne),
+    "lt": ("<", operator.lt),
+    "le": ("<=", operator.le),
+    "gt": (">", operator.gt),
+    "ge": (">=", operator.ge),
+}
+
+
+def get_mask_simdtype(vm: "SPyVM", w_simdtype: W_SimdType) -> W_SimdType:
+    """
+    The type of the mask returned by comparing two `w_simdtype` vectors,
+    e.g. `SIMD[f32, 4]` -> `SIMD[i32, 4]`.
+    """
+    w_mask_dtype = SIMD_MASK_DTYPE[w_simdtype.w_dtype]
+    w_mask_simdtype = vm.fast_call(
+        SIMD.w_SIMD, [w_mask_dtype, W_I32(w_simdtype.length)]
+    )
+    assert isinstance(w_mask_simdtype, W_SimdType)
+    return w_mask_simdtype
+
+
+def _is_valid_mask(w_mask_t: W_SimdType, w_op_t: W_SimdType) -> bool:
+    """
+    A mask for `select` is an integer vector with the same length and the same
+    lane width as the operands.
+    """
+    return (
+        w_mask_t.length == w_op_t.length
+        and w_mask_t.w_dtype in SIMD_INT_DTYPES
+        and sizeof(w_mask_t.w_dtype) == sizeof(w_op_t.w_dtype)
+    )
+
+
+def _invalid_mask_error(
+    vm: "SPyVM", wam_mask: W_MetaArg, w_mask_t: W_SimdType, w_op_t: W_SimdType
+) -> SPyError:
+    length = w_op_t.length
+    nbytes = sizeof(w_op_t.w_dtype)
+    example = get_mask_simdtype(vm, w_op_t).fqn.human_name(vm)
+    got = w_mask_t.fqn.human_name(vm)
+    err = SPyError("W_TypeError", "invalid mask for `select`")
+    err.add(
+        "error",
+        f"expected an integer SIMD with length {length} and {nbytes}-byte lanes "
+        f"(e.g. `{example}`), got `{got}`",
+        loc=wam_mask.loc,
+    )
+    return err
+
+
+def _simd_binop_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
+    w_simdtype = wam_self.w_static_T
+    assert isinstance(w_simdtype, W_SimdType)
+    w_dtype = w_simdtype.w_dtype
+    c_op, op_py = _BINOPS[dunder]
+    if dunder == "div" and w_dtype not in SIMD_FLOAT_DTYPES:
+        return W_OpSpec.NULL
+    lane_ctor: Any = w_dtype.pyclass
+    SIMD_T = Annotated[W_Simd, w_simdtype]
+
+    @vm.register_builtin_func(
+        w_simdtype.fqn, f"__{dunder}__", irtag=IRTag("simd.binop", op=c_op)
+    )
+    def w_binop(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> SIMD_T:
+        lanes_w = [
+            lane_ctor(op_py(x.value, y.value)) for x, y in zip(w_a.lanes_w, w_b.lanes_w)
+        ]
+        return W_Simd(w_simdtype, lanes_w)
+
+    return W_OpSpec(w_binop)
+
+
+def _simd_cmp_meta(vm: "SPyVM", wam_self: W_MetaArg, dunder: str) -> W_OpSpec:
+    w_simdtype = wam_self.w_static_T
+    assert isinstance(w_simdtype, W_SimdType)
+    w_mask_simdtype = get_mask_simdtype(vm, w_simdtype)
+    mask_ctor: Any = w_mask_simdtype.w_dtype.pyclass
+    c_op, cmp_py = _CMPS[dunder]
+    SIMD_T = Annotated[W_Simd, w_simdtype]
+    MASK_T = Annotated[W_Simd, w_mask_simdtype]
+
+    @vm.register_builtin_func(
+        w_simdtype.fqn, f"__{dunder}__", irtag=IRTag("simd.cmp", op=c_op)
+    )
+    def w_cmp(vm: "SPyVM", w_a: SIMD_T, w_b: SIMD_T) -> MASK_T:
+        lanes_w = [
+            mask_ctor(-1 if cmp_py(x.value, y.value) else 0)
+            for x, y in zip(w_a.lanes_w, w_b.lanes_w)
+        ]
+        return W_Simd(w_mask_simdtype, lanes_w)
+
+    return W_OpSpec(w_cmp)
+
 
 @SIMD.builtin_func(color="blue", kind="generic")
 def w_SIMD(vm: "SPyVM", w_dtype: W_Type, w_length: W_I32) -> W_Dynamic:
@@ -287,4 +584,24 @@ def w_SIMD(vm: "SPyVM", w_dtype: W_Type, w_length: W_I32) -> W_Dynamic:
     w_simdtype.w_dtype = w_dtype
     w_simdtype.length = length
     vm.make_fqn_const(w_simdtype)
+
+    # the applevel signature is this:
+    #     def __make__(v1: T, v2: T, ..., vN: T) -> SIMD[T, N]
+    #
+    # but the interp-level signature uses varargs for convenience, so we must
+    # compute w_functype explicitly.  See test_builtin::test_explicit_functype.
+    params = [FuncParam(w_dtype, "simple") for _ in range(length)]
+    w_functype = W_FuncType.new(params, w_simdtype)
+
+    @vm.register_builtin_func(
+        w_simdtype.fqn,
+        "__make__",
+        irtag=IRTag("simd.make"),
+        w_functype=w_functype,
+        is_pure=True,
+    )
+    def w_make(vm: "SPyVM", *args_w: W_Object) -> W_Simd:
+        assert len(args_w) == length
+        return W_Simd(w_simdtype, list(args_w))
+
     return w_simdtype

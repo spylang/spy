@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 from spy import ast
 from spy.backend.c import c_ast as C
-from spy.backend.c.context import C_Ident, Context
+from spy.backend.c.context import C_Ident, C_Type, Context
 from spy.errors import SPyError
 from spy.fqn import FQN
 from spy.location import Loc
@@ -15,6 +15,7 @@ from spy.vm.function import W_ASTFunc, W_Func
 from spy.vm.irtag import IRTag
 from spy.vm.modules._simd import W_SimdType
 from spy.vm.modules.posix import W__FILE
+from spy.vm.modules.unsafe.misc import sizeof
 from spy.vm.modules.unsafe.ptr import W_Ptr, W_PtrType
 
 if TYPE_CHECKING:
@@ -198,7 +199,13 @@ class CFuncWriter:
     def emit_stmt_AssignUnpack(self, assign: ast.AssignUnpack) -> None:
         if isinstance(assign.value, ast.Tuple):
             # Blue tuple literal: directly assign each item to its target
+            assert self.w_func.locals_types_w is not None
             for target, item in zip(assign.targets, assign.value.items):
+                if target.value not in self.w_func.locals_types_w:
+                    # HACK HACK HACK: this happens when we have a blue target inside an
+                    # AssignUnpack: a blue target doesn't have a C local variable, so we
+                    # just ignore it.  See test_tuple::test_unpacking_blue
+                    continue
                 c_target = C_Ident(target.value)
                 v = self.fmt_expr(item)
                 self.tbc.wl(f"{c_target} = {v};")
@@ -290,7 +297,7 @@ class CFuncWriter:
         elif w_T is B.w_f64:
             return C.Literal(str(vm.unwrap_f64(w_val)))
         elif w_T is B.w_f32:
-            value = vm.unwrap_f32(w_val)
+            value = float(vm.unwrap_f32(w_val))
             # Python's "inf" and "nan" spellings are not C literals. Use the
             # C99 macros so folded non-finite values remain valid float constants.
             if math.isnan(value):
@@ -309,6 +316,9 @@ class CFuncWriter:
         elif w_T is TYPES.w_NoneType:
             assert w_val is B.w_None
             return C.Void()
+        elif isinstance(w_val, W_Ptr):
+            assert w_val.addr == 0, "only NULL ptrs can be constants"
+            return C.Literal(w_val.w_T.fqn.join("NULL").c_name)
         elif w_T is TYPES.w_Loc:
             raise SPyError.simple(
                 "W_WIP",
@@ -318,7 +328,7 @@ class CFuncWriter:
                 const.loc,
             )
         else:
-            raise NotImplementedError(f"WIP: {w_T}")
+            raise NotImplementedError(f"WIP: unsupported Const in the C backend: {w_T}")
 
     def fmt_expr_Literal(self, const: ast.Literal) -> C.Expr:
         assert False, "ast.Literal should not appear in C backend (use ast.Const)"
@@ -597,7 +607,7 @@ class CFuncWriter:
         elif irtag.tag == "struct.getfield":
             return self.fmt_struct_getfield(fqn, call, irtag)
 
-        elif irtag.tag in ("simd.make", "simd.splat", "simd.zeros"):
+        elif irtag.tag in ("simd.make", "simd.splat", "simd.zeros", "simd.iota"):
             return self.fmt_simd_make(fqn, call, irtag)
 
         elif irtag.tag == "simd.with_lane":
@@ -605,6 +615,12 @@ class CFuncWriter:
 
         elif irtag.tag == "simd.getitem":
             return self.fmt_simd_getitem(fqn, call)
+
+        elif irtag.tag in ("simd.binop", "simd.cmp"):
+            return self.fmt_simd_binop(fqn, call, irtag)
+
+        elif irtag.tag == "simd.select":
+            return self.fmt_simd_select(fqn, call)
 
         elif irtag.tag == "ptr.getfield":
             return self.fmt_ptr_getfield(fqn, call, irtag)
@@ -619,6 +635,9 @@ class CFuncWriter:
 
         elif irtag.tag == "ptr.weaken_align":
             return self.fmt_ptr_weaken_align(fqn, call)
+
+        elif irtag.tag == "unsafe.cast":
+            return self.fmt_cast(fqn, call)
 
         elif irtag.tag == "unsafe.align_cast":
             return self.fmt_align_cast(fqn, call, irtag)
@@ -643,8 +662,20 @@ class CFuncWriter:
             # ptr_copy, ptr_move, etc.
             return self.fmt_memop(fqn, call, irtag)
 
+        elif irtag.tag == "object.repr":
+            return self.fmt_object_repr(call, irtag)
+
         else:
             return self.fmt_generic_call(fqn, call)
+
+    def fmt_object_repr(self, call: ast.Call, irtag: IRTag) -> C.Expr:
+        # Fallback repr() for objects which don't define __repr__
+        assert len(call.args) == 1
+        # Use human_name(vm), so that we honor vm.fqn_human_aliases.
+        # Keep in sync with w_generic_repr in spy/vm/object.py.
+        tname = irtag.data["w_T"].fqn.human_name(self.ctx.vm)
+        lit = ast.StrLiteral(call.loc, f"<spy `{tname}` object>")
+        return self.fmt_expr_StrLiteral(lit)
 
     def fmt_generic_call(self, fqn: FQN, call: ast.Call) -> C.Expr:
         # default case: call a function with the corresponding name
@@ -681,6 +712,28 @@ class CFuncWriter:
         c_p = C.Literal(f"({c_src}).p")
         c_length = C.Call(f"{c_srctype}_get_length", [c_src])
         return C.Call(f"{c_targettype}_from_raw", [c_p, c_length])
+
+    def fmt_cast(self, fqn: FQN, call: ast.Call) -> C.Expr:
+        """
+        cast[DstItemT](ptr) -> ptr with a new item type, same address and alignment.
+        """
+        assert len(call.args) == 1
+        w_srcT = call.args[0].w_T
+        assert isinstance(w_srcT, W_PtrType)
+        c_src = self.fmt_expr(call.args[0])
+        c_srctype = self.ctx.w2c(w_srcT)
+        w_dstT = call.w_T
+        assert isinstance(w_dstT, W_PtrType)
+        c_targettype = self.ctx.w2c(w_dstT)
+
+        src_size = sizeof(w_srcT.w_itemT)
+        dst_size = sizeof(w_dstT.w_itemT)
+
+        c_itemtype = self.ctx.w2c(w_dstT.w_itemT)
+        c_p = C.Literal(f"({c_itemtype} *)({c_src}).p")
+        c_old_length = C.Call(f"{c_srctype}_get_length", [c_src])
+        c_new_length = C.Literal(f"(({c_old_length}) * {src_size} / {dst_size})")
+        return C.Call(f"{c_targettype}_from_raw", [c_p, c_new_length])
 
     def fmt_align_cast(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
         """
@@ -722,12 +775,69 @@ class CFuncWriter:
             assert len(c_args) == 1
             s_arg = str(c_args[0])
             strargs = ", ".join([s_arg] * w_simdtype.length)
+        elif irtag.tag == "simd.iota":
+            return self.fmt_simd_iota(w_simdtype, c_simdtype, c_args)
         elif irtag.tag == "simd.make":
             # SIMD[T, N](v0, ..., v_{N-1}) -> (V){v0, ..., v_{N-1}}
             strargs = ", ".join(map(str, c_args))
         else:
             assert False
         return C.Cast(c_simdtype, C.Literal("{ %s }" % strargs))
+
+    def fmt_simd_iota(
+        self, w_simdtype: W_SimdType, c_simdtype: C_Type, c_args: list[C.Expr]
+    ) -> C.Expr:
+        """
+        SIMD[T, N].iota(start, step) -> splat(start) + splat(step) * {0, 1, ..., N-1}
+
+        For integer lanes the arithmetic is done on the unsigned counterpart
+        of T, because `step * i` can overflow T (undefined behavior for signed
+        types) even when every lane is representable.
+
+        Since the lanes are monotonic in i, checking the last lane is enough
+        to guarantee that none overflows.
+        """
+        assert len(c_args) == 2
+        s_start, s_step = str(c_args[0]), str(c_args[1])
+        vm = self.ctx.vm
+        w_dtype = w_simdtype.w_dtype
+        N = w_simdtype.length
+        c_dtype = self.ctx.w2c(w_dtype)
+        ramp = ", ".join(str(i) for i in range(N))
+        decl = f"{c_dtype} _spy_start = ({s_start}); {c_dtype} _spy_step = ({s_step}); "
+
+        if w_dtype in (B.w_f32, B.w_f64):
+            # the ramp is exactly representable in f32 and f64 (for any
+            # reasonable N), no overflow check for floats
+            return C.Literal(
+                f"({{ {decl}({c_simdtype}){{ {ramp} }} * _spy_step + _spy_start; }})"
+            )
+
+        # int lanes must not overflow: emit a runtime check which panics on overflow
+        limits = vm.int_limits(w_dtype)
+        assert limits is not None
+        w_utype = vm.make_unsigned_type(w_dtype)
+        c_utype = self.ctx.w2c(w_utype)
+        nbytes = sizeof(w_dtype) * N
+        base = str(c_dtype).upper().replace("_T", "")
+        c_min = "0" if limits[0] == 0 else f"{base}_MIN"
+        c_max = f"{base}_MAX"
+        # a type wide enough so that start + step * (N-1) cannot overflow it
+        c_wide = "int64_t" if sizeof(w_dtype) < 8 else "__int128"
+        t = w_simdtype.fqn.human_name(vm)
+        dtype = w_dtype.fqn.human_name(vm)
+        c_msg = C.Literal.from_bytes(f"`{t}.iota` overflows `{dtype}`".encode())
+        return C.Literal(
+            f"({{ "
+            f"typedef {c_utype} _spy_U __attribute__((vector_size({nbytes}))); "
+            f"{decl}"
+            f"{c_wide} _spy_last = ({c_wide})_spy_start + ({c_wide})_spy_step * {N - 1}; "
+            f"if (_spy_last < {c_min} || _spy_last > {c_max}) "
+            f'spy_panic("PanicError", {c_msg}, __FILE__, __LINE__); '
+            f"({c_simdtype})((_spy_U){{ {ramp} }} * ({c_utype})_spy_step "
+            f"+ ({c_utype})_spy_start); "
+            f"}})"
+        )
 
     def fmt_simd_with_lane(self, fqn: FQN, call: ast.Call) -> C.Expr:
         # v._with_lane(i, x): vectors are values, so we modify a copy. A
@@ -747,6 +857,37 @@ class CFuncWriter:
         c_v = self.fmt_expr(call.args[0])
         c_i = self.fmt_expr(call.args[1])
         return C.Index(c_v, c_i)
+
+    def fmt_simd_binop(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
+        # also used for comparisons: the result is the mask vector of gcc/clang
+        assert len(call.args) == 2
+        c_l = self.fmt_expr(call.args[0])
+        c_r = self.fmt_expr(call.args[1])
+        return C.BinOp(irtag.data["op"], c_l, c_r)
+
+    def fmt_simd_select(self, fqn: FQN, call: ast.Call) -> C.Expr:
+        # call.args = [mask, a, b]
+        from spy.vm.modules._simd import W_SimdType
+
+        assert len(call.args) == 3
+        w_func = self.ctx.vm.lookup_global(fqn)
+        assert isinstance(w_func, W_Func)
+        w_mask_t = w_func.w_functype.params[0].w_T
+        w_op_t = w_func.w_functype.w_restype
+        assert isinstance(w_mask_t, W_SimdType)
+        assert isinstance(w_op_t, W_SimdType)
+        c_mask_t = self.ctx.w2c(w_mask_t)
+        c_op_t = self.ctx.w2c(w_op_t)
+        c_m = self.fmt_expr(call.args[0])
+        c_a = self.fmt_expr(call.args[1])
+        c_b = self.fmt_expr(call.args[2])
+        # (T)((m & (M)a) | (~m & (M)b))
+        blend = C.BinOp(
+            "|",
+            C.BinOp("&", c_m, C.Cast(c_mask_t, c_a)),
+            C.BinOp("&", C.UnaryOp("~", c_m), C.Cast(c_mask_t, c_b)),
+        )
+        return C.Cast(c_op_t, blend)
 
     def fmt_ptr_getfield(self, fqn: FQN, call: ast.Call, irtag: IRTag) -> C.Expr:
         assert isinstance(call.args[1], ast.StrLiteral)

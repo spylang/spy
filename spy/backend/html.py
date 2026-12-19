@@ -9,6 +9,7 @@ import spy.ast
 from spy import ROOT
 from spy.analyze.sym import Color, Symbol
 from spy.backend.spy import SPyBackend
+from spy.textbuilder import flatten
 from spy.util import build_char_color_map, encode_color_map
 from spy.vm.vm import SPyVM
 
@@ -145,6 +146,10 @@ class HTMLBackend:
             if f.name in FIELDS_TO_IGNORE:
                 continue
             val = getattr(node, f.name)
+            if isinstance(val, spy.ast.OpaqueExpr):
+                val = val.expr
+            elif isinstance(val, spy.ast.OpaqueStmt):
+                val = val.stmt
             if isinstance(val, spy.ast.Node):
                 children.append({"attr": f.name, "node": self.node_to_dict(val)})
             elif isinstance(val, list):
@@ -158,7 +163,7 @@ class HTMLBackend:
                 children.append({"attr": f.name, "node": _scalar_leaf(val)})
 
         if self.spy_backend is not None and isinstance(node, spy.ast.Expr):
-            src = self.spy_backend.fmt_expr(node)
+            src = flatten(self.spy_backend.fmt_expr(node))
         else:
             src = _get_src(node)
 

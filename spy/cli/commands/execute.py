@@ -3,14 +3,14 @@ from dataclasses import dataclass
 from spy.analyze.importing import ImportAnalyzer
 from spy.cli._runners import execute_spy_main, init_vm
 from spy.cli.commands.shared_args import (
-    Base_Args,
     Filename_Required_Args,
+    VM_Args,
     _execute_options,
 )
 
 
 @dataclass
-class Execute_Args(Base_Args, _execute_options, Filename_Required_Args): ...
+class Execute_Args(VM_Args, _execute_options, Filename_Required_Args): ...
 
 
 async def execute(args: Execute_Args) -> None:

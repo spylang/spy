@@ -261,7 +261,7 @@ class ASTCompiler:
 
     # ===== Stmt handlers =====
     # Each handler returns list[ast.Stmt]. Usually it's a list of one,
-    # but For desugaring returns two stmts.
+    # but can be 0 or more in case of desugaring.
 
     def compile_stmt_Return(self, ret: ast.Return) -> list[ast.Stmt]:
         return [ret.replace(value=self.compile_expr(ret.value))]
@@ -341,9 +341,11 @@ class ASTCompiler:
     def make_assign_temp(self, sym: Symbol, loc: Loc, val: ast.Expr) -> ast.AssignLocal:
         """
         Build an AssignLocal to assign to a hidden temporary.
+
+        `val` must be already compiled.
         """
         target = ast.StrLiteral(loc, sym.slot_name)
-        assign_expr = ast.AssignExprLocal(loc, target, sym, self.compile_expr(val))
+        assign_expr = ast.AssignExprLocal(loc, target, sym, val)
         return ast.AssignLocal(loc, assign_expr)
 
     def compile_stmt_AssignLocal(self, stmt: ast.AssignLocal) -> list[ast.Stmt]:
@@ -353,7 +355,7 @@ class ASTCompiler:
 
     def compile_expr_NameLocalDirect(self, name: ast.NameLocalDirect) -> ast.Expr:
         # this is needed when we compile the 'while' body of a desugared For, which
-        # contains synthetic ast.NameLocalDirect
+        # contains nodes produced by make_assign_temp.
         return name
 
     def compile_stmt_ClassDef(self, stmt: ast.ClassDef) -> list[ast.Stmt]:
@@ -387,13 +389,19 @@ class ASTCompiler:
         iter_loc = stmt.iter.loc.replace(colorize=False)
         target_loc = stmt.target.loc.replace(colorize=False)
         iter_sym = self.sa.get_resolved_sym((stmt, "_$iter"))
+        target_sym = self.sa.get_resolved_sym((stmt.target, "target"))
+
+        # NOTE: `iter` and the body are compiled once and shared by `surface` and
+        # `lowered`.
+        compiled_iter = self.compile_expr(stmt.iter)
+        compiled_body = self.compile_block(stmt.body)
 
         init_iter = self.make_assign_temp(
             loc=iter_loc,
             sym=iter_sym,
             val=ast.CallMethod(
                 loc=iter_loc,
-                target=stmt.iter,
+                target=compiled_iter,
                 method=ast.StrLiteral(iter_loc, "__fastiter__"),
                 args=[],
             ),
@@ -411,11 +419,13 @@ class ASTCompiler:
         advance_iter = self.make_assign_temp(
             loc=iter_loc,
             sym=iter_sym,
-            val=ast.CallMethod(
-                loc=iter_loc,
-                target=ast.NameLocalDirect(iter_loc, iter_sym),
-                method=ast.StrLiteral(iter_loc, "__next__"),
-                args=[],
+            val=self.compile_expr(
+                ast.CallMethod(
+                    loc=iter_loc,
+                    target=ast.NameLocalDirect(iter_loc, iter_sym),
+                    method=ast.StrLiteral(iter_loc, "__next__"),
+                    args=[],
+                )
             ),
         )
         # NOTE: the synthesized `while` gets its .scope from for.body.scope
@@ -427,24 +437,85 @@ class ASTCompiler:
                 method=ast.StrLiteral(iter_loc, "__continue_iteration__"),
                 args=[],
             ),
-            body=stmt.body.replace(
-                body=[assign_item, advance_iter] + stmt.body.body,
+            body=compiled_body.replace(
+                body=self.compile_stmts([assign_item])
+                + [advance_iter]
+                + compiled_body.body
             ),
         )
-        compiled_init = self.compile_stmt(init_iter)
-        compiled_while = self.compile_stmt(while_loop)
-        return compiled_init + compiled_while
 
-    def compile_stmt_ForUnroll(self, stmt: ast.ForUnroll) -> list[ast.Stmt]:
-        assert self.sa is not None
-        target_sym = self.sa.get_resolved_sym((stmt.target, "target"))
+        # the pretty print version
+        surface = stmt.replace(
+            target=ast.StrLiteral(target_loc, target_sym.slot_name),
+            iter=compiled_iter,
+            body=compiled_body,
+        )
+        # the actual compiled version
+        lowered = [init_iter, while_loop]
+
         return [
-            stmt.replace(
-                iter=self.compile_expr(stmt.iter),
-                body=self.compile_block(stmt.body),
-                _target_sym=target_sym,
+            ast.DesugaredStmt(
+                loc=loc,
+                rule="for",
+                surface=ast.OpaqueStmt(surface),
+                lowered=lowered,
             )
         ]
+
+    def compile_stmt_ForUnroll(self, stmt: ast.ForUnroll) -> list[ast.Stmt]:
+        # desugar:
+        #   for x in unroll(seq):
+        #       body
+        # into:
+        #   _$iter = seq
+        #   for _$getter in unroll(_$iter):
+        #       x = _$getter(_$iter)
+        #       body
+
+        # Note that `seq` is an arbitrary expression; by assigning it to a temp
+        # variable, we ensure it's evaluated only once.
+        assert self.sa is not None
+        # use non-colorize locs for synthetic nodes, to avoid painting over user nodes
+        target_loc = stmt.target.loc.replace(colorize=False)
+        target_sym = self.sa.get_resolved_sym((stmt.target, "target"))
+        iter_sym = self.sa.get_resolved_sym((stmt, "_$iter"))
+        getter_sym = self.sa.get_resolved_sym((stmt, "_$getter"))
+        unroll_call = stmt.iter
+        assert isinstance(unroll_call, ast.Call)
+        assert len(unroll_call.args) == 1
+        seq = unroll_call.args[0]
+        # errors about `seq` must point to the original expression
+        iter_loc = seq.loc.replace(colorize=False)
+
+        # `unroll(_$iter)`
+        init_iter = self.make_assign_temp(
+            loc=iter_loc, sym=iter_sym, val=self.compile_expr(seq)
+        )
+        new_unroll_call = unroll_call.replace(
+            args=[ast.NameLocalDirect(iter_loc, iter_sym)]
+        )
+
+        # `x = _$getter(_$iter)`
+        assign_target = self.make_assign_temp(
+            loc=target_loc,
+            sym=target_sym,
+            val=self.compile_expr(
+                ast.Call(
+                    loc=target_loc,
+                    func=ast.NameLocalDirect(target_loc, getter_sym),
+                    args=[ast.NameLocalDirect(target_loc, iter_sym)],
+                )
+            ),
+        )
+
+        body = self.compile_block(stmt.body)
+        new_for = stmt.replace(
+            target=ast.StrLiteral(target_loc, getter_sym.slot_name),
+            iter=self.compile_expr(new_unroll_call),
+            body=body.replace(body=[assign_target] + body.body),
+            _target_sym=getter_sym,
+        )
+        return [init_iter, new_for]
 
     def compile_stmt_AugAssign(self, stmt: ast.AugAssign) -> list[ast.Stmt]:
         # desugar "x += 1" into "x = x + 1" and compile the result.
@@ -468,7 +539,31 @@ class ASTCompiler:
                 right=stmt.value,
             ),
         )
-        return self.compile_stmt(desugared)
+
+        # build the DesugaredStmt
+        # 1. lowered
+        lowered = self.compile_stmt(desugared)
+        (assign,) = lowered
+        if not isinstance(assign, (ast.AssignLocal, ast.AssignCell)):
+            # assignment to a const: there is no `x = x + v` to resugar
+            return lowered
+
+        # 2. surface
+        binop = assign.expr.value
+        assert isinstance(binop, ast.BinOp)
+        surface = stmt.replace(
+            target=ast.StrLiteral(target_loc, assign.expr.sym.slot_name),
+            value=binop.right,
+        )
+        # 3. DesugaredStmt
+        return [
+            ast.DesugaredStmt(
+                loc=stmt.loc,
+                rule="aug",
+                surface=ast.OpaqueStmt(surface),
+                lowered=lowered,
+            )
+        ]
 
     def compile_stmt_AugSetAttr(self, stmt: ast.AugSetAttr) -> list[ast.Stmt]:
         # we have:
@@ -483,7 +578,11 @@ class ASTCompiler:
         target_sym = self.sa.get_resolved_sym((stmt, "_$t"))
 
         desugared: list[ast.Stmt] = [
-            self.make_assign_temp(loc=target_loc, sym=target_sym, val=stmt.target),
+            self.make_assign_temp(
+                loc=target_loc,
+                sym=target_sym,
+                val=self.compile_expr(stmt.target),
+            ),
             ast.SetAttr(
                 loc=stmt.loc,
                 target=ast.NameLocalDirect(target_loc, target_sym),
@@ -500,7 +599,28 @@ class ASTCompiler:
                 ),
             ),
         ]
-        return self.compile_stmts(desugared)
+
+        # build the DesugaredStmt
+        # 1. lowered
+        lowered = self.compile_stmts(desugared)
+        assign_temp, set_attr = lowered
+        assert isinstance(assign_temp, ast.AssignLocal)
+        assert isinstance(set_attr, ast.SetAttr)
+
+        # 2. surface
+        binop = set_attr.value
+        assert isinstance(binop, ast.BinOp)
+        surface = stmt.replace(target=assign_temp.expr.value, value=binop.right)
+
+        # 3. DesugaredStmt
+        return [
+            ast.DesugaredStmt(
+                loc=stmt.loc,
+                rule="aug",
+                surface=ast.OpaqueStmt(surface),
+                lowered=lowered,
+            )
+        ]
 
     def compile_stmt_AugSetItem(self, stmt: ast.AugSetItem) -> list[ast.Stmt]:
         # we have:
@@ -517,14 +637,22 @@ class ASTCompiler:
         target_sym = self.sa.get_resolved_sym((stmt, "_$t"))
 
         desugared: list[ast.Stmt] = [
-            self.make_assign_temp(loc=target_loc, sym=target_sym, val=stmt.target)
+            self.make_assign_temp(
+                loc=target_loc,
+                sym=target_sym,
+                val=self.compile_expr(stmt.target),
+            )
         ]
         arg_syms = []
         for arg in stmt.args:
             arg_loc = arg.loc.replace(colorize=False)
             arg_sym = self.sa.get_resolved_sym((arg, "_$a"))
             arg_syms.append((arg_sym, arg_loc))
-            desugared.append(self.make_assign_temp(loc=arg_loc, sym=arg_sym, val=arg))
+            desugared.append(
+                self.make_assign_temp(
+                    loc=arg_loc, sym=arg_sym, val=self.compile_expr(arg)
+                )
+            )
 
         lhs_args: list[ast.Expr] = [
             ast.NameLocalDirect(loc, sym) for sym, loc in arg_syms
@@ -550,7 +678,35 @@ class ASTCompiler:
                 ),
             )
         )
-        return self.compile_stmts(desugared)
+
+        # build the DesugaredStmt
+        # 1. lowered
+        lowered = self.compile_stmts(desugared)
+        *assigns, set_item = lowered
+        assert all(isinstance(a, ast.AssignLocal) for a in assigns)
+        assert isinstance(set_item, ast.SetItem)
+
+        # 2. surface
+        binop = set_item.value
+        assert isinstance(binop, ast.BinOp)
+        compiled_exprs = [
+            a.expr.value for a in assigns if isinstance(a, ast.AssignLocal)
+        ]
+        surface = stmt.replace(
+            target=compiled_exprs[0],
+            args=compiled_exprs[1:],
+            value=binop.right,
+        )
+
+        # 3. DesugaredStmt
+        return [
+            ast.DesugaredStmt(
+                loc=stmt.loc,
+                rule="aug",
+                surface=ast.OpaqueStmt(surface),
+                lowered=lowered,
+            )
+        ]
 
     def compile_stmt_SetItem(self, stmt: ast.SetItem) -> list[ast.Stmt]:
         return [
@@ -670,7 +826,7 @@ class ASTCompiler:
             args=[self.compile_expr(arg) for arg in expr.args],
         )
 
-    def compile_expr_JoinedStr(self, expr: ast.JoinedStr) -> ast.Expr:
+    def compile_expr_JoinedStr(self, expr: ast.JoinedStr) -> ast.DesugaredExpr:
         # The complete pipeline is more or less:
         # 1. source:
         #     f"AAA {x!r} BBB {y}"
@@ -697,43 +853,79 @@ class ASTCompiler:
         # `conversion` is a blue param and stored as a class variable on the struct
         # type, while `format_spec` is red and passed at runtime.  See
         # stdlib/_fstring.spy.
-        args: list[ast.Expr] = []
+        #
+        # For each item, we keep track of the sf (surface) and the ll (lowered) version
+        sf_items: list[ast.StrLiteral | ast.FormattedExpr] = []
+        ll_items: list[ast.Expr] = []
         for item in expr.items:
             if isinstance(item, ast.StrLiteral):
-                args.append(item)
+                sf_items.append(item)
+                ll_items.append(item)
+            elif isinstance(item, ast.FormattedExpr):
+                sf_item, ll_item = self.compile_FormattedExpr(item)
+                ll_items.append(ll_item)
+                sf_items.append(sf_item)
             else:
-                assert isinstance(item, ast.FormattedExpr)
-                args.append(self.compile_FormattedExpr(item))
-        func = ast.FQNConst(expr.loc, FQN("__spy__::fstring"))
-        return ast.Call(expr.loc, func, args)
+                assert False
 
-    def compile_FormattedExpr(self, item: ast.FormattedExpr) -> ast.Expr:
-        loc = item.loc
-        return ast.Call(
-            loc=loc,
-            func=ast.FQNConst(loc, FQN("_fstring::f")),
-            args=[
-                self.compile_expr(item.value),
-                ast.StrLiteral(loc, item.conversion or ""),
-                self._format_spec_expr(item),
-            ],
+        # build the DesugaredExpr
+        # 1. surface:
+        surface = expr.replace(items=sf_items)
+
+        # 2. lowered: a call to __spy__::fstring(*items)
+        func = ast.FQNConst(expr.loc, FQN("__spy__::fstring"))
+        lowered = ast.Call(expr.loc, func, ll_items)
+
+        # 3. DesugaredExpr
+        return ast.DesugaredExpr(
+            loc=expr.loc,
+            rule="fstring",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
         )
 
-    def _format_spec_expr(self, item: ast.FormattedExpr) -> ast.Expr:
+    def compile_FormattedExpr(
+        self, item: ast.FormattedExpr
+    ) -> tuple[ast.FormattedExpr, ast.Expr]:
         """
-        Compile the format spec into a str expression. The spec is always a runtime
+        Compile each item of an f-string into a call to
+        `_fstring::f(value, conversion, spec)`.
+
+        Return the surface (recursively compiled) and the lowered call.
+        """
+        loc = item.loc
+        value = self.compile_expr(item.value)
+        sf_spec, ll_spec = self._format_spec_expr(item)
+        sf_item = item.replace(value=value, format_spec=sf_spec)
+        ll_item = ast.Call(
+            loc=loc,
+            func=ast.FQNConst(loc, FQN("_fstring::f")),
+            args=[value, ast.StrLiteral(loc, item.conversion or ""), ll_spec],
+        )
+        return sf_item, ll_item
+
+    def _format_spec_expr(
+        self, item: ast.FormattedExpr
+    ) -> tuple[Optional[ast.JoinedStr], ast.Expr]:
+        """
+        Compile the format spec into a str expr. The spec is always a runtime
         value: it can contain nested interpolations, e.g. f"{x:{width}}". A missing
         spec is the empty string, like in Python.
+
+        Return the surface and lowered spec.
         """
         spec = item.format_spec
         if spec is None:
-            return ast.StrLiteral(item.loc, "")
+            return None, ast.StrLiteral(item.loc, "")
         if all(isinstance(sub, ast.StrLiteral) for sub in spec.items):
             text = "".join(sub.value for sub in spec.items)  # type: ignore
-            return ast.StrLiteral(spec.loc, text)
-        return self.compile_expr_JoinedStr(spec)
+            return spec, ast.StrLiteral(spec.loc, text)
+        ll_spec = self.compile_expr_JoinedStr(spec)
+        sf_spec = ll_spec.surface.expr
+        assert isinstance(sf_spec, ast.JoinedStr)
+        return sf_spec, ll_spec
 
-    def compile_expr_List(self, expr: ast.List) -> ast.Expr:
+    def compile_expr_List(self, expr: ast.List) -> ast.DesugaredExpr:
         # We use the approach as f-strings; the pipeline is more or less:
         # 1. source:
         #     [1, 2]
@@ -748,20 +940,37 @@ class ASTCompiler:
         #     `list[i32]::_push`(`list[i32]::_push`(`list[i32]::new`(), 1), 2)
         func = ast.FQNConst(expr.loc, FQN("__spy__::list_literal"))
         args = [self.compile_expr(item) for item in expr.items]
-        return ast.Call(expr.loc, func, args)
+        lowered = ast.Call(expr.loc, func, args)
+        return ast.DesugaredExpr(
+            loc=expr.loc,
+            rule="list",
+            surface=ast.OpaqueExpr(expr.replace(items=args)),
+            lowered=lowered,
+        )
 
     def compile_expr_Tuple(self, expr: ast.Tuple) -> ast.Expr:
         return expr.replace(items=[self.compile_expr(item) for item in expr.items])
 
-    def compile_expr_Dict(self, expr: ast.Dict) -> ast.Expr:
+    def compile_expr_Dict(self, expr: ast.Dict) -> ast.DesugaredExpr:
         # Same approach as list literals, see compile_expr_List:
         #     {a: 1, b: 2}  ==>  `__spy__::dict_literal`(a, 1, b, 2)
         func = ast.FQNConst(expr.loc, FQN("__spy__::dict_literal"))
-        args: list[ast.Expr] = []
+        ll_items: list[ast.Expr] = []
+        sf_items: list[ast.KeyValuePair] = []
         for item in expr.items:
-            args.append(self.compile_expr(item.key))
-            args.append(self.compile_expr(item.value))
-        return ast.Call(expr.loc, func, args)
+            key = self.compile_expr(item.key)
+            value = self.compile_expr(item.value)
+            ll_items += [key, value]
+            sf_items.append(item.replace(key=key, value=value))
+
+        surface = ast.OpaqueExpr(expr.replace(items=sf_items))
+        lowered = ast.Call(expr.loc, func, ll_items)
+        return ast.DesugaredExpr(
+            loc=expr.loc,
+            rule="dict",
+            surface=surface,
+            lowered=lowered,
+        )
 
     def compile_expr_BlockExpr(self, expr: ast.BlockExpr) -> ast.Expr:
         return expr.replace(

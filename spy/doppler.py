@@ -1,14 +1,15 @@
-import dataclasses
-from typing import TYPE_CHECKING, Any, Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 from fixedint import FixedInt
 
 from spy import ast
-from spy.analyze.sym import Color, Scope, Symbol
+from spy.analyze.sym import Color, Symbol
 from spy.errors import SPyError
+from spy.force_inline import inline_call
 from spy.fqn import FQN
 from spy.linearize import IMMEDIATE_EXPRS
 from spy.location import Loc
+from spy.rename import rename_syms
 from spy.util import magic_dispatch
 from spy.vm.astframe import ASTFrame
 from spy.vm.b import B
@@ -16,16 +17,19 @@ from spy.vm.cell import W_Cell
 from spy.vm.exc import W_Exception, W_StaticError
 from spy.vm.function import LocalVar, W_ASTFunc, W_Func
 from spy.vm.modules.__spy__ import SPY
+from spy.vm.modules.__spy__.interp_dict import W_InterpDict
 from spy.vm.modules.__spy__.interp_tuple import W_InterpTuple
+from spy.vm.modules.__spy__.unroll_iterator import W_UnrollIterator
+from spy.vm.modules._simd import W_Simd, W_SimdType
 from spy.vm.modules.types import TYPES
 from spy.vm.modules.unsafe.misc import W_Align
-from spy.vm.object import W_Object
+from spy.vm.modules.unsafe.ptr import W_Ptr
+from spy.vm.object import W_Object, W_Type
 from spy.vm.opimpl import ArgSpec, W_OpImpl
 from spy.vm.opspec import W_MetaArg
 from spy.vm.struct import W_Struct
 
 if TYPE_CHECKING:
-    from spy.vm.object import W_Type
     from spy.vm.vm import SPyVM
 
 ErrorMode = Literal["eager", "lazy", "warn"]
@@ -42,14 +46,28 @@ TRIVIALLY_SIDE_EFFECT_FREE_EXPRS = IMMEDIATE_EXPRS + (
 
 
 def is_immediate(expr: ast.Expr) -> bool:
+    if isinstance(expr, ast.DesugaredExpr):
+        return is_immediate(expr.lowered)
     if isinstance(expr, ast.Tuple):
         return all(is_immediate(item) for item in expr.items)
     return isinstance(expr, IMMEDIATE_EXPRS)
 
 
-def is_trivially_side_effect_free(expr: ast.Expr) -> bool:
+def is_trivially_side_effect_free(vm: "SPyVM", expr: ast.Expr) -> bool:
+    if isinstance(expr, ast.DesugaredExpr):
+        return is_trivially_side_effect_free(vm, expr.lowered)
     if isinstance(expr, ast.Tuple):
-        return all(is_trivially_side_effect_free(item) for item in expr.items)
+        return all(is_trivially_side_effect_free(vm, item) for item in expr.items)
+    if isinstance(expr, ast.Call) and isinstance(expr.func, ast.FQNConst):
+        # A call to a pure function with side-effect-free args is side-effect-free.
+        # This happens e.g. when we invoke MyStruct.__make__(1, 2, 3). See
+        # test_doppler.py::test_blue_struct_assign_no_dead_code.
+        w_func = vm.lookup_global(expr.func.fqn)
+        return (
+            isinstance(w_func, W_Func)
+            and w_func.is_pure()
+            and all(is_trivially_side_effect_free(vm, arg) for arg in expr.args)
+        )
     return isinstance(expr, TRIVIALLY_SIDE_EFFECT_FREE_EXPRS)
 
 
@@ -97,16 +115,36 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         items = [make_const(vm, loc, w_item) for w_item in w_val.items_w]
         res = ast.Tuple(loc, items, w_T=w_T)
 
-    elif vm.is_tuple_type(w_T):
-        # transform the struct into a syntactical ast.Tuple node, so that we can put it
-        # in the AST without necessarily create a FQN
+    elif vm.is_tuple_type(w_T) and not vm.is_specialized_tuple_type(w_T):
+        # tuples are special-cased and transformed into a syntactical ast.Tuple
+        # node. This is mostly done to improve the readability of the redshifted output,
+        # but it's not strictly necessary, as tuples are _also_ structs and they would
+        # be handled by the next `elif`. The difference is more or less this:
+        #    (1, 2, "hello")
+        # vs
+        #    `tuple[i32, i32, str]::__make__`(1, 2, 'hello')
+        #
+        # Note that specialized tuples don't take the shortcut and they are rendered
+        # redshifted as normal structs
         assert isinstance(w_val, W_Struct)
         n = len(w_val.values_w)  # length of the tuple
         items_w = [w_val.values_w[f"_item{i}"] for i in range(n)]
         items = [make_const(vm, loc, w_item) for w_item in items_w]
         res = ast.Tuple(loc, items, w_T=w_T)
 
+    elif isinstance(w_val, W_Struct):
+        w_make = vm.lookup_global(w_T.fqn.join("__make__"))
+        args = [
+            make_const(vm, loc, w_val.values_w[w_field.name])
+            for w_field in w_val.w_structtype.iterfields_w()
+        ]
+        res = ast.Call(loc, make_const(vm, loc, w_make), args, w_T=w_T)
+
+    elif isinstance(w_val, W_Ptr):
+        res = ast.Const(loc, w_val, w_T=w_T)
+
     elif w_T is TYPES.w_Loc:
+        # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Align):
@@ -115,7 +153,27 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_Exception):
+        # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
+
+    elif isinstance(w_val, W_InterpDict):
+        # interp-level only, should not survive redshifting
+        res = ast.Const(loc, w_val, w_T=w_T)
+
+    elif isinstance(w_val, W_UnrollIterator):
+        # interp-level only: it is consumed by `for x in unroll(seq)` and it never
+        # survives redshifting
+        res = ast.Const(loc, w_val, w_T=w_T)
+
+    elif isinstance(w_val, W_Simd):
+        # a constant SIMD vector: rebuild it as a call to __make__ with constant
+        # lanes, which the C backend renders as a compound literal
+        assert isinstance(w_T, W_SimdType)
+        w_make = vm.lookup_global(w_T.fqn.join("__make__"))
+        assert isinstance(w_make, W_Func)
+        func = ast.FQNConst(loc, w_make.fqn, w_T=vm.dynamic_type(w_make))
+        args = [make_const(vm, loc, w_lane) for w_lane in w_val.lanes_w]
+        res = ast.Call(loc, func, args, w_T=w_T)
 
     else:
         # this is a non-primitive prebuilt constant.
@@ -141,73 +199,13 @@ def unmake_const_maybe(vm: "SPyVM", expr: ast.Expr) -> Optional[W_Object]:
     return None
 
 
-def rename_syms(node: ast.Node, rename: dict[Symbol, Symbol]) -> ast.Node:
-    """
-    Return a deep copy of `node` in which every Symbol in `rename` is replaced by
-    its new Symbol.  Used by shift_stmt_ForUnroll.
-
-    `Scope` objects attached to `ast.Block` nodes are copied by calling
-    `block.scope.clone(rename)`.  This is needed to make sure that Block.scope info are
-    up to date, which is needed for astcompile_interactive and SPdb.
-
-    Nodes of type ast.FuncDef and ast.ClassDef are not visited: they have their own
-    frameinfo.
-
-    XXX: we should investigate whether we can re-implement AlphaRenamer on top of this.
-    """
-    slots = {old.slot_name: new.slot_name for old, new in rename.items()}
-    scopes: dict[Scope, Scope] = {}
-
-    def clone_scope(scope: Scope) -> Scope:
-        # The scope of the root of the cloned scope keeps the original parent, the
-        # nested ones are attached to the clone of their parent.
-        if scope not in scopes:
-            parent = scope.parent
-            if parent is not None:
-                parent = scopes.get(parent, parent)
-            scopes[scope] = scope.clone(parent, rename)
-        return scopes[scope]
-
-    def visit(value: Any) -> Any:
-        if isinstance(value, Symbol):
-            return rename.get(value, value)
-        elif isinstance(value, Scope):
-            return clone_scope(value)
-        elif isinstance(value, list):
-            return [visit(x) for x in value]
-        elif isinstance(value, (ast.FuncDef, ast.ClassDef)):
-            return value
-        elif isinstance(value, ast.Node):
-            if isinstance(value, ast.Block) and value.scope is not None:
-                # Block.body comes before Block.scope: clone the scope first, else the
-                # nested blocks would be attached to the original parent.
-                clone_scope(value.scope)
-            changes = {
-                f.name: visit(getattr(value, f.name)) for f in dataclasses.fields(value)
-            }
-            new = value.replace(**changes)
-            # nodes which refer to the slot by name, in addition to the Symbol
-            if isinstance(new, ast.AssignUnpack):
-                new.targets = [
-                    t.replace(value=slots.get(t.value, t.value)) for t in new.targets
-                ]
-            elif isinstance(new, ast.VarDef) and new._sym is not None:
-                new.name = new.name.replace(value=new._sym.slot_name)
-            elif isinstance(new, ast.AssignExprLocal):
-                new.target = new.target.replace(value=new.sym.slot_name)
-            return new
-        else:
-            return value
-
-    return visit(node)  # type: ignore[no-any-return]
-
-
 class DopplerFrame(ASTFrame):
     """
     Perform redshift on a W_ASTFunc
     """
 
     shifted_expr: dict[ast.Expr, ast.Expr]
+    shifted_stmts: dict[ast.Stmt, list[ast.Stmt]]
     shifted_block_bodies: dict[ast.BlockExpr, list[ast.Stmt]]
     opimpl: dict[ast.Node, W_OpImpl]
     error_mode: ErrorMode
@@ -216,6 +214,7 @@ class DopplerFrame(ASTFrame):
         assert w_func.color == "red"
         super().__init__(vm, w_func, args_w=None)
         self.shifted_expr = {}
+        self.shifted_stmts = {}
         self.shifted_block_bodies = {}
         self.opimpl = {}
         assert error_mode != "warn"
@@ -265,6 +264,8 @@ class DopplerFrame(ASTFrame):
             stage="redshifted",
             locals_types_w=locals_types_w,
             is_force_inline=self.w_func.is_force_inline,
+            is_autogen=self.w_func.is_autogen,
+            is_pure=self.w_func._is_pure,
         )
         # mark the original function as invalid
         self.w_func.replace_with(w_newfunc)
@@ -275,11 +276,17 @@ class DopplerFrame(ASTFrame):
     # ==== statements ====
 
     def shift_stmt(self, stmt: ast.Stmt) -> list[ast.Stmt]:
+        # shift a stmt and record it into shifted_stmts. Needed by DesugaredStmt.
+        stmts = self._shift_stmt(stmt)
+        self.shifted_stmts[stmt] = stmts
+        return stmts
+
+    def _shift_stmt(self, stmt: ast.Stmt) -> list[ast.Stmt]:
         try:
             stmts = magic_dispatch(self, "shift_stmt", stmt)
             # sanity check: after redshifting, ALL nodes should be typed
-            for stmt in stmts:
-                stmt.assert_fully_typed("this is probably a bug in redshift")
+            for new_stmt in stmts:
+                new_stmt.assert_fully_typed("this is probably a bug in redshift")
             return stmts
         except SPyError as err:
             if self.error_mode == "lazy" and err.match(W_StaticError):
@@ -325,7 +332,7 @@ class DopplerFrame(ASTFrame):
         if isinstance(shifted_value, ast.BlockExpr):
             stmts += shifted_value.body
             shifted_value = shifted_value.value
-        if not is_trivially_side_effect_free(shifted_value):
+        if not is_trivially_side_effect_free(self.vm, shifted_value):
             stmts.append(ast.StmtExpr(shifted_value.loc, shifted_value))
         return stmts
 
@@ -354,7 +361,7 @@ class DopplerFrame(ASTFrame):
         elif is_auto:
             # use the actual type computed during type inference
             w_T = self.locals[varname].w_T
-            assert w_T is not None
+            assert isinstance(w_T, W_Type)
             newtype = make_const(self.vm, vardef.type.loc, w_T)
         else:
             newtype = self.shifted_expr[vardef.type]
@@ -400,7 +407,18 @@ class DopplerFrame(ASTFrame):
         v_attr = self.shifted_expr[node.attr]
         v_value = self.shifted_expr[node.value]
         call = self.shift_opimpl(node, w_opimpl, [v_target, v_attr, v_value])
-        return [ast.StmtExpr(node.loc, call)]
+        # DesugaredStmt:
+        #   - surface: a.x = 1
+        #   - lowered: setx(a, 1)
+        surface = node.replace(target=v_target, value=v_value)
+        return [
+            ast.DesugaredStmt(
+                node.loc,
+                rule="metafunc",
+                surface=ast.OpaqueStmt(surface),
+                lowered=[ast.StmtExpr(node.loc, call)],
+            )
+        ]
 
     def shift_stmt_SetItem(self, node: ast.SetItem) -> list[ast.Stmt]:
         self.exec_stmt(node)
@@ -409,7 +427,18 @@ class DopplerFrame(ASTFrame):
         args_v = [self.shifted_expr[arg] for arg in node.args]
         v_value = self.shifted_expr[node.value]
         call = self.shift_opimpl(node, w_opimpl, [v_target] + args_v + [v_value])
-        return [ast.StmtExpr(node.loc, call)]
+        # DesugaredStmt:
+        #   - surface: l[i] = x
+        #   - lowered: `list[i32]::_setitem_int`(l, i, x)
+        surface = node.replace(target=v_target, args=args_v, value=v_value)
+        return [
+            ast.DesugaredStmt(
+                node.loc,
+                rule="metafunc",
+                surface=ast.OpaqueStmt(surface),
+                lowered=[ast.StmtExpr(node.loc, call)],
+            )
+        ]
 
     def shift_stmt_StmtExpr(self, stmt: ast.StmtExpr) -> list[ast.Stmt]:
         newvalue = self.eval_and_shift(stmt.value)
@@ -423,6 +452,64 @@ class DopplerFrame(ASTFrame):
 
     def shift_block(self, block: ast.Block) -> ast.Block:
         return block.replace(body=self.shift_body(block.body))
+
+    def shift_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> list[ast.Stmt]:
+        # shift the lowered part as normal
+        new_lowered = self.shift_body(stmt.lowered)
+
+        # shift the surface: we want to preserve the structure, but replace inner stmts
+        # and exprs with their shifted versions. This way we can show e.g. a "for" loop
+        # with a redshifted body.
+        surface = stmt.surface.stmt
+        new_surface = magic_dispatch(self, "shift_surface", surface)
+        if new_surface is None:
+            # might happen in lazy error mode: if we got a StaticError and we turned it
+            # into a `raise`, some of the surface nodes might be missing. In this case,
+            # the only reasonable thing to do is to drop the surface entirely and just
+            # return a lowered `raise`.  See test_for_lazy_error_in_iter.
+            return new_lowered
+        return [stmt.replace(lowered=new_lowered, surface=ast.OpaqueStmt(new_surface))]
+
+    def shift_surface_For(self, surface: ast.For) -> Optional[ast.Stmt]:
+        if surface.iter not in self.shifted_expr or not all(
+            user_stmt in self.shifted_stmts for user_stmt in surface.body.body
+        ):
+            # got some lazy error, nothing to do
+            return None
+        new_body: list[ast.Stmt] = []
+        for user_stmt in surface.body.body:
+            new_body += self.shifted_stmts[user_stmt]
+        return surface.replace(
+            iter=self.shifted_expr[surface.iter],
+            body=surface.body.replace(body=new_body),
+        )
+
+    def shift_surface_AugAssign(self, surface: ast.AugAssign) -> Optional[ast.Stmt]:
+        if surface.value not in self.shifted_expr:
+            # got some lazy error, nothing to do
+            return None
+        return surface.replace(value=self.shifted_expr[surface.value])
+
+    def shift_surface_AugSetAttr(self, surface: ast.AugSetAttr) -> Optional[ast.Stmt]:
+        if (
+            surface.target not in self.shifted_expr
+            or surface.value not in self.shifted_expr
+        ):
+            return None
+        return surface.replace(
+            target=self.shifted_expr[surface.target],
+            value=self.shifted_expr[surface.value],
+        )
+
+    def shift_surface_AugSetItem(self, surface: ast.AugSetItem) -> Optional[ast.Stmt]:
+        exprs = [surface.target, *surface.args, surface.value]
+        if not all(expr in self.shifted_expr for expr in exprs):
+            return None
+        return surface.replace(
+            target=self.shifted_expr[surface.target],
+            args=[self.shifted_expr[arg] for arg in surface.args],
+            value=self.shifted_expr[surface.value],
+        )
 
     def shift_stmt_If(self, if_node: ast.If) -> list[ast.Stmt]:
         newtest = self.eval_and_shift(if_node.test, varname="@if")
@@ -459,8 +546,10 @@ class DopplerFrame(ASTFrame):
     def shift_stmt_ForUnroll(self, stmt: ast.ForUnroll) -> list[ast.Stmt]:
         # This is the actual logic to unroll a `for x in unroll(seq)`:
         #   1. evaluate `unroll(seq)`
-        #   2. it is guaranteed to return a blue interp_tuple with all the items of seq
-        #   3. for each item, emit a copy of the loop body
+        #   2. it is guaranteed to return a blue unroll_iterator, which contains the
+        #      getters of the items of seq
+        #   3. for each getter, emit a copy of the loop body. The body starts with
+        #      `x = getter(seq)`, see astcompile
         #
         # Each unrolled copy gets its own block, for scoping reasons:
         #     for x in unroll(range(2)): ...
@@ -474,19 +563,22 @@ class DopplerFrame(ASTFrame):
         self.check_is_unroll_builtin(stmt)
         wam_items = self.eval_expr(stmt.iter)
         w_items = wam_items.w_val
-        assert isinstance(w_items, W_InterpTuple)
+        assert isinstance(w_items, W_UnrollIterator)
         declared_syms = self.all_declared_syms(stmt)
+        assert stmt.body.scope is not None
+        body_frameinfo = stmt.body.scope.frameinfo
         result: list[ast.Stmt] = []
-        for i, w_item in enumerate(w_items.items_w):
+        for i, w_getter in enumerate(w_items.getters_w):
             # every copy of the body gets its own fresh locals
             rename: dict[Symbol, Symbol] = {}
             for sym in declared_syms:
-                new_slot = self._new_frameinfo.get_fresh_slot(sym.src_name)
-                new_sym = sym.replace(slot_name=new_slot)
-                self._new_frameinfo.add(new_sym)
-                self.frameinfo.add(new_sym)  # declare_local looks it up here
+                # add the new slot&local to the new frame
+                new_sym = self._new_frameinfo.add_fresh_sym(sym)
+                # and to the old one
+                self.frameinfo.add(new_sym)
+                self.reset_local(new_sym.slot_name)
                 rename[sym] = new_sym
-            body = rename_syms(stmt.body, rename)
+            body = rename_syms(stmt.body, rename, body_frameinfo)
             assert isinstance(body, ast.Block)
 
             target_slot = rename[stmt.target_sym].slot_name
@@ -494,8 +586,8 @@ class DopplerFrame(ASTFrame):
                 varname=target_slot,
                 decl_loc=stmt.target.loc,
                 color="blue",
-                w_T=self.vm.dynamic_type(w_item),
-                w_val=w_item,
+                w_T=self.vm.dynamic_type(w_getter),
+                w_val=w_getter,
             )
             new_body = self.shift_block(body)
 
@@ -605,7 +697,7 @@ class DopplerFrame(ASTFrame):
                 new_expr = make_const(self.vm, expr.loc, wam.w_val)
             else:
                 # add a residual call to the convert function
-                assert lv.w_T is not None
+                assert isinstance(lv.w_T, W_Type)
                 expT = make_const(self.vm, lv.decl_loc, lv.w_T)
                 gotT = make_const(self.vm, wam.loc, wam.w_static_T)
                 new_expr = self.shift_opimpl(
@@ -649,8 +741,20 @@ class DopplerFrame(ASTFrame):
             return make_const(self.vm, expr.loc, wam.w_val)
         else:
             res = magic_dispatch(self, "shift_expr", expr, wam)
-            # record the color of the SHIFTED expression
-            self.record_node_color(res, wam.color)
+
+            # remove sugar from blue values: we want to see the folded result (e.g. `3`
+            # instead of `1 + 2`). In the future, we might introduce a new pretty rule
+            # to re-wrap them.
+            while wam.color == "blue" and isinstance(res, ast.DesugaredExpr):
+                res = res.lowered
+
+            # record the color of the SHIFTED expression, plus any DesugaredExpr which
+            # belongs to it
+            node = res
+            self.record_node_color(node, wam.color)
+            while isinstance(node, ast.DesugaredExpr):
+                node = node.lowered
+                self.record_node_color(node, wam.color)
             return res
 
     def shift_blue_op(
@@ -663,7 +767,9 @@ class DopplerFrame(ASTFrame):
         evaluates the children and then return the blue const.
         """
         const = make_const(self.vm, op.loc, wam.w_val)  # the intended result
-        children = [c for c in children if not is_trivially_side_effect_free(c)]
+        children = [
+            c for c in children if not is_trivially_side_effect_free(self.vm, c)
+        ]
         stmts, _ = self._spill_args(op, children)
         if not stmts:
             return const
@@ -770,8 +876,6 @@ class DopplerFrame(ASTFrame):
         w_func: W_ASTFunc,
         real_args: list[ast.Expr],
     ) -> ast.Expr:
-        from spy.force_inline import inline_call
-
         w_callee = w_func.get_most_lowered_version()
         stage = w_callee.stage
         if stage == "redshifting":
@@ -789,7 +893,20 @@ class DopplerFrame(ASTFrame):
 
         result = inline_call(self.vm, op, self._new_frameinfo, w_callee, real_args)
         self._new_locals_types_w.update(result.new_locals_types_w)
-        return result.block
+
+        # "inlined-call" pretty rule:
+        #   - surface: the call to the function which we inlined
+        #   - lowered: the inlined body
+        func = make_const(self.vm, op.loc, w_func)
+        w_T = result.block.w_T
+        surface = ast.Call(op.loc, func, real_args, w_T=w_T)
+        return ast.DesugaredExpr(
+            op.loc,
+            rule="inlined-call",
+            surface=ast.OpaqueExpr(surface),
+            lowered=result.block,
+            w_T=w_T,
+        )
 
     def _shift_opimpl_args(
         self, w_opimpl: W_OpImpl, orig_args: list[ast.Expr]
@@ -861,13 +978,35 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[binop]
         l = self.shifted_expr[binop.left]
         r = self.shifted_expr[binop.right]
-        return self.shift_opimpl(binop, w_opimpl, [l, r], wam)
+        # DesugaredExpr:
+        #   - surface: a + b
+        #   - lowered: operator::i32_add(a, b)
+        surface = binop.replace(left=l, right=r, w_T=wam.w_static_T)
+        lowered = self.shift_opimpl(binop, w_opimpl, [l, r], wam)
+        return ast.DesugaredExpr(
+            binop.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_CmpOp(self, op: ast.CmpOp, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]
         l = self.shifted_expr[op.left]
         r = self.shifted_expr[op.right]
-        return self.shift_opimpl(op, w_opimpl, [l, r], wam)
+        # DesugaredExpr:
+        #   - surface: a < b
+        #   - lowered: operator::i32_lt(a, b)
+        lowered = self.shift_opimpl(op, w_opimpl, [l, r], wam)
+        surface = op.replace(left=l, right=r, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            op.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_And(self, op: ast.And, wam: W_MetaArg) -> ast.Expr:
         l = self.shifted_expr[op.left]
@@ -886,13 +1025,31 @@ class DopplerFrame(ASTFrame):
     def shift_expr_UnaryOp(self, unop: ast.UnaryOp, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[unop]
         v = self.shifted_expr[unop.value]
-        return self.shift_opimpl(unop, w_opimpl, [v], wam)
+        # DesugaredExpr:
+        #   - surface: -x
+        #   - lowered: operator::i32_neg(x)
+        lowered = self.shift_opimpl(unop, w_opimpl, [v], wam)
+        surface = unop.replace(value=v, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            unop.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_Tuple(self, tup: ast.Tuple, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[tup]
         v_T = make_const(self.vm, tup.loc, wam.w_static_T)
         newitems_v = [self.shifted_expr[item] for item in tup.items]
-        return self.shift_opimpl(tup, w_opimpl, [v_T] + newitems_v, wam)
+        lowered = self.shift_opimpl(tup, w_opimpl, [v_T] + newitems_v, wam)
+        return ast.DesugaredExpr(
+            tup.loc,
+            rule="tuple",
+            surface=ast.OpaqueExpr(tup.replace(items=newitems_v)),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_Slice(self, op: ast.Slice, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]
@@ -906,13 +1063,35 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[op]
         v = self.shifted_expr[op.value]
         args = [self.shifted_expr[arg] for arg in op.args]
-        return self.shift_opimpl(op, w_opimpl, [v] + args, wam)
+        # DesugaredExpr:
+        #   - surface: l[i]
+        #   - lowered: `_list[i32]::_getitem_int`(l, i)
+        lowered = self.shift_opimpl(op, w_opimpl, [v] + args, wam)
+        surface = op.replace(value=v, args=args, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            op.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_GetAttr(self, op: ast.GetAttr, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]
         v = self.shifted_expr[op.value]
         v_attr = self.shifted_expr[op.attr]
-        return self.shift_opimpl(op, w_opimpl, [v, v_attr], wam)
+        lowered = self.shift_opimpl(op, w_opimpl, [v, v_attr], wam)
+        # DesugaredExpr:
+        #   - surface: a.x
+        #   - lowered: getx(a)
+        surface = op.replace(value=v, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            op.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_Call(self, call: ast.Call, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[call]
@@ -921,16 +1100,80 @@ class DopplerFrame(ASTFrame):
 
         if self.special_calls.get(call) in ("getattr", "hasattr", "setattr"):
             # see also the corresponding code in ASTFrame.eval_expr_Call.
-            return self.shift_opimpl(call, w_opimpl, newargs, wam)
+            lowered = self.shift_opimpl(call, w_opimpl, newargs, wam)
         else:
-            return self.shift_opimpl(call, w_opimpl, [newfunc] + newargs, wam)
+            lowered = self.shift_opimpl(call, w_opimpl, [newfunc] + newargs, wam)
+
+        if w_opimpl.is_direct_call:
+            # A plain call to a function: nothing to resugar
+            return lowered
+
+        # if it's not a direct call, the opimpl is the result of calling a metafunc.
+        # Let's resugar it:
+        #   - surface: `print(x)`
+        #   - lowered: `_print::println[i32](x)`
+        surface = call.replace(func=newfunc, args=newargs, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            call.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
 
     def shift_expr_CallMethod(self, op: ast.CallMethod, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[op]
         v_obj = self.shifted_expr[op.target]
         v_meth = self.shifted_expr[op.method]
         newargs_v = [self.shifted_expr[arg] for arg in op.args]
-        return self.shift_opimpl(op, w_opimpl, [v_obj, v_meth] + newargs_v, wam)
+        lowered = self.shift_opimpl(op, w_opimpl, [v_obj, v_meth] + newargs_v, wam)
+        surface = op.replace(target=v_obj, args=newargs_v, w_T=wam.w_static_T)
+        return ast.DesugaredExpr(
+            op.loc,
+            rule="metafunc",
+            surface=ast.OpaqueExpr(surface),
+            lowered=lowered,
+            w_T=wam.w_static_T,
+        )
+
+    def shift_expr_DesugaredExpr(
+        self, expr: ast.DesugaredExpr, wam: W_MetaArg
+    ) -> ast.Expr:
+        # Same as shift_stmt_DesugaredStmt: shift lowered as normal, and rebuild
+        # the surface around the shifted children.
+        new_lowered = self.shifted_expr[expr.lowered]
+        new_surface = magic_dispatch(self, "shift_surface", expr.surface.expr)
+        return expr.replace(
+            surface=ast.OpaqueExpr(new_surface),
+            lowered=new_lowered,
+            w_T=wam.w_static_T,
+        )
+
+    def shift_surface_List(self, surface: ast.List) -> ast.List:
+        return surface.replace(items=[self.shifted_expr[it] for it in surface.items])
+
+    def shift_surface_Dict(self, surface: ast.Dict) -> ast.Dict:
+        return surface.replace(
+            items=[
+                kv.replace(
+                    key=self.shifted_expr[kv.key], value=self.shifted_expr[kv.value]
+                )
+                for kv in surface.items
+            ]
+        )
+
+    def shift_surface_JoinedStr(self, surface: ast.JoinedStr) -> ast.JoinedStr:
+        new_items: list[ast.StrLiteral | ast.FormattedExpr] = []
+        for item in surface.items:
+            if isinstance(item, ast.FormattedExpr):
+                spec = item.format_spec
+                if spec is not None:
+                    spec = self.shift_surface_JoinedStr(spec)
+                item = item.replace(
+                    value=self.shifted_expr[item.value], format_spec=spec
+                )
+            new_items.append(item)
+        return surface.replace(items=new_items)
 
     def eval_expr_BlockExpr(self, block: ast.BlockExpr) -> W_MetaArg:
         # shift_stmt both evaluates and shifts each statement, so we store

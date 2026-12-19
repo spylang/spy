@@ -10,13 +10,13 @@ Python objects are automatically converted into their SPy equivalent and
 vice-versa, by using vm.wrap and vm.unwrap.
 """
 
-from ctypes import c_float as float32
 from typing import Any
 
 import fixedint
 
 from spy.vm.b import B
 from spy.vm.cell import W_Cell
+from spy.vm.float32 import float32
 from spy.vm.function import W_ASTFunc, W_Func, W_FuncType
 from spy.vm.module import W_Module
 from spy.vm.vm import SPyVM
@@ -39,7 +39,7 @@ class InterpModuleWrapper:
         return ["vm", "w_mod"] + list(self.w_mod.keys())
 
     def __getattr__(self, attr: str) -> Any:
-        w_obj = self.w_mod.getattr_maybe(attr)
+        w_obj = self.w_mod.getattr_maybe(self.vm, attr)
         if w_obj is None:
             raise AttributeError(attr)
 

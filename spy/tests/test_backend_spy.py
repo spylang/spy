@@ -3,10 +3,17 @@ import traceback
 
 import pytest
 
-from spy.backend.spy import SPyBackend
+from spy.analyze.importing import ImportAnalyzer
+from spy.backend.spy import (
+    ALL_PRETTY_RULES,
+    PRETTY_HELP,
+    PRETTY_LEVELS,
+    SPyBackend,
+    pretty_level_to_items,
+    resolve_pretty_rules,
+)
 from spy.tests.support import CompilerTest, only_interp
 from spy.util import print_diff
-from spy.vm.function import W_ASTFunc
 from spy.vm.vm import SPyVM
 
 
@@ -15,7 +22,7 @@ def run_sanity_check_fixture(tmpdir_factory):
     Run SPy backend sanity check at the end of the test session.
 
     This is called by the fixture in conftest.py. It checks all sources
-    compiled during the test run and fails if any unsupported AST nodes
+    astcompiled during the test run and fails if any unsupported AST nodes
     are found.
     """
     sources = list(CompilerTest.ALL_COMPILED_SOURCES)
@@ -34,38 +41,55 @@ def run_sanity_check_fixture(tmpdir_factory):
         srcfile.write(src)
 
         try:
-            vm.import_(modname)
+            importer = ImportAnalyzer(vm, modname)
+            importer.astcompile_all()
+            mod = importer.getmod(modname)
         except Exception:
             continue
 
-        for fqn, w_obj in vm.fqns_by_modname(modname):
-            if isinstance(w_obj, W_ASTFunc) and w_obj.funcdef.color == "red":
-                try:
-                    b.dump_w_func(fqn, w_obj)
-                except NotImplementedError as exc:
-                    tb = traceback.extract_tb(exc.__traceback__)
-                    tb_lines = traceback.format_list(tb[-4:])
+        b.modname = modname
+        try:
+            b.emit_decls(mod.decls)
+        except NotImplementedError as exc:
+            tb = traceback.extract_tb(exc.__traceback__)
+            tb_lines = traceback.format_list(tb[-4:])
 
-                    print()
-                    print("=" * 70)
-                    print("SPy Backend Sanity Check FAILED")
-                    print("=" * 70)
-                    print("Traceback (last 4 entries):")
-                    for line in tb_lines:
-                        print(line, end="")
-                    print(f"\033[91m{exc.__class__.__name__}: {exc}\033[0m")
-                    print()
-                    print("Source code that triggered the error:")
-                    print(src)
-                    print("=" * 70)
-                    pytest.fail(f"SPy backend sanity check failed: {exc}")
+            print()
+            print("=" * 70)
+            print("SPy Backend Sanity Check FAILED")
+            print("=" * 70)
+            print("Traceback (last 4 entries):")
+            for line in tb_lines:
+                print(line, end="")
+            print(f"\033[91m{exc.__class__.__name__}: {exc}\033[0m")
+            print()
+            print("Source code that triggered the error:")
+            print(src)
+            print("=" * 70)
+            pytest.fail(f"SPy backend sanity check failed: {exc}")
 
 
 @only_interp
 class TestSPyBackend(CompilerTest):
-    def assert_dump(self, expected: str, *, modname: str = "test") -> None:
-        b = SPyBackend(self.vm)
+    def assert_dump(
+        self, expected: str, *, modname: str = "test", max_width: int = 88
+    ) -> None:
+        b = SPyBackend(self.vm, max_width=max_width)
         got = b.dump_mod(modname).strip()
+        self.assert_same(got, expected)
+
+    def assert_module_dump(self, expected: str, *, modname: str = "test") -> None:
+        """
+        Like assert_dump, but astcompile+dump the whole module.
+        """
+        importer = ImportAnalyzer(self.vm, modname)
+        importer.astcompile_all()
+        b = SPyBackend(self.vm)
+        b.modname = modname
+        b.emit_decls(importer.getmod(modname).decls)
+        self.assert_same(b.out.build().strip(), expected)
+
+    def assert_same(self, got: str, expected: str) -> None:
         expected = textwrap.dedent(expected).strip()
         if got != expected:
             print_diff(expected, got, "expected", "got")
@@ -151,6 +175,24 @@ class TestSPyBackend(CompilerTest):
 
         def qux(a: bool, b: bool, c: bool) -> bool:
             return a$0 and b$0 and c$0
+        """)
+
+    def test_unary_ops(self):
+        mod = self.compile("""
+        def foo(a: bool, b: i32, c: i32) -> None:
+            x = not a
+            y = not (b == c)
+            z = -b
+            w = -(b + c)
+            v = ~b
+        """)
+        self.assert_dump("""
+        def foo(a: bool, b: i32, c: i32) -> None:
+            x$0 = not a$0
+            y$0 = not b$0 == c$0
+            z$0 = -b$0
+            w$0 = -(b$0 + c$0)
+            v$0 = ~b$0
         """)
 
     def test_assignexpr_expr(self):
@@ -284,7 +326,14 @@ class TestSPyBackend(CompilerTest):
                 pass
         """
         self.compile(src)
-        self.assert_dump(src)
+        expected = """
+        def foo() -> None:
+            _$iter$0 = TUP
+            for _$getter$0 in unroll(_$iter$0):
+                i$0 = _$getter$0(_$iter$0)
+                pass
+        """
+        self.assert_dump(expected)
 
     def test_FuncDef(self):
         src = """
@@ -384,7 +433,7 @@ class TestSPyBackend(CompilerTest):
         """
         expected = """
         def foo() -> dynamic:
-            return `__spy__::list_literal`(1, 2, 3)
+            return [1, 2, 3]
         """
         self.compile(src)
         self.assert_dump(expected)
@@ -404,7 +453,7 @@ class TestSPyBackend(CompilerTest):
         """
         expected = """
         def foo() -> dynamic:
-            return `__spy__::list_literal`(1, 2, 3)[:1:-1]
+            return [1, 2, 3][:1:-1]
         """
         self.compile(src)
         self.assert_dump(expected)
@@ -430,7 +479,7 @@ class TestSPyBackend(CompilerTest):
         expected = """
         def foo() -> None:
             x$0 = 0
-            x$0 = x$0 + 1
+            x$0 += 1
         """
         self.compile(src)
         self.assert_dump(expected)
@@ -460,6 +509,28 @@ class TestSPyBackend(CompilerTest):
         self.compile(src)
         self.assert_dump(src)
 
+    def test_global_classdef(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def foo(p: Point) -> i32:
+            return p.x
+        """
+        expected = """
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def foo(p: Point) -> i32:
+            return p$0.x
+        """
+        self.write_file("test.spy", src)
+        self.assert_module_dump(expected)
+
     def test_raise(self):
         src = """
         def foo() -> None:
@@ -483,7 +554,7 @@ class TestSPyBackend(CompilerTest):
         """
         expected = """
         def foo() -> None:
-            x$0 = `__spy__::dict_literal`(10, 50, 60, 40)
+            x$0 = {10: 50, 60: 40}
         """
         self.compile(src)
         self.assert_dump(expected)
@@ -498,7 +569,28 @@ class TestSPyBackend(CompilerTest):
         """)
         self.assert_dump("""
         def foo() -> i32:
-            return __block__(x$0: i32 = 1; x$0) + 2
+            return __block__(
+                x$0: i32 = 1
+                x$0
+            ) + 2
+        """)
+
+    def test_blockexpr_nested_if(self):
+        self.compile("""
+        def foo(a: i32) -> i32:
+            return __block__('''
+                if a:
+                    pass
+                a
+            ''') + 2
+        """)
+        self.assert_dump("""
+        def foo(a: i32) -> i32:
+            return __block__(
+                if a$0:
+                    pass
+                a$0
+            ) + 2
         """)
 
     def test_blockexpr_stmt(self):
@@ -543,6 +635,101 @@ class TestSPyBackend(CompilerTest):
             return x$0
         """)
 
+    def test_wrap_call(self):
+        src = """
+        def foo() -> None:
+            bar(aaaaa, bbbbb)
+        """
+        expected = """
+        def foo() -> None:
+            bar(
+                aaaaa, bbbbb
+            )
+        """
+        self.compile(src)
+        self.assert_dump(expected, max_width=20)
+
+    def test_wrap_def(self):
+        src = """
+        def foo(a: i32, b: i32) -> None:
+            def bar(a: i32, b: i32) -> None:
+                pass
+        """
+        expected = """
+        def foo(
+            a: i32, b: i32
+        ) -> None:
+            def bar(
+                a: i32, b: i32
+            ) -> None:
+                pass
+        """
+        self.compile(src)
+        self.assert_dump(expected, max_width=24)
+
+    def test_wrap_brackets(self):
+        src = """
+        def foo() -> None:
+            obj.meth(aaaaa, bbbbb)
+            obj[aaaaa, bbbbb]
+            obj[aaaaa, bbbbb] = 0
+            obj[aaaaa, bbbbb] += 1
+            x = [aaaaa, bbbbb]
+            y = (aaaaa, bbbbb)
+            z = {aaaaa: bbbbb}
+        """
+        expected = """
+        def foo() -> None:
+            obj.meth(
+                aaaaa, bbbbb
+            )
+            obj[
+                aaaaa, bbbbb
+            ]
+            obj[
+                aaaaa, bbbbb
+            ] = 0
+            obj[
+                aaaaa, bbbbb
+            ] += 1
+            x$0 = [
+                aaaaa, bbbbb
+            ]
+            y$0 = (
+                aaaaa, bbbbb
+            )
+            z$0 = {
+                aaaaa: bbbbb
+            }
+        """
+        self.compile(src)
+        self.assert_dump(expected, max_width=20)
+
+    def test_wrap_dont_split_fstring(self):
+        src = """
+        def foo() -> str:
+            return f"{bar(aaaaa, bbbbb)}"
+        """
+        self.compile(src)
+        self.assert_dump(src, max_width=20)
+
+    def test_wrap_blockexpr(self):
+        self.compile("""
+        def foo() -> i32:
+            return __block__('''
+                x: i32 = 1
+                x
+            ''') + 2
+        """)
+        expected = """
+        def foo() -> i32:
+            return __block__(
+                x$0: i32 = 1
+                x$0
+            ) + 2
+        """
+        self.assert_dump(expected, max_width=24)
+
     def test_typed_consts(self):
         self.backend = "doppler"
         src = """
@@ -568,3 +755,56 @@ class TestSPyBackend(CompilerTest):
             g$0: f32 = f32(1.0)
             h$0: f64 = 1.0
         """)
+
+
+def test_resolve_pretty_rules():
+    ALL = frozenset(ALL_PRETTY_RULES)
+    assert resolve_pretty_rules() == ALL
+    assert resolve_pretty_rules(["all"]) == ALL
+    assert resolve_pretty_rules(["none"]) == set()
+    assert resolve_pretty_rules(["no-fqn"]) == ALL - {"fqn"}
+    assert resolve_pretty_rules(["no-fqn", "no-name"]) == ALL - {"fqn", "name"}
+    # a rule which is already pretty is a no-op
+    assert resolve_pretty_rules(["fqn"]) == ALL
+    # items are applied from left to right
+    assert resolve_pretty_rules(["none", "fqn"]) == {"fqn"}
+    assert resolve_pretty_rules(["none", "fqn", "no-fqn"]) == set()
+    assert resolve_pretty_rules(["no-fqn", "all"]) == ALL
+    assert resolve_pretty_rules(["no-fqn", "fqn"]) == ALL
+    with pytest.raises(ValueError, match="unknown rule `xyz`"):
+        resolve_pretty_rules(["xyz"])
+    with pytest.raises(ValueError, match="unknown rule `no-xyz`"):
+        resolve_pretty_rules(["no-xyz"])
+
+
+def test_pretty_level_to_items():
+    def rules(level: str) -> frozenset[str]:
+        return resolve_pretty_rules(pretty_level_to_items(level))
+
+    ALL = frozenset(ALL_PRETTY_RULES)
+    assert rules("0") == set()
+    assert rules("1") == {"name", "assign", "poison"}
+    assert rules("2") == {
+        "name",
+        "assign",
+        "poison",
+        "fqn",
+        "op",
+        "raise",
+        "hide-autogen",
+    }
+    assert rules("all") == ALL
+
+
+def test_pretty_help_levels():
+    # sanity check that levels in PRETTY_HELP are accurate
+    lines = PRETTY_HELP.splitlines()
+    for n, rules in enumerate(PRETTY_LEVELS):
+        if not rules:
+            continue
+        start = lines.index(f"  -P{n}") + 1
+        block = []
+        while start < len(lines) and lines[start].strip():
+            block.append(lines[start].split()[0])
+            start += 1
+        assert block == rules

@@ -2,7 +2,12 @@ import textwrap
 
 import pytest
 
-from spy.textbuilder import ColorFormatter, TextBuilder
+from spy.textbuilder import (
+    ColorFormatter,
+    TextBuilder,
+    annotate,
+    group,
+)
 
 
 class TestTextBuilder:
@@ -187,6 +192,162 @@ class TestTextBuilder:
         four
         """)
         assert b.lineno == 5
+
+    def test_max_width_none(self):
+        b = TextBuilder()
+        b.wl(f"f({group(['a' * 50, 'b' * 50])})")
+        assert b.build() == "f(" + "a" * 50 + ", " + "b" * 50 + ")\n"
+
+    def test_max_width_fits(self):
+        b = TextBuilder(max_width=20)
+        b.wl(f"f({group(['aaaa', 'bbbb'])})")
+        assert b.build() == "f(aaaa, bbbb)\n"
+
+    def test_max_width_split(self):
+        b = TextBuilder(max_width=16)
+        b.wl(f"x = f({group(['aaaa', 'bbbb'])}) + 1")
+        expected = textwrap.dedent("""\
+        x = f(
+            aaaa, bbbb
+        ) + 1
+        """)
+        assert b.build() == expected
+
+    def test_max_width_no_group(self):
+        b = TextBuilder(max_width=10)
+        b.wl("aaaa + bbbb + cccc")
+        assert b.build() == "aaaa + bbbb + cccc\n"
+
+    def test_max_width_indent(self):
+        b = TextBuilder(max_width=18)
+        b.wl(f"foo({group(['aaaa', 'bbbb'])})")
+        with b.indent():
+            b.wl(f"foo({group(['aaaa', 'bbbb'])})")
+        expected = textwrap.dedent("""\
+        foo(aaaa, bbbb)
+            foo(
+                aaaa, bbbb
+            )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_split_last_group(self):
+        b = TextBuilder(max_width=20)
+        f = f"f({group(['aaaa', 'bbbb'])})"
+        g = f"g({group(['cccc', 'dddd'])})"
+        b.wl(f"{f} + {g}")
+        expected = textwrap.dedent("""\
+        f(aaaa, bbbb) + g(
+            cccc, dddd
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_nested_group(self):
+        b = TextBuilder(max_width=24)
+        inner = f"g({group(['bbbb', 'cccc'])})"
+        b.wl(f"ffffff({group(['aaaa', inner])})")
+        expected = textwrap.dedent("""\
+        ffffff(
+            aaaa, g(bbbb, cccc)
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_one_item_per_line(self):
+        b = TextBuilder(max_width=12)
+        b.wl(f"f({group(['aaaa', 'bbbb', 'cccc'])})")
+        expected = textwrap.dedent("""\
+        f(
+            aaaa,
+            bbbb,
+            cccc
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_one_item_per_line_nested(self):
+        b = TextBuilder(max_width=20)
+        inner = f"g({group(['bbbb', 'cccc'])})"
+        b.wl(f"f({group(['aaaa', inner, 'dddd'])})")
+        expected = textwrap.dedent("""\
+        f(
+            aaaa,
+            g(bbbb, cccc),
+            dddd
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_split_item_recursively(self):
+        b = TextBuilder(max_width=12)
+        inner = f"g({group(['bbbb', 'cccc'])})"
+        b.wl(f"f({group(['aaaa', inner, 'dddd'])})")
+        expected = textwrap.dedent("""\
+        f(
+            aaaa,
+            g(
+                bbbb,
+                cccc
+            ),
+            dddd
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_split_head(self):
+        b = TextBuilder(max_width=14)
+        f = f"f({group(['aaaa', 'bbbb'])})"
+        g = f"g({group(['cccc', 'dddd'])})"
+        b.wl(f"{f} + {g}")
+        expected = textwrap.dedent("""\
+        f(
+            aaaa, bbbb
+        ) + g(
+            cccc, dddd
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_custom_sep(self):
+        b = TextBuilder(max_width=12)
+        b.wl(f"f({group(['aa', 'bb'], sep=';')})")
+        b.wl(f"f({group(['aaaa', 'bbbb', 'cccc'], sep=';')})")
+        expected = textwrap.dedent("""\
+        f(aa; bb)
+        f(
+            aaaa;
+            bbbb;
+            cccc
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_counts_text_already_written(self):
+        b = TextBuilder(max_width=20)
+        b.w("x = ")
+        b.w("yyyyyy")
+        b.wl(f"f({group(['aaaa', 'bbbb'])})")
+        expected = textwrap.dedent("""\
+        x = yyyyyyf(
+            aaaa, bbbb
+        )
+        """)
+        assert b.build() == expected
+
+    def test_max_width_ignores_colors(self):
+        b = TextBuilder(use_colors=True, max_width=20)
+        b.w("x = ", color="red")
+        b.wl(f"f({group(['aaaa', 'bbbb'])})")
+        assert b.build() == "\x1b[31;01mx = \x1b[00mf(aaaa, bbbb)\n"
+
+    def test_max_width_ignores_annotations(self):
+        # <ai>The annotations are not part of the final text, so they must not count.</ai>
+        b = TextBuilder(max_width=20)
+        b.w(annotate("x = ", "1"))
+        b.wl(annotate(f"f({group(['aaaa', 'bbbb'])})", "22"))
+        expected = annotate("x = ", "1") + annotate("f(aaaa, bbbb)", "22") + "\n"
+        assert b.build() == expected
 
 
 class TestColorFormatter:

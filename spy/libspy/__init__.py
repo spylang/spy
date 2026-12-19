@@ -10,6 +10,7 @@ from spy.errors import SPyError
 from spy.llwasm import HostModule, LLWasmInstance, LLWasmModule, WasmTrap
 from spy.location import Loc
 from spy.platform import IS_BROWSER, IS_DOCS_BUILD, IS_NODE, IS_PYODIDE
+from spy.vm.float32 import float32
 
 SRC = spy.ROOT.join("libspy", "src")
 INCLUDE = spy.ROOT.join("libspy", "include")
@@ -184,6 +185,8 @@ class LLSPyInstance(LLWasmInstance):
         return length, hash_, utf8
 
     def call(self, name: str, *args: Any) -> Any:
+        # WASM ABI wants a plain Python float
+        args = tuple(float(arg) if isinstance(arg, float32) else arg for arg in args)
         try:
             return super().call(name, *args)
         except WasmTrap:

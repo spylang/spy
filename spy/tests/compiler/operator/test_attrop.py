@@ -29,7 +29,7 @@ class TestAttrOp(CompilerTest):
 
         @EXT.builtin_type("MyClass")
         class W_MyClass(W_Object):
-            w_x: Annotated[W_I32, Member("x")]
+            w_x: Annotated[W_I32, Member("x", writable=True)]
 
             def __init__(self) -> None:
                 self.w_x = W_I32(0)
@@ -52,6 +52,47 @@ class TestAttrOp(CompilerTest):
         """)
         x = mod.foo()
         assert x == 123
+
+    def test_member_readonly(self):
+        # ========== EXT module for this test ==========
+        EXT = ModuleRegistry("ext")
+
+        @EXT.builtin_type("MyClass")
+        class W_MyClass(W_Object):
+            w_x: Annotated[W_I32, Member("x")]
+
+            def __init__(self) -> None:
+                self.w_x = W_I32(42)
+
+            @builtin_method("__new__")
+            @staticmethod
+            def w_new(vm: "SPyVM") -> "W_MyClass":
+                return W_MyClass()
+
+        # ========== /EXT module for this test =========
+        self.vm.make_module(EXT)
+
+        src = """
+        from ext import MyClass
+
+        @blue
+        def get_x():
+            obj = MyClass()
+            return obj.x
+
+        @blue
+        def set_x():
+            obj = MyClass()
+            obj.x = 123
+        """
+        mod = self.compile(src)
+        assert mod.get_x() == 42
+        errors = expect_errors(
+            "type `ext::MyClass` does not support assignment to attribute 'x'",
+            ("this is `ext::MyClass`", "obj"),
+        )
+        with errors:
+            mod.set_x()
 
     def test_class_attribute(self):
         # ========== EXT module for this test ==========

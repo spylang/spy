@@ -2,7 +2,7 @@ import textwrap
 
 import pytest
 
-from spy.backend.spy import FQN_FORMAT, SPyBackend
+from spy.backend.spy import SPyBackend
 from spy.fqn import FQN
 from spy.tests.support import CompilerTest, with_additional_backends
 from spy.util import print_diff
@@ -12,12 +12,12 @@ from spy.vm.function import W_ASTFunc
 @with_additional_backends(["linearize"])
 class TestLinearize(CompilerTest):
     def assert_linearize(
-        self, funcname: str, expected: str, *, fqn_format: FQN_FORMAT = "short"
+        self, funcname: str, expected: str, *, pretty: tuple[str, ...] = ()
     ) -> None:
         assert self.backend == "linearize"
         fqn = FQN(f"test::{funcname}")
         w_func = self.vm.lookup_global(fqn)
-        b = SPyBackend(self.vm, fqn_format=fqn_format)
+        b = SPyBackend(self.vm, pretty=pretty)
         b.modname = "test"
         b.dump_w_func(fqn, w_func)
         got = b.out.build().strip()
@@ -521,6 +521,31 @@ class TestLinearize(CompilerTest):
                 $v0: i32 = a$0
                 x$0: i32 = b$0
                 $v1: i32 = x$0 + 3
+                return $v0 + $v1
+            """
+            self.assert_linearize("foo", expected)
+
+    def test_DesugaredExpr(self):
+        # the DesugaredExpr which wraps an inlined call must be transparent: no
+        # extra temporaries for the wrapper itself.
+        mod = self.compile("""
+        from __spy__ import force_inline
+
+        @force_inline
+        def inc(x: i32) -> i32:
+            return x + 1
+
+        def foo(a: i32, b: i32) -> i32:
+            return a + inc(b)
+        """)
+        assert mod.foo(2, 5) == 8
+        #
+        if self.backend == "linearize":
+            expected = """
+            def foo(a: i32, b: i32) -> i32:
+                $v0: i32 = a$0
+                x$0: i32 = b$0
+                $v1: i32 = x$0 + 1
                 return $v0 + $v1
             """
             self.assert_linearize("foo", expected)

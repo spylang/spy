@@ -17,7 +17,7 @@ Modules which are compiled as a library (e.g. `spy build --target lib foo.spy` o
 The `main` function may be typed to return an `int` (`i32`). If so, the return value of the main function will be the return value of the program:
 
 ```py
-#retcode.spy
+# retcode.spy
 def main() -> int:
     return 123
 ```
@@ -33,7 +33,7 @@ $ echo $?
 If the `main` function accepts a list of strings as an argument, the SPy program will accept arguments from the command line, both when running in interpreted
 
 ```py
-#args.spy
+# args.spy
 def main(args: list[str]) -> None:
     print(args[1])
 ```
@@ -45,7 +45,7 @@ $ uv run spy args.spy 999
 As with CPython, args[0] is the name of the string passed to the uv runtime. This is the equivalent of CPython's `sys.argv`:
 
 ```py
-#argname.spy
+# argname.spy
 def main(argv: list[str]) -> None:
     print(argv[0])
 ```

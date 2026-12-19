@@ -11,6 +11,8 @@ from typing import (
 
 import click
 import typer
+from click.shell_completion import CompletionItem
+from typer._completion_classes import completion_init
 from typer.core import DEFAULT_MARKUP_MODE, MarkupMode, TyperGroup
 from typer.models import CommandFunctionType
 
@@ -127,6 +129,18 @@ class SpyGroupConfig(TyperGroup):
                 return cmd.name
         return lookup_name
 
+    def shell_complete(
+        self, ctx: click.Context, incomplete: str
+    ) -> list[CompletionItem]:
+        results = [
+            CompletionItem(alias, help=command.get_short_help_str())
+            for name, command in self.commands.items()
+            for alias in self._CMD_SPLIT_P.split(name)
+            if alias.startswith(incomplete)
+        ]
+        results.extend(click.Command.shell_complete(self, ctx, incomplete))
+        return results
+
 
 class SpyTyper(typer.Typer):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -134,6 +148,7 @@ class SpyTyper(typer.Typer):
             False  # Hide the default --install-completion and --show-completion options for cleanliness
         )
         kwargs["context_settings"] = {"help_option_names": ["-h", "--help"]}
+        completion_init()
         super().__init__(*args, **kwargs)
 
     def _command_with_default_option(

@@ -1,0 +1,6 @@
+Point:
+    x = 1
+    y = 2
+Person:
+    name = Guido
+    age = 21

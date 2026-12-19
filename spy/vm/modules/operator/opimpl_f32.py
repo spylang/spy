@@ -1,6 +1,6 @@
-from ctypes import c_float as float32
 from typing import TYPE_CHECKING, Any
 
+from spy.vm.float32 import float32
 from spy.vm.object import W_Object
 from spy.vm.primitive import W_F32, W_Bool
 
@@ -91,6 +91,5 @@ def w_f32_ge(vm: "SPyVM", w_a: W_F32, w_b: W_F32) -> W_Bool:
 
 @OP.builtin_func
 def w_f32_neg(vm: "SPyVM", w_a: W_F32) -> W_F32:
-    a = vm.unwrap_f32(w_a)
-    res = vm.ll.call("spy_operator$f32_neg", a)
+    res = vm.ll.call("spy_operator$f32_neg", vm.unwrap_f32(w_a))
     return vm.wrap(float32(res))

@@ -9,13 +9,15 @@ Functions decorated with [@blue.generic](../reference/spy_builtin_functions.md#b
 ```python
 @blue.generic
 def add(T):
-    def impl(x:T, y: T) -> T:
+    def impl(x: T, y: T) -> T:
         return x + y
+
     return impl
+
 
 def main() -> None:
     print(add[i32](1, 2))
-    print(add[str]('hello ', 'world'))
+    print(add[str]("hello ", "world"))
 ```
 
 Like all functions marked `@blue`, the generic function is guaranteed to be executed at compile-time. We can see in the redshifted version of the above code that `add()` no longer appears, but the two specialized versions of it remain:
@@ -53,7 +55,9 @@ class MyList[T]:
     other_param_1: ...
     other_param_2: ...
 
+
 # ↑ is syntactic sugar for ↓
+
 
 @blue.generic
 def MyList(T):
@@ -74,6 +78,7 @@ class MyNamedList[T]:
     name: str
     data: list[T]
 
+
 def main() -> None:
     my_int_list = MyNamedList[i32]("profits", [])
     my_int_list.data.append(1_000_000)
@@ -92,8 +97,7 @@ The `__origin__` attribute of SPy objects carries information about the generic 
 @blue.generic
 def adder(T):
     @struct
-    class impl:
-         ...
+    class impl: ...
 
     return impl
 
@@ -112,6 +116,7 @@ The `__origin__` functions identically with the Generic Class syntax described a
 @struct
 class MyList[T]:
     inner: list[T]
+
 
 def main() -> None:
     assert MyList[i32].__origin__ is MyList

@@ -76,14 +76,17 @@ nav:
   - How-to guides:
     - howto/main_function.md
     - howto/generics.md
+    - howto/inspect-compiler-output.md
   - Reference:
     - reference/python_builtins.md
     - reference/spy_builtin_functions.md
     - reference/builtin_types.md
     - reference/spy_module.md
     - reference/scoping.md
+    - reference/unroll.md
     - reference/cli.md
     - reference/environment.md
+    - reference/cpython_differences.md
   - Explanation:
     - explanation/index.md
     - explanation/compilation-pipeline.md

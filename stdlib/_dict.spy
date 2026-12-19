@@ -1,6 +1,6 @@
 from unsafe import gc_alloc, gc_ptr, ptr_setbytes
 from operator import OpSpec
-from __spy__ import interp_dict, EmptyDictType
+from __spy__ import interp_dict, EmptyDictType, lookup_fqn
 
 # spy dict
 # ========
@@ -298,6 +298,30 @@ def dict(Key, Value):
         def __len__(self) -> i32:
             data: gc_ptr[DictData] = self.__ll__
             return data.length
+
+        def __repr__(self) -> str:
+            # we don't support circular imports: see tuple.__repr__
+            StrBuilder = lookup_fqn("strbuilder::StrBuilder")
+            data: gc_ptr[DictData] = self.__ll__
+            sb = StrBuilder(data.length * 8 + 2)
+            sb.append("{")
+            # the first entry is always empty, so we skip it
+            i = 1
+            while i <= data.length:
+                if i > 1:
+                    sb.append(", ")
+                # repr() needs values, not gc_refs
+                key: Key = data.entries[i].key
+                value: Value = data.entries[i].value
+                sb.append(repr(key))
+                sb.append(": ")
+                sb.append(repr(value))
+                i += 1
+            sb.append("}")
+            return sb.build()
+
+        def __str__(self) -> str:
+            return repr(self)
 
         def __fastiter__(self) -> dict_iterator:
             # the first entry is always empty, so we skip it

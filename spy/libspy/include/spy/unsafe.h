@@ -41,6 +41,9 @@ void *WASM_EXPORT(spy_nogc_alloc_aligned)(size_t size, size_t alignment);
 // free().  This is fine for SPy's GC-managed and raw_alloc (never freed)
 // allocators, but would be a problem for a general-purpose allocator that
 // needs to reclaim memory.
+//
+// XXX: eventually, we want to implement raw_free. When we do, we need to implement
+// raw_alloc_aligned on top of C11's align_alloc
 #define SPY_ALIGN_UP(p, alignment)                                                     \
     ((void *)(((uintptr_t)(p) + (uintptr_t)(alignment) - 1) &                          \
               ~((uintptr_t)(alignment) - 1)))
@@ -54,8 +57,8 @@ spy_check_align_impl(void *p, size_t alignment, const char *fname, int32_t linen
     return p;
 }
 
-#define spy_check_align(p, alignment)                                                \
-    spy_check_align_impl((p), (alignment), __FILE__, __LINE__)
+#  define spy_check_align(p, alignment)                                                \
+      spy_check_align_impl((p), (alignment), __FILE__, __LINE__)
 #else
 #  define spy_check_align(p, alignment) ((void *)(p))
 #endif
@@ -173,7 +176,7 @@ spy_gc_alloc_pointerless_aligned(size_t size, size_t alignment) {
         return (PTR){p};                                                               \
     }                                                                                  \
     static inline PTR PTR##$alloc(size_t n) {                                          \
-        T *p = (T*)spy_##ALLOC_FUNC##_aligned(sizeof(T) * n, (ALIGNMENT));             \
+        T *p = (T *)spy_##ALLOC_FUNC##_aligned(sizeof(T) * n, (ALIGNMENT));            \
         return (PTR){p};                                                               \
     }                                                                                  \
     static inline T PTR##$deref(PTR p) {                                               \
@@ -198,8 +201,10 @@ spy_gc_alloc_pointerless_aligned(size_t size, size_t alignment) {
         return p.p;                                                                    \
     }                                                                                  \
     static inline ptrdiff_t PTR##$debug_get_length(PTR p) {                            \
-        spy_panic("PanicError", "_debug_get_length called in release mode",            \
-            __FILE__, __LINE__);                                                       \
+        spy_panic(                                                                     \
+            "PanicError", "_debug_get_length called in release mode", __FILE__,        \
+            __LINE__                                                                   \
+        );                                                                             \
         return 0;                                                                      \
     }                                                                                  \
     static inline int32_t PTR##$to_addr(PTR p) {                                       \
@@ -220,8 +225,8 @@ spy_gc_alloc_pointerless_aligned(size_t size, size_t alignment) {
         return (PTR){p, length};                                                       \
     }                                                                                  \
     static inline PTR PTR##$alloc(size_t n) {                                          \
-        T *p = (T*)spy_##ALLOC_FUNC##_aligned(sizeof(T) * n, (ALIGNMENT));             \
-        return (PTR){p, (ptrdiff_t) n};                                                \
+        T *p = (T *)spy_##ALLOC_FUNC##_aligned(sizeof(T) * n, (ALIGNMENT));            \
+        return (PTR){p, (ptrdiff_t)n};                                                 \
     }                                                                                  \
     static inline T PTR##$deref(PTR p) {                                               \
         return _SPY_PTR_LOAD(T, ALIGNMENT, p.p);                                       \

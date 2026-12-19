@@ -51,6 +51,22 @@ LoweringStage = typing.Literal[
     # C code
 ]
 
+# These are needed to label variour lowering transformation during the pipeline. We keep
+# track of them inside ast.DesugaredStmt and ast.DesugaredExpr, and they can be
+# selectively enabled/disabled by using --pretty on the CLI. They are a SUBSET of
+# backend.spy.PrettyRule.
+
+DesugaringRule = typing.Literal[
+    "inlined-call",
+    "metafunc",
+    "for",
+    "aug",
+    "list",
+    "dict",
+    "tuple",
+    "fstring",
+]
+
 # --- Typed vs untyped ASTs ---
 #
 # Moreover, The Expr class has an optional field w_T which indicates the type of the
@@ -1154,6 +1170,66 @@ class ForUnroll(Stmt):
     def target_sym(self) -> Symbol:
         assert self._target_sym is not None
         return self._target_sym
+
+
+@dataclass
+class OpaqueStmt:
+    """
+    A way to hold a reference to a Stmt without being a Stmt.
+
+    The goal is to be able to reference a Stmt without making it a child of its parent
+    node and thus part of the AST: methods such as walk(), visit() and
+    assert_valid_at() do not look inside it.
+
+    Used by DesugaredStmt, so we can hold a reference to the surface but keep it
+    invisible by default.
+    """
+
+    stmt: Stmt
+
+
+@dataclass
+class OpaqueExpr:
+    """
+    Like OpaqueStmt, but for an Expr. Used by DesugaredExpr.
+    """
+
+    expr: Expr
+
+
+@astnode("<= redshifted")
+class DesugaredStmt(Stmt):
+    """
+    A stmt which can be pretty printed.
+
+    `rule` says which desugaring rule it applies (e.g. "for").
+    `surface` keeps the pretty version
+    `lowered` contains the lowered stmts produced by astcompile and/or redshift
+    """
+
+    rule: DesugaringRule
+    surface: OpaqueStmt
+    lowered: list[Stmt]
+
+
+@astnode("<= redshifted")
+class DesugaredExpr(Expr):
+    """
+    An expr which can be pretty printed. It is the Expr version of DesugaredStmt.
+
+    `rule` says which desugaring rule it applies (e.g. "inlined-call").
+    `surface` keeps the pretty version.
+    `lowered` is the expr which is actually evaluated. Its type is the type of the
+    DesugaredExpr.
+    """
+
+    # we cannot set any reasonable `precedence` here, because it depends on whether the
+    # SPy backend will choose to print `surface` or `lowered`: SPyBackend does this
+    # logic inside `precedence_of()`.
+    precedence = -1
+    rule: DesugaringRule
+    surface: OpaqueExpr
+    lowered: Expr
 
 
 @astnode

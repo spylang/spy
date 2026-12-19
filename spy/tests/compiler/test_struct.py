@@ -49,6 +49,121 @@ class TestStructOnStack(CompilerTest):
         assert mod.foo(3, 4) == 7
         assert mod.bar(5, 6) == 11
 
+    def test_make_blue(self):
+        src = """
+        from __spy__ import COLOR
+
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        @blue
+        def sum_fields(p: Point) -> i32:
+            return p.x + p.y
+
+        def ctor() -> i32:
+            return sum_fields(Point(1, 2))
+
+        def ctor_color() -> str:
+            return COLOR(Point(1, 2))
+
+        def item_color() -> str:
+            return COLOR(Point(1, 2).x)
+
+        def make() -> i32:
+            return sum_fields(Point.__make__(3, 4))
+
+        def make_color() -> str:
+            return COLOR(Point.__make__(3, 4))
+        """
+        mod = self.compile(src)
+        assert mod.ctor() == 3
+        assert mod.ctor_color() == "blue"
+        assert mod.item_color() == "blue"
+        assert mod.make() == 7
+        assert mod.make_color() == "blue"
+
+    def test_make_mixed_args(self):
+        src = """
+        from __spy__ import COLOR
+
+        @struct
+        class Point:
+            x: i32
+            y: i32
+
+        def ctor(x: i32) -> Point:
+            return Point(x, 2)
+
+        def ctor_color(x: i32) -> str:
+            return COLOR(Point(x, 2))
+
+        def make(y: i32) -> Point:
+            return Point.__make__(1, y)
+
+        def make_color(y: i32) -> str:
+            return COLOR(Point.__make__(1, y))
+        """
+        mod = self.compile(src)
+        assert mod.ctor(3) == (3, 2)
+        assert mod.ctor_color(3) == "red"
+        assert mod.make(4) == (1, 4)
+        assert mod.make_color(4) == "red"
+
+    def test_blue_nested_struct(self):
+        src = """
+        from unsafe import gc_ptr, raw_ptr
+
+        @struct
+        class Inner:
+            value: i32
+            name: str
+            gc: gc_ptr[i32]
+            raw: raw_ptr[i32]
+
+        @struct
+        class Outer:
+            inner: Inner
+            value: i32
+
+        @blue
+        def assert_blue(value):
+            return value
+
+        def foo() -> i32:
+            inner = Inner(42, "hello", gc_ptr[i32].NULL, raw_ptr[i32].NULL)
+            outer = assert_blue(Outer(inner, 7))
+            if outer.inner.gc != gc_ptr[i32].NULL:
+                return -1
+            if outer.inner.raw != raw_ptr[i32].NULL:
+                return -2
+            return outer.inner.value + outer.value + len(outer.inner.name)
+        """
+        mod = self.compile(src)
+        assert mod.foo() == 54
+
+    def test_blue_fields(self):
+        src = """
+        from __spy__ import COLOR
+
+        @struct
+        class Point:
+            x: int
+            y: int
+
+        def color_of_struct() -> str:
+            p = Point(1, 2)
+            return COLOR(p)
+
+        def color_of_field() -> str:
+            p = Point(1, 2)
+            return COLOR(p.x)
+        """
+        mod = self.compile(src)
+        assert mod.color_of_struct() == "blue"
+        assert mod.color_of_field() == "blue"
+
     def test_str_field(self):
         mod = self.compile("""
         @struct
@@ -467,6 +582,17 @@ class TestStructOnStack(CompilerTest):
             m = MyInt.one()
             return m.__ll__
 
+        def staticmethod_get_from_class() -> i32:
+            # this does first getattr and then call
+            meth = MyInt.one
+            return meth().__ll__
+
+        def staticmethod_get_from_instance() -> i32:
+            # this does first getattr and then call
+            m = MyInt.one()
+            meth = m.one
+            return meth().__ll__
+
         def from_pair(x: i32, y: i32) -> i32:
             m = MyInt.from_pair(x, y)
             return m.__ll__
@@ -479,9 +605,12 @@ class TestStructOnStack(CompilerTest):
             # this raises TypeError
             MyInt.from_many(x, y, z, w)
             return 9999 # never reached
+
         """
         mod = self.compile(src, error_mode="lazy")
         assert mod.one() == 1
+        assert mod.staticmethod_get_from_class() == 1
+        assert mod.staticmethod_get_from_instance() == 1
         assert mod.from_pair(4, 5) == 9
         assert mod.from_triple(4, 5, 6) == 15
         with SPyError.raises("W_TypeError", match="invalid number of args"):
@@ -679,3 +808,56 @@ class TestStructOnStack(CompilerTest):
         mod = self.compile(src)
         p = mod.func()
         assert p.x == 42
+
+    def test_repr_fallback_uses_human_name(self):
+        src = """
+        @blue.generic
+        def MyType(T):
+            @struct
+            class _impl:
+                x: T
+            return _impl
+
+        def foo(x: i32) -> str:
+            return repr(MyType[i32](x))
+        """
+        mod = self.compile(src)
+        res = mod.foo(2)
+        assert res.startswith("<spy `test::MyType[i32]` object")
+
+    @only_interp
+    def test_dunder_fields(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: str
+
+        def get_dunder_field(name: str) -> tuple[str, str, i32]:
+            f = Point.__fields__[name]
+            return f.name, str(f.T), f.offset
+
+        def get_dunder_field_repr(name: str) -> str:
+            f = Point.__fields__[name]
+            return repr(f)
+        """
+        mod = self.compile(src)
+        t = mod.get_dunder_field("y")
+        assert t == ("y", "<spy type 'str'>", 8)
+        assert mod.get_dunder_field_repr("y") == "<spy struct field y: `str` (+8)>"
+
+    def test_unroll_dunder_fields(self):
+        src = """
+        @struct
+        class Point:
+            x: i32
+            y: str
+
+        def names() -> str:
+            res = ""
+            for name in unroll(Point.__fields__):
+                res = res + name + ";"
+            return res
+        """
+        mod = self.compile(src)
+        assert mod.names() == "x;y;"
