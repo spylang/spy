@@ -46,7 +46,7 @@ TRIVIALLY_SIDE_EFFECT_FREE_EXPRS = IMMEDIATE_EXPRS + (
 
 
 def is_immediate(expr: ast.Expr) -> bool:
-    if isinstance(expr, ast.DesugaredExpr):
+    if isinstance(expr, ast.ResugaredExpr):
         return is_immediate(expr.lowered)
     if isinstance(expr, ast.Tuple):
         return all(is_immediate(item) for item in expr.items)
@@ -54,7 +54,7 @@ def is_immediate(expr: ast.Expr) -> bool:
 
 
 def is_trivially_side_effect_free(vm: "SPyVM", expr: ast.Expr) -> bool:
-    if isinstance(expr, ast.DesugaredExpr):
+    if isinstance(expr, ast.ResugaredExpr):
         return is_trivially_side_effect_free(vm, expr.lowered)
     if isinstance(expr, ast.Tuple):
         return all(is_trivially_side_effect_free(vm, item) for item in expr.items)
@@ -276,7 +276,7 @@ class DopplerFrame(ASTFrame):
     # ==== statements ====
 
     def shift_stmt(self, stmt: ast.Stmt) -> list[ast.Stmt]:
-        # shift a stmt and record it into shifted_stmts. Needed by DesugaredStmt.
+        # shift a stmt and record it into shifted_stmts. Needed by ResugaredStmt.
         stmts = self._shift_stmt(stmt)
         self.shifted_stmts[stmt] = stmts
         return stmts
@@ -407,12 +407,12 @@ class DopplerFrame(ASTFrame):
         v_attr = self.shifted_expr[node.attr]
         v_value = self.shifted_expr[node.value]
         call = self.shift_opimpl(node, w_opimpl, [v_target, v_attr, v_value])
-        # DesugaredStmt:
+        # ResugaredStmt:
         #   - surface: a.x = 1
         #   - lowered: setx(a, 1)
         surface = node.replace(target=v_target, value=v_value)
         return [
-            ast.DesugaredStmt(
+            ast.ResugaredStmt(
                 node.loc,
                 rule="metafunc",
                 surface=ast.OpaqueStmt(surface),
@@ -427,12 +427,12 @@ class DopplerFrame(ASTFrame):
         args_v = [self.shifted_expr[arg] for arg in node.args]
         v_value = self.shifted_expr[node.value]
         call = self.shift_opimpl(node, w_opimpl, [v_target] + args_v + [v_value])
-        # DesugaredStmt:
+        # ResugaredStmt:
         #   - surface: l[i] = x
         #   - lowered: `list[i32]::_setitem_int`(l, i, x)
         surface = node.replace(target=v_target, args=args_v, value=v_value)
         return [
-            ast.DesugaredStmt(
+            ast.ResugaredStmt(
                 node.loc,
                 rule="metafunc",
                 surface=ast.OpaqueStmt(surface),
@@ -453,7 +453,7 @@ class DopplerFrame(ASTFrame):
     def shift_block(self, block: ast.Block) -> ast.Block:
         return block.replace(body=self.shift_body(block.body))
 
-    def shift_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> list[ast.Stmt]:
+    def shift_stmt_ResugaredStmt(self, stmt: ast.ResugaredStmt) -> list[ast.Stmt]:
         # shift the lowered part as normal
         new_lowered = self.shift_body(stmt.lowered)
 
@@ -745,14 +745,14 @@ class DopplerFrame(ASTFrame):
             # remove sugar from blue values: we want to see the folded result (e.g. `3`
             # instead of `1 + 2`). In the future, we might introduce a new pretty rule
             # to re-wrap them.
-            while wam.color == "blue" and isinstance(res, ast.DesugaredExpr):
+            while wam.color == "blue" and isinstance(res, ast.ResugaredExpr):
                 res = res.lowered
 
-            # record the color of the SHIFTED expression, plus any DesugaredExpr which
+            # record the color of the SHIFTED expression, plus any ResugaredExpr which
             # belongs to it
             node = res
             self.record_node_color(node, wam.color)
-            while isinstance(node, ast.DesugaredExpr):
+            while isinstance(node, ast.ResugaredExpr):
                 node = node.lowered
                 self.record_node_color(node, wam.color)
             return res
@@ -900,7 +900,7 @@ class DopplerFrame(ASTFrame):
         func = make_const(self.vm, op.loc, w_func)
         w_T = result.block.w_T
         surface = ast.Call(op.loc, func, real_args, w_T=w_T)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             op.loc,
             rule="inlined-call",
             surface=ast.OpaqueExpr(surface),
@@ -978,12 +978,12 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[binop]
         l = self.shifted_expr[binop.left]
         r = self.shifted_expr[binop.right]
-        # DesugaredExpr:
+        # ResugaredExpr:
         #   - surface: a + b
         #   - lowered: operator::i32_add(a, b)
         surface = binop.replace(left=l, right=r, w_T=wam.w_static_T)
         lowered = self.shift_opimpl(binop, w_opimpl, [l, r], wam)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             binop.loc,
             rule="metafunc",
             surface=ast.OpaqueExpr(surface),
@@ -995,12 +995,12 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[op]
         l = self.shifted_expr[op.left]
         r = self.shifted_expr[op.right]
-        # DesugaredExpr:
+        # ResugaredExpr:
         #   - surface: a < b
         #   - lowered: operator::i32_lt(a, b)
         lowered = self.shift_opimpl(op, w_opimpl, [l, r], wam)
         surface = op.replace(left=l, right=r, w_T=wam.w_static_T)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             op.loc,
             rule="metafunc",
             surface=ast.OpaqueExpr(surface),
@@ -1025,12 +1025,12 @@ class DopplerFrame(ASTFrame):
     def shift_expr_UnaryOp(self, unop: ast.UnaryOp, wam: W_MetaArg) -> ast.Expr:
         w_opimpl = self.opimpl[unop]
         v = self.shifted_expr[unop.value]
-        # DesugaredExpr:
+        # ResugaredExpr:
         #   - surface: -x
         #   - lowered: operator::i32_neg(x)
         lowered = self.shift_opimpl(unop, w_opimpl, [v], wam)
         surface = unop.replace(value=v, w_T=wam.w_static_T)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             unop.loc,
             rule="metafunc",
             surface=ast.OpaqueExpr(surface),
@@ -1043,7 +1043,7 @@ class DopplerFrame(ASTFrame):
         v_T = make_const(self.vm, tup.loc, wam.w_static_T)
         newitems_v = [self.shifted_expr[item] for item in tup.items]
         lowered = self.shift_opimpl(tup, w_opimpl, [v_T] + newitems_v, wam)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             tup.loc,
             rule="tuple",
             surface=ast.OpaqueExpr(tup.replace(items=newitems_v)),
@@ -1063,12 +1063,12 @@ class DopplerFrame(ASTFrame):
         w_opimpl = self.opimpl[op]
         v = self.shifted_expr[op.value]
         args = [self.shifted_expr[arg] for arg in op.args]
-        # DesugaredExpr:
+        # ResugaredExpr:
         #   - surface: l[i]
         #   - lowered: `_list[i32]::_getitem_int`(l, i)
         lowered = self.shift_opimpl(op, w_opimpl, [v] + args, wam)
         surface = op.replace(value=v, args=args, w_T=wam.w_static_T)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             op.loc,
             rule="metafunc",
             surface=ast.OpaqueExpr(surface),
@@ -1081,11 +1081,11 @@ class DopplerFrame(ASTFrame):
         v = self.shifted_expr[op.value]
         v_attr = self.shifted_expr[op.attr]
         lowered = self.shift_opimpl(op, w_opimpl, [v, v_attr], wam)
-        # DesugaredExpr:
+        # ResugaredExpr:
         #   - surface: a.x
         #   - lowered: getx(a)
         surface = op.replace(value=v, w_T=wam.w_static_T)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             op.loc,
             rule="metafunc",
             surface=ast.OpaqueExpr(surface),
@@ -1113,7 +1113,7 @@ class DopplerFrame(ASTFrame):
         #   - surface: `print(x)`
         #   - lowered: `_print::println[i32](x)`
         surface = call.replace(func=newfunc, args=newargs, w_T=wam.w_static_T)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             call.loc,
             rule="metafunc",
             surface=ast.OpaqueExpr(surface),
@@ -1128,7 +1128,7 @@ class DopplerFrame(ASTFrame):
         newargs_v = [self.shifted_expr[arg] for arg in op.args]
         lowered = self.shift_opimpl(op, w_opimpl, [v_obj, v_meth] + newargs_v, wam)
         surface = op.replace(target=v_obj, args=newargs_v, w_T=wam.w_static_T)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             op.loc,
             rule="metafunc",
             surface=ast.OpaqueExpr(surface),
@@ -1136,10 +1136,10 @@ class DopplerFrame(ASTFrame):
             w_T=wam.w_static_T,
         )
 
-    def shift_expr_DesugaredExpr(
-        self, expr: ast.DesugaredExpr, wam: W_MetaArg
+    def shift_expr_ResugaredExpr(
+        self, expr: ast.ResugaredExpr, wam: W_MetaArg
     ) -> ast.Expr:
-        # Same as shift_stmt_DesugaredStmt: shift lowered as normal, and rebuild
+        # Same as shift_stmt_ResugaredStmt: shift lowered as normal, and rebuild
         # the surface around the shifted children.
         new_lowered = self.shifted_expr[expr.lowered]
         new_surface = magic_dispatch(self, "shift_surface", expr.surface.expr)

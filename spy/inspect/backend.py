@@ -104,7 +104,7 @@ class MappingBackend(SPyBackend):
         ast.While,
         ast.For,
         ast.ForUnroll,
-        ast.DesugaredStmt,
+        ast.ResugaredStmt,
     )
 
     def _record_stmt(self, node_id: int, node: ast.Stmt, start: int) -> None:
@@ -232,7 +232,7 @@ class MappingBackend(SPyBackend):
             rep = (stmts or group)[-1]
             rep.alts = [n.loc for n in group if n is not rep]
             # the group is in the order of the ids, so from the outermost to the
-            # innermost. The Desugared nodes are an implementation detail
+            # innermost. The Resugared nodes are an implementation detail
             names = [n.kind for n in group if not is_noise(n.kind)]
             rep.names = names or [rep.kind]
             shown.append(rep)

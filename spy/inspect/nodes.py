@@ -59,7 +59,7 @@ def is_noise(name: str) -> bool:
     remember the surface syntax of a lowered node, and the placeholder of a missing
     type annotation. They are never shown in the names of the nodes.
     """
-    return name.startswith("Desugared") or name == "Auto"
+    return name.startswith("Resugared") or name == "Auto"
 
 
 def format_names(names: list[str]) -> str:

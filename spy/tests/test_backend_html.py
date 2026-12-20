@@ -235,7 +235,7 @@ class TestHTMLBackend:
         ret = self.get_node(d, "Return")
         expected = """
         <Return> (stmt, default)
-            value: <DesugaredExpr> (expr, amber)
+            value: <ResugaredExpr> (expr, amber)
                 rule: <'metafunc'> (leaf, emerald)
                 surface: <BinOp: +> (expr, amber)
                     op: <'+'> (leaf, emerald)
@@ -262,7 +262,7 @@ class TestHTMLBackend:
         expected = """
         <Return> (stmt, default)
             | return x + 1
-            value: <DesugaredExpr> (expr, amber)
+            value: <ResugaredExpr> (expr, amber)
                 | x$0 + 1
                 rule: <'metafunc'> (leaf, emerald)
                 surface: <BinOp: +> (expr, amber)
