@@ -6,6 +6,7 @@ from spy.fqn import FQN
 from spy.vm.b import OP, TYPES, B
 from spy.vm.builtin import builtin_method
 from spy.vm.float32 import float32
+from spy.vm.function import W_Func
 from spy.vm.member import Member
 from spy.vm.object import W_Object, W_Type
 
@@ -375,6 +376,14 @@ class W_F64(W_Object):
             return W_OpSpec(OP.w_i32_to_f64, [wam_arg])
         elif wam_arg.w_static_T == B.w_f32:
             return W_OpSpec(OP.w_f32_to_f64, [wam_arg])
+        elif wam_arg.w_static_T == B.w_f64:
+            if wam_arg.is_blue():
+                return W_OpSpec.const(wam_arg.w_blueval)
+            vm.import_("_identity")
+            w_id_fn = vm.lookup_global(FQN("_identity::identity"))
+            w_id_impl = vm.getitem_w(w_id_fn, B.w_f64)
+            assert isinstance(w_id_impl, W_Func)
+            return W_OpSpec(w_id_impl, [wam_arg])
         return W_OpSpec.NULL
 
     def __repr__(self) -> str:
