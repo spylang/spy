@@ -525,8 +525,8 @@ class TestLinearize(CompilerTest):
             """
             self.assert_linearize("foo", expected)
 
-    def test_DesugaredExpr(self):
-        # the DesugaredExpr which wraps an inlined call must be transparent: no
+    def test_ResugaredExpr(self):
+        # the ResugaredExpr which wraps an inlined call must be transparent: no
         # extra temporaries for the wrapper itself.
         mod = self.compile("""
         from __spy__ import force_inline

@@ -42,7 +42,7 @@ def rename_syms(
 
     # Rename the syms of a node and all its children.
     #
-    # The memo mechanism is triggered ONLY by DesugaredStmt, see the inline comment:
+    # The memo mechanism is triggered ONLY by ResugaredStmt, see the inline comment:
     #   - if `memo_write` is set, we record  old_node -> new_node
     #   - if `memo_read` is set, we reuse memoized nodes as result
     def visit(
@@ -65,7 +65,7 @@ def rename_syms(
             return ast.OpaqueStmt(visit(value.stmt, memo_write, memo_read))
         elif isinstance(value, ast.OpaqueExpr):
             return ast.OpaqueExpr(visit(value.expr, memo_write, memo_read))
-        elif isinstance(value, (ast.DesugaredStmt, ast.DesugaredExpr)):
+        elif isinstance(value, (ast.ResugaredStmt, ast.ResugaredExpr)):
             # value.surface might contain references to nodes presents in
             # value.lowered. We must ensure to keep the sharing:
             #   1. visit lowered and record the new nodes

@@ -218,8 +218,8 @@ class Linearizer:
         finally:
             self.cur_scope = outer_scope
 
-    def rewrite_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> list[ast.Stmt]:
-        # drop DesugaredStmt: after linearize, only lowered nodes are left
+    def rewrite_stmt_ResugaredStmt(self, stmt: ast.ResugaredStmt) -> list[ast.Stmt]:
+        # drop ResugaredStmt: after linearize, only lowered nodes are left
         return self.rewrite_body(stmt.lowered)
 
     def rewrite_stmt_Return(self, ret: ast.Return) -> list[ast.Stmt]:
@@ -368,8 +368,8 @@ class Linearizer:
         `BlockExpr`, which is always treated as an opaque node with side effects (the
         .body and .value of BlockExpr will be re-linearized when rewritten).
         """
-        if isinstance(top, ast.DesugaredExpr):
-            # linearize ignore and drop DesugaredExpr, just visit its lowered body
+        if isinstance(top, ast.ResugaredExpr):
+            # linearize ignore and drop ResugaredExpr, just visit its lowered body
             yield from self.walk_postorder(top.lowered)
             return
         if not isinstance(top, ast.BlockExpr):
@@ -392,7 +392,7 @@ class Linearizer:
             return ...;
         """
         to_skip = top_exprs[0] if len(top_exprs) == 1 else None
-        while isinstance(to_skip, ast.DesugaredExpr):
+        while isinstance(to_skip, ast.ResugaredExpr):
             to_skip = to_skip.lowered
         pending_spills: set[ast.Expr] = set()
         to_spill: set[ast.Expr] = set()
@@ -479,10 +479,10 @@ class Linearizer:
         self.hoisted += self.rewrite_body(block.body)
         return self.rewrite_expr(block.value, to_spill)
 
-    def rewrite_expr_DesugaredExpr(
-        self, expr: ast.DesugaredExpr, to_spill: set[ast.Expr]
+    def rewrite_expr_ResugaredExpr(
+        self, expr: ast.ResugaredExpr, to_spill: set[ast.Expr]
     ) -> ast.Expr:
-        # drop DesugaredExpr and keep only the lowered nodes
+        # drop ResugaredExpr and keep only the lowered nodes
         return self.rewrite_expr(expr.lowered, to_spill)
 
     def rewrite_expr_Call(self, call: ast.Call, to_spill: set[ast.Expr]) -> ast.Expr:

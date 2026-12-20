@@ -52,11 +52,11 @@ LoweringStage = typing.Literal[
 ]
 
 # These are needed to label variour lowering transformation during the pipeline. We keep
-# track of them inside ast.DesugaredStmt and ast.DesugaredExpr, and they can be
+# track of them inside ast.ResugaredStmt and ast.ResugaredExpr, and they can be
 # selectively enabled/disabled by using --pretty on the CLI. They are a SUBSET of
 # backend.spy.PrettyRule.
 
-DesugaringRule = typing.Literal[
+ResugaringRule = typing.Literal[
     "inlined-call",
     "metafunc",
     "for",
@@ -1181,7 +1181,7 @@ class OpaqueStmt:
     node and thus part of the AST: methods such as walk(), visit() and
     assert_valid_at() do not look inside it.
 
-    Used by DesugaredStmt, so we can hold a reference to the surface but keep it
+    Used by ResugaredStmt, so we can hold a reference to the surface but keep it
     invisible by default.
     """
 
@@ -1191,43 +1191,65 @@ class OpaqueStmt:
 @dataclass
 class OpaqueExpr:
     """
-    Like OpaqueStmt, but for an Expr. Used by DesugaredExpr.
+    Like OpaqueStmt, but for an Expr. Used by ResugaredExpr.
     """
 
     expr: Expr
 
 
 @astnode("<= redshifted")
-class DesugaredStmt(Stmt):
+class ResugaredStmt(Stmt):
     """
     A stmt which can be pretty printed.
 
-    `rule` says which desugaring rule it applies (e.g. "for").
+    `rule` says which resugaring rule it applies (e.g. "for").
     `surface` keeps the pretty version
     `lowered` contains the lowered stmts produced by astcompile and/or redshift
+
+    NOTE: `surface` is not the original node which come out of parsing. It keeps the
+    original shape, but with compiled/redshifted children. Take for example a `For`:
+        for i in x:
+            <body>
+
+    astcompile desugars it into a `While`; `lowered` contains something like:
+        it = iter(<compiled_x>)
+        while ...:
+            <compiled_body>
+
+    and `surface` contains something like this:
+        for i in <compiled_x>:
+            <compiled_body>
+
+    Note that `compiled_x` and `compiled_body` are SHARED between the two, i.e. they
+    point to the same object. Technically, because of AST is no longer a "tree" but it's
+    a DAG.  The invariant that we keep is that it's still a tree as long as for each
+    ResugaredStmt and ResugaredExpr, you consider one of the two children (i.e., either
+    surface or lowered)
     """
 
-    rule: DesugaringRule
+    rule: ResugaringRule
     surface: OpaqueStmt
     lowered: list[Stmt]
 
 
 @astnode("<= redshifted")
-class DesugaredExpr(Expr):
+class ResugaredExpr(Expr):
     """
-    An expr which can be pretty printed. It is the Expr version of DesugaredStmt.
+    An expr which can be pretty printed. It is the Expr version of ResugaredStmt.
 
-    `rule` says which desugaring rule it applies (e.g. "inlined-call").
+    `rule` says which resugaring rule it applies (e.g. "inlined-call").
     `surface` keeps the pretty version.
     `lowered` is the expr which is actually evaluated. Its type is the type of the
-    DesugaredExpr.
+    ResugaredExpr.
+
+    See the docstring of ResugaredStmt.
     """
 
     # we cannot set any reasonable `precedence` here, because it depends on whether the
     # SPy backend will choose to print `surface` or `lowered`: SPyBackend does this
     # logic inside `precedence_of()`.
     precedence = -1
-    rule: DesugaringRule
+    rule: ResugaringRule
     surface: OpaqueExpr
     lowered: Expr
 

@@ -201,7 +201,7 @@ class TestOutputTree:
         a = OutNode("A", loc, (0, 0, 10), True, names=["A"])
         b = OutNode("B", loc, (0, 4, 6), False, names=["B"])
         c = OutNode("C", loc2, (2, 0, 5), True, names=["C", "D"])
-        hidden = OutNode("Desugared", loc2, (2, 0, 5), False)
+        hidden = OutNode("Resugared", loc2, (2, 0, 5), False)
         return OutputTree([a, b, c], {hidden: c}), [a, b, c, hidden]
 
     def test_walk(self) -> None:
@@ -236,5 +236,5 @@ def test_format_names() -> None:
 
 
 def test_is_noise() -> None:
-    assert is_noise("DesugaredExpr") and is_noise("DesugaredStmt") and is_noise("Auto")
+    assert is_noise("ResugaredExpr") and is_noise("ResugaredStmt") and is_noise("Auto")
     assert not is_noise("Call") and not is_noise("Assign")

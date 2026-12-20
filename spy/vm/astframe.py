@@ -744,7 +744,7 @@ class AbstractFrame:
     def exec_stmt_StmtExpr(self, stmt: ast.StmtExpr) -> None:
         self.eval_expr(stmt.value)
 
-    def exec_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> None:
+    def exec_stmt_ResugaredStmt(self, stmt: ast.ResugaredStmt) -> None:
         # ignore the surface, just execute the lowered part
         for lowered in stmt.lowered:
             self.exec_stmt(lowered)
@@ -1003,7 +1003,7 @@ class AbstractFrame:
             self.exec_stmt(stmt)
         return self.eval_expr(block.value)
 
-    def eval_expr_DesugaredExpr(self, expr: ast.DesugaredExpr) -> W_MetaArg:
+    def eval_expr_ResugaredExpr(self, expr: ast.ResugaredExpr) -> W_MetaArg:
         # ignore the surface, just evaluate the lowered part
         return self.eval_expr(expr.lowered)
 

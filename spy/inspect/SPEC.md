@@ -108,7 +108,7 @@ intermediate representations produced by the SPy compiler.
 - Nodes which are printed in exactly the same place are one node: e.g. a statement
   `print(x)` and the call it consists of, or the surface form of an operator and the
   operator itself. The internal wrappers which the compiler uses to remember the
-  surface syntax of a lowered node (`DesugaredExpr`, `DesugaredStmt`) and the placeholder
+  surface syntax of a lowered node (`ResugaredExpr`, `ResugaredStmt`) and the placeholder
   of a missing type annotation (`Auto`) are never shown as nodes or in names.
 
 - The name of the active node is displayed as a label after the end of its line, in

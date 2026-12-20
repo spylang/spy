@@ -945,7 +945,7 @@ class TestDoppler:
         """
         self.assert_dump(expected_all, pretty=("no-hide-autogen",))
 
-    def test_precedence_of_desugared_expr(self):
+    def test_precedence_of_resugared_expr(self):
         src = """
         from _testing_helpers import Dummy
 
@@ -1000,8 +1000,8 @@ class TestDoppler:
         # both foo and total have three locals: s, i, n
         # when we inline, {s,i,n}$0 must be renamed to {s,i,n}$1
         #
-        # NOTE: this tests that we do the rename inside the DesugaredStmt. It's purely
-        # cosmetic, as DesugaredStmt is never executed and only used to pretty print.
+        # NOTE: this tests that we do the rename inside the ResugaredStmt. It's purely
+        # cosmetic, as ResugaredStmt is never executed and only used to pretty print.
         # See the comment about "memo mechanism" in rename_syms.
         self.redshift("""
         from __spy__ import force_inline

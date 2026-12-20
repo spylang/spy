@@ -454,7 +454,7 @@ class ASTCompiler:
         lowered = [init_iter, while_loop]
 
         return [
-            ast.DesugaredStmt(
+            ast.ResugaredStmt(
                 loc=loc,
                 rule="for",
                 surface=ast.OpaqueStmt(surface),
@@ -540,7 +540,7 @@ class ASTCompiler:
             ),
         )
 
-        # build the DesugaredStmt
+        # build the ResugaredStmt
         # 1. lowered
         lowered = self.compile_stmt(desugared)
         (assign,) = lowered
@@ -555,9 +555,9 @@ class ASTCompiler:
             target=ast.StrLiteral(target_loc, assign.expr.sym.slot_name),
             value=binop.right,
         )
-        # 3. DesugaredStmt
+        # 3. ResugaredStmt
         return [
-            ast.DesugaredStmt(
+            ast.ResugaredStmt(
                 loc=stmt.loc,
                 rule="aug",
                 surface=ast.OpaqueStmt(surface),
@@ -600,7 +600,7 @@ class ASTCompiler:
             ),
         ]
 
-        # build the DesugaredStmt
+        # build the ResugaredStmt
         # 1. lowered
         lowered = self.compile_stmts(desugared)
         assign_temp, set_attr = lowered
@@ -612,9 +612,9 @@ class ASTCompiler:
         assert isinstance(binop, ast.BinOp)
         surface = stmt.replace(target=assign_temp.expr.value, value=binop.right)
 
-        # 3. DesugaredStmt
+        # 3. ResugaredStmt
         return [
-            ast.DesugaredStmt(
+            ast.ResugaredStmt(
                 loc=stmt.loc,
                 rule="aug",
                 surface=ast.OpaqueStmt(surface),
@@ -679,7 +679,7 @@ class ASTCompiler:
             )
         )
 
-        # build the DesugaredStmt
+        # build the ResugaredStmt
         # 1. lowered
         lowered = self.compile_stmts(desugared)
         *assigns, set_item = lowered
@@ -698,9 +698,9 @@ class ASTCompiler:
             value=binop.right,
         )
 
-        # 3. DesugaredStmt
+        # 3. ResugaredStmt
         return [
-            ast.DesugaredStmt(
+            ast.ResugaredStmt(
                 loc=stmt.loc,
                 rule="aug",
                 surface=ast.OpaqueStmt(surface),
@@ -826,7 +826,7 @@ class ASTCompiler:
             args=[self.compile_expr(arg) for arg in expr.args],
         )
 
-    def compile_expr_JoinedStr(self, expr: ast.JoinedStr) -> ast.DesugaredExpr:
+    def compile_expr_JoinedStr(self, expr: ast.JoinedStr) -> ast.ResugaredExpr:
         # The complete pipeline is more or less:
         # 1. source:
         #     f"AAA {x!r} BBB {y}"
@@ -868,7 +868,7 @@ class ASTCompiler:
             else:
                 assert False
 
-        # build the DesugaredExpr
+        # build the ResugaredExpr
         # 1. surface:
         surface = expr.replace(items=sf_items)
 
@@ -876,8 +876,8 @@ class ASTCompiler:
         func = ast.FQNConst(expr.loc, FQN("__spy__::fstring"))
         lowered = ast.Call(expr.loc, func, ll_items)
 
-        # 3. DesugaredExpr
-        return ast.DesugaredExpr(
+        # 3. ResugaredExpr
+        return ast.ResugaredExpr(
             loc=expr.loc,
             rule="fstring",
             surface=ast.OpaqueExpr(surface),
@@ -925,7 +925,7 @@ class ASTCompiler:
         assert isinstance(sf_spec, ast.JoinedStr)
         return sf_spec, ll_spec
 
-    def compile_expr_List(self, expr: ast.List) -> ast.DesugaredExpr:
+    def compile_expr_List(self, expr: ast.List) -> ast.ResugaredExpr:
         # We use the approach as f-strings; the pipeline is more or less:
         # 1. source:
         #     [1, 2]
@@ -941,7 +941,7 @@ class ASTCompiler:
         func = ast.FQNConst(expr.loc, FQN("__spy__::list_literal"))
         args = [self.compile_expr(item) for item in expr.items]
         lowered = ast.Call(expr.loc, func, args)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             loc=expr.loc,
             rule="list",
             surface=ast.OpaqueExpr(expr.replace(items=args)),
@@ -951,7 +951,7 @@ class ASTCompiler:
     def compile_expr_Tuple(self, expr: ast.Tuple) -> ast.Expr:
         return expr.replace(items=[self.compile_expr(item) for item in expr.items])
 
-    def compile_expr_Dict(self, expr: ast.Dict) -> ast.DesugaredExpr:
+    def compile_expr_Dict(self, expr: ast.Dict) -> ast.ResugaredExpr:
         # Same approach as list literals, see compile_expr_List:
         #     {a: 1, b: 2}  ==>  `__spy__::dict_literal`(a, 1, b, 2)
         func = ast.FQNConst(expr.loc, FQN("__spy__::dict_literal"))
@@ -965,7 +965,7 @@ class ASTCompiler:
 
         surface = ast.OpaqueExpr(expr.replace(items=sf_items))
         lowered = ast.Call(expr.loc, func, ll_items)
-        return ast.DesugaredExpr(
+        return ast.ResugaredExpr(
             loc=expr.loc,
             rule="dict",
             surface=surface,

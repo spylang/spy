@@ -31,7 +31,7 @@ PrettyRule = Literal[
     "op",
     "raise",
     "hide-autogen",
-    ast.DesugaringRule,
+    ast.ResugaringRule,
 ]
 ALL_PRETTY_RULES: tuple[str, ...] = get_args(PrettyRule)
 PRETTY_HELP = """\
@@ -323,15 +323,15 @@ class SPyBackend:
         """
         Return the precedence of the expr.
 
-        For most nodes, it's enough to read `expr.precedence`, but for DesugaredExpr the
+        For most nodes, it's enough to read `expr.precedence`, but for ResugaredExpr the
         actual precedence depends on whether the corresponding pretty rule is active or
         not.  That's why this value belongs here (where we know the state of the pretty
-        rules) instead of on ast.DesugaredExpr.
+        rules) instead of on ast.ResugaredExpr.
 
-        For example, you might have a DesugaredExpr which is printed as either `a + b`
+        For example, you might have a ResugaredExpr which is printed as either `a + b`
         or `operator::i32_add(a, b)`: the precedence changes in the two cases.
         """
-        if isinstance(expr, ast.DesugaredExpr):
+        if isinstance(expr, ast.ResugaredExpr):
             if self.is_pretty(expr.rule):
                 return self.precedence_of(expr.surface.expr)
             return self.precedence_of(expr.lowered)
@@ -460,7 +460,7 @@ class SPyBackend:
         the stmt itsels, like StmtExpr, Return and Assign.
         """
         while True:
-            if isinstance(expr, ast.DesugaredExpr) and not self.is_pretty(expr.rule):
+            if isinstance(expr, ast.ResugaredExpr) and not self.is_pretty(expr.rule):
                 expr = expr.lowered
             elif isinstance(expr, ast.BlockExpr):
                 for stmt in expr.body:
@@ -587,7 +587,7 @@ class SPyBackend:
             for stmt in while_node.body.body:
                 self.emit_stmt(stmt)
 
-    def emit_stmt_DesugaredStmt(self, stmt: ast.DesugaredStmt) -> None:
+    def emit_stmt_ResugaredStmt(self, stmt: ast.ResugaredStmt) -> None:
         if self.is_pretty(stmt.rule):
             self.emit_stmt(stmt.surface.stmt)
         else:
@@ -794,7 +794,7 @@ class SPyBackend:
         sep = " " if unary.op == "not" else ""
         return f"{unary.op}{sep}{v}"
 
-    def fmt_expr_DesugaredExpr(self, expr: ast.DesugaredExpr) -> str:
+    def fmt_expr_ResugaredExpr(self, expr: ast.ResugaredExpr) -> str:
         if self.is_pretty(expr.rule):
             return self.fmt_expr(expr.surface.expr)
         return self.fmt_expr(expr.lowered)
