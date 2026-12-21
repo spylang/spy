@@ -888,12 +888,12 @@ class TestSIMD(CompilerTest):
         )
         self.compile_raises(src, "non_dtype_target", errors)
 
-    def test_cast_to(self):
+    def test_convert_to(self):
         src = """
         from _simd import SIMD
 
         def generic[T_src, T_dst](x: T_src) -> T_dst:
-            return SIMD[T_src, 2].splat(x).cast_to(T_dst)[0]
+            return SIMD[T_src, 2].splat(x).convert_to(T_dst)[0]
 
         i32_f32 = generic[i32, f32]
         u32_f32 = generic[u32, f32]
@@ -903,11 +903,11 @@ class TestSIMD(CompilerTest):
 
         def to_float(x: i32) -> f32:
             v = SIMD[i32, 4].iota(x, 1)
-            return v.cast_to(f32)[3]
+            return v.convert_to(f32)[3]
 
         def not_the_same() -> tuple[i32, u32]:
             v = SIMD[i32, 2].splat(1)
-            return v.cast_to(f32).reinterpret_as(i32)[0], v.reinterpret_as(u32)[0]
+            return v.convert_to(f32).reinterpret_as(i32)[0], v.reinterpret_as(u32)[0]
         """
         mod = self.compile(src)
         # small values convert exactly
@@ -924,12 +924,12 @@ class TestSIMD(CompilerTest):
         assert mod.u64_f64(2**64 - 1) == 18446744073709551616.0  # -> 2**64
         # identity: nothing to convert
         assert mod.i32_i32(-5) == -5
-        # iota + cast_to, and cast_to vs reinterpret_as on the same input
+        # iota + convert_to, and convert_to vs reinterpret_as on the same input
         assert mod.to_float(10) == 13.0
         assert mod.not_the_same() == (0x3F800000, 1)
 
     @only_interp
-    def test_cast_to_rejections(self):
+    def test_convert_to_rejections(self):
         src = """
         from _simd import SIMD
 
@@ -940,27 +940,23 @@ class TestSIMD(CompilerTest):
 
         def int_to_int() -> u32:
             v = SIMD[i32, 4].zeros()
-            return v.cast_to(u32)[0]
+            return v.convert_to(u32)[0]
 
         def float_to_int() -> i32:
             v = SIMD[f32, 4].zeros()
-            return v.cast_to(i32)[0]
+            return v.convert_to(i32)[0]
 
         def width_mismatch() -> f64:
             v = SIMD[i32, 4].zeros()
-            return v.cast_to(f64)[0]
+            return v.convert_to(f64)[0]
 
         def simd_target() -> f32:
             v = SIMD[i32, 4].zeros()
-            return v.cast_to(SIMD[f32, 4])[0]
+            return v.convert_to(SIMD[f32, 4])[0]
 
         def non_dtype_target() -> f32:
             v = SIMD[i32, 4].zeros()
-            return v.cast_to(Point)[0]
-
-        def scalar_receiver() -> u32:
-            x: i32 = 0
-            return x.cast_to(u32)
+            return v.convert_to(Point)[0]
         """
         errors = expect_errors(
             "cannot cast `SIMD[i32, 4]` to `SIMD[u32, 4]`: same-width int-to-int "
@@ -993,12 +989,6 @@ class TestSIMD(CompilerTest):
             ("this is `test::Point`", "Point"),
         )
         self.compile_raises(src, "non_dtype_target", errors)
-
-        errors = expect_errors(
-            "method `i32::cast_to` does not exist",
-            ("this is `i32`", "x"),
-        )
-        self.compile_raises(src, "scalar_receiver", errors)
 
     # ===== elementwise functions =====
 

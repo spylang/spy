@@ -584,13 +584,13 @@ class W_Simd(W_Object):
 
         return W_OpSpec(w_reinterpret, [wam_self])
 
-    # ===== lane conversion: v.cast_to(T) =====
+    # ===== lane conversion: v.convert_to(T) =====
 
-    @builtin_method("cast_to", color="blue", kind="metafunc")
+    @builtin_method("convert_to", color="blue", kind="metafunc")
     @staticmethod
-    def w_CAST_TO(vm: "SPyVM", wam_self: W_MetaArg, wam_T: W_MetaArg) -> W_OpSpec:
+    def w_CONVERT_TO(vm: "SPyVM", wam_self: W_MetaArg, wam_T: W_MetaArg) -> W_OpSpec:
         """
-        v.cast_to(T): each lane is converted by value to the lane type `T`,
+        v.convert_to(T): each lane is converted by value to the lane type `T`,
         like the scalar conversions `f32(x)`, `f64(x)`. `T` must be a lane
         dtype with the same byte-width as the current one, so that the number
         of lanes is unchanged.
@@ -605,7 +605,7 @@ class W_Simd(W_Object):
         src = w_simdtype.fqn.human_name(vm)
 
         if not wam_T.is_blue():
-            err = SPyError("W_TypeError", f"`{src}.cast_to` expects a blue dtype")
+            err = SPyError("W_TypeError", f"`{src}.convert_to` expects a blue dtype")
             err.add("error", "this is red", wam_T.loc)
             raise err
 
@@ -667,12 +667,12 @@ class W_Simd(W_Object):
 
         SIMD_SRC = Annotated[W_Simd, w_simdtype]
         SIMD_DST = Annotated[W_Simd, w_dst_simdtype]
-        irtag = IRTag("simd.cast")
+        irtag = IRTag("simd.convert")
 
         @vm.register_builtin_func(
-            w_simdtype.fqn, "cast_to", [w_T.fqn], irtag=irtag, is_pure=True
+            w_simdtype.fqn, "convert_to", [w_T.fqn], irtag=irtag, is_pure=True
         )
-        def w_cast(vm: "SPyVM", w_v: SIMD_SRC) -> SIMD_DST:
+        def w_convert(vm: "SPyVM", w_v: SIMD_SRC) -> SIMD_DST:
             if w_T is w_src_dtype:
                 return w_v
             # int -> float, round-to-nearest-even like the scalar conversions
@@ -682,7 +682,7 @@ class W_Simd(W_Object):
             lanes_w = [dst_ctor(int(w_lane.value)) for w_lane in w_v.lanes_w]  # type: ignore
             return W_Simd(w_dst_simdtype, lanes_w)
 
-        return W_OpSpec(w_cast, [wam_self])
+        return W_OpSpec(w_convert, [wam_self])
 
 
 # ===== arithmetic, comparison, select and reductions =====
