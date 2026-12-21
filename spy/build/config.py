@@ -9,7 +9,7 @@ import py.path
 
 import spy.libspy
 from spy.build.build_info import BuildTarget, BuildType, OutputKind
-from spy.build.flags import get_cc, get_cflags, get_ldflags, get_libdir
+from spy.build.flags import get_cc, get_cflags, get_ldflags, get_libdir, validate_cpu
 from spy.errors import WIP, SPyError
 
 GCOption = Literal["none", "bdwgc"]
@@ -24,12 +24,18 @@ class BuildConfig:
     warning_as_error: bool = False
     gc: GCOption = "none"
     static: bool = False
+    # Target CPU, passed to the C compiler (as `-march=<cpu>`).
+    # None means "let the compiler choose its default".
+    # Only meaningful for --target native[-static].
+    cpu: Optional[str] = None
 
     def __post_init__(self) -> None:
         if self.kind == "testlib" and self.target not in ("wasi", "emscripten"):
             raise WIP(
                 "--output-kind=testlib works only for wasi and emscripten targets"
             )
+        if self.cpu is not None:
+            validate_cpu(self.cpu)
 
 
 # ======= CFLAGS and LDFLAGS logic =======
@@ -62,13 +68,21 @@ class CompilerConfig:
 
         self.CC = get_cc(flags_target)
         self.cflags += get_cflags(
-            flags_target, config.build_type, config.kind, config.warning_as_error
+            flags_target,
+            config.build_type,
+            config.kind,
+            config.warning_as_error,
+            config.cpu,
         )
         self.cflags += EXTRA_CFLAGS
 
         self.ldflags += get_ldflags(flags_target, config.build_type)
 
-        libdir = get_libdir(flags_target, config.build_type, config.kind)
+        libdir = str(
+            self._ensure_libspy_built(
+                flags_target, config.build_type, config.kind, config.cpu
+            )
+        )
         if config.target == "wasi" and config.kind == "testlib":
             # WASM testlibs are used by tests: in this case we want to make sure to
             # include the whole libspy.a, so that helper functions such as spy_str_alloc
@@ -187,6 +201,24 @@ class CompilerConfig:
 
         # 4. fallback, let's hope libgc is installed system-wide
         self.ldflags += ["-lgc"]
+
+    @staticmethod
+    def _ensure_libspy_built(
+        target: str, build_type: BuildType, kind: OutputKind, cpu: Optional[str]
+    ) -> py.path.local:
+        """
+        Return the directory containing the libspy.a to link against.
+
+        Without --cpu it is the one built by `make -C spy/libspy`. With
+        --cpu, libspy has to be compiled for the same CPU as the module
+        (libspy is built with -flto): it is built on demand and cached, under
+        a name which includes a hash of everything which influences the build.
+        """
+        if cpu is None:
+            return py.path.local(get_libdir(target, build_type, kind))
+        from spy.libspy.builder import ensure_libspy
+
+        return ensure_libspy(target, build_type, kind, cpu)
 
     @staticmethod
     def _build_bdwgc_static() -> None:
