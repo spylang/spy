@@ -24,14 +24,15 @@ loadModule = run_js("""
     loadModule
 """)
 
-# Pyodide converts every integral JS Number into a python int. This includes -0,
-# which loses the sign. Since exports never return strings, we can return a
-# string for this.
-NEG_ZERO = "-0"
+# Pyodide converts every integral JS Number into a python int. This includes -0.0,
+# which loses the sign. Let's return a marker instead, which LLWasmInstance.call
+# intercepts and turn into a "real" -0.0.  This is safe because we never return
+# JS strings from exports, so we can freely use any string as a marker.
+NEG_ZERO = "(trust me I am -0.0)"
 callExport = run_js("""
     (f, ...args) => {
         const res = f(...args);
-        return Object.is(res, -0) ? "-0" : res;
+        return Object.is(res, -0) ? "(trust me I am -0.0)" : res;
     }
 """)
 
@@ -135,6 +136,7 @@ class LLWasmInstance(LLWasmInstanceBase):
     def call(self, name: str, *args: Any) -> Any:
         func = self.get_export(name)
         res = callExport(func, *args)
+        # see the comment around callExport
         if isinstance(res, str) and res == NEG_ZERO:
             return -0.0
         return res
