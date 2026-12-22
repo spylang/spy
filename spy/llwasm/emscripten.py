@@ -29,11 +29,11 @@ loadModule = run_js("""
 # intercepts and turn into a "real" -0.0.  This is safe because we never return
 # JS strings from exports, so we can freely use any string as a marker.
 NEG_ZERO = "(trust me I am -0.0)"
-callExport = run_js("""
-    (f, ...args) => {
+callExport = run_js(f"""
+    (f, ...args) => {{
         const res = f(...args);
-        return Object.is(res, -0) ? "(trust me I am -0.0)" : res;
-    }
+        return Object.is(res, -0) ? {NEG_ZERO!r} : res;
+    }}
 """)
 
 
