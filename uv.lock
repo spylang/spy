@@ -1203,6 +1203,18 @@ wheels = [
 ]
 
 [[package]]
+name = "pytest-asyncio"
+version = "1.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pytest" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2c/de/80724f9b5b9eca1a654179cae6edc51aaa0a355a9834a736e2a188b91780/pytest_asyncio-1.5.0.tar.gz", hash = "sha256:92c8fa83ca419fd0d4bd6a34df6520dae435841d3733c319343249492adf37f7", size = 146227, upload-time = "2026-11-12T16:35:49.845Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/27/2d/e600d8f47597a803641704aba367c7266cd621f86561ec36da9888f160ec/pytest_asyncio-1.5.0-py3-none-any.whl", hash = "sha256:557f255ee03cc84f84a8d5f438bc9c6e0f714bf86970ae743c7ecb5a38d7e07d", size = 17215, upload-time = "2026-11-12T16:35:48.446Z" },
+]
+
+[[package]]
 name = "pytest-xdist"
 version = "3.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1438,6 +1450,7 @@ dev = [
     { name = "pyodide-py", version = "314.0.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14' and sys_platform != 'emscripten'" },
     { name = "pyperclip" },
     { name = "pytest" },
+    { name = "pytest-asyncio" },
     { name = "pytest-xdist", marker = "sys_platform != 'emscripten'" },
     { name = "rodney", marker = "sys_platform != 'emscripten'" },
     { name = "ruff", marker = "sys_platform != 'emscripten'" },
@@ -1480,6 +1493,7 @@ dev = [
     { name = "pyodide-py", marker = "python_full_version >= '3.14' and sys_platform != 'emscripten'", specifier = "==314.0.8" },
     { name = "pyperclip", specifier = ">=1.10" },
     { name = "pytest", specifier = "==9.1.1" },
+    { name = "pytest-asyncio", specifier = "==1.5.0" },
     { name = "pytest-xdist", marker = "sys_platform != 'emscripten'", specifier = "==3.8.0" },
     { name = "rodney", marker = "sys_platform != 'emscripten'", specifier = ">=0.4.0" },
     { name = "ruff", marker = "sys_platform != 'emscripten'", specifier = "~=0.17.6" },
