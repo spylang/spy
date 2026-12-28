@@ -1,3 +1,4 @@
+import sys
 import textwrap
 
 import py.path
@@ -6,6 +7,10 @@ from typer.testing import CliRunner
 
 from spy.cli import app
 from spy.inspect.app import InspectApp
+
+if sys.platform == "emscripten":
+    # see also the same skip in spy/tests/test_cli.py
+    pytest.skip("Doesn't work on Emscripten", allow_module_level=True)
 
 
 class TestCLI:
