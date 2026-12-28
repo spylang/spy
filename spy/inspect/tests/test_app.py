@@ -1,3 +1,4 @@
+import sys
 import textwrap
 from typing import Optional, cast
 
@@ -17,6 +18,10 @@ from spy.inspect.nodes import OutNode
 from spy.inspect.palette import DARK, LIGHT, Palette, contrast
 from spy.inspect.rules import expand, level_name, n_levels, rules_of_level
 from spy.inspect.session import Session
+
+if sys.platform == "emscripten":
+    # pytest-asyncio cannot start its own event loop inside the pyodide one
+    pytest.skip("Doesn't work on Emscripten", allow_module_level=True)
 
 SRC = """
 def add(a: i32, b: i32) -> i32:
