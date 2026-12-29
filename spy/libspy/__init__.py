@@ -23,7 +23,10 @@ WASI_TESTLIB = py.path.local(get_libdir("wasi", "debug", "testlib"))
 EMSCRIPTEN_TESTLIB = py.path.local(get_libdir("emscripten", "debug", "testlib"))
 
 
-LLMOD: LLWasmModule | None
+# on CPython it is loaded on first use: importing this module must not require
+# libspy to be already built, else we could not run spy.libspy.builder
+LLMOD: Optional[LLWasmModule] = None
+
 if IS_NODE:
     LIBSPY_WASM = EMSCRIPTEN_TESTLIB.join("libspy.mjs")
     from pyodide.ffi import run_sync
@@ -31,12 +34,9 @@ if IS_NODE:
     LLMOD = run_sync(LLWasmModule.async_new(str(LIBSPY_WASM)))
 elif IS_BROWSER or IS_DOCS_BUILD:
     LIBSPY_WASM = None  # type: ignore    # needs to be set by the embedder
-    LLMOD = None
 else:
     assert not IS_PYODIDE
-    # "normal" python, we can preload LLMOD
     LIBSPY_WASM = WASI_TESTLIB.join("libspy.wasm")
-    LLMOD = LLWasmModule(LIBSPY_WASM)  # type: ignore
 
 # XXX ^^^^
 # is it correct to always use debug/libspy.wasm? For tests it's surely fine
@@ -56,8 +56,11 @@ def get_LLMOD(
     When extra_archives is non-empty, links libspy.a + each extra archive into
     a single bundle (cached by content hash) and returns a LLWasmModule for it.
     """
+    global LLMOD
     if not extra_archives:
-        assert LLMOD is not None
+        if LLMOD is None:
+            assert not IS_PYODIDE, "use async_get_LLMOD"
+            LLMOD = LLWasmModule(str(LIBSPY_WASM))
         return LLMOD
 
     for archive in extra_archives:
@@ -76,6 +79,8 @@ def get_LLMOD(
 
 async def async_get_LLMOD() -> LLWasmModule:
     global LLMOD
+    if not IS_PYODIDE:
+        return get_LLMOD()
     if LLMOD is None:
         LLMOD = await LLWasmModule.async_new(str(LIBSPY_WASM))
     return LLMOD

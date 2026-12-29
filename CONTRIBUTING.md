@@ -25,7 +25,7 @@ Thanks for helping improve SPy! Follow these quick steps:
 
   ```bash
   source .venv/bin/activate
-  make -C spy/libspy
+  python -m spy.libspy.builder
   ```
 
 - Run the test suite to be sure that everything is working fine

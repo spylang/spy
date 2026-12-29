@@ -230,7 +230,7 @@ so callers can be written once for both backends.
 
 `spy/libspy/` contains the SPy runtime library, written in C: string and
 bytes objects, builtins, the `unsafe` helpers, panic handling, etc. The
-same sources are compiled to several targets (see `spy/libspy/Makefile`):
+same sources are compiled to several targets (see `spy/libspy/builder.py`):
 
 | target          | artifact      | compiler | used by                            |
 |-----------------|---------------|----------|------------------------------------|

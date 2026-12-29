@@ -34,14 +34,14 @@ jobs:
 
       - name: Install venv
         run: |
-          # we need to have spy installed BEFORE the "build libspy" pass because the Makefile calls `python -m spy.build.flags`
+          # we need to have spy installed BEFORE the "build libspy" pass which is part of spy
           uv sync --no-dev --locked
 
       - name: Setup Emscripten
         uses: mymindstorm/setup-emsdk@v14
 
       - name: Build libspy
-        run: uv run make -C spy/libspy TARGET=emscripten BUILD_TYPE=debug
+        run: uv run python -m spy.libspy.builder --target=emscripten --build-type=debug --output-kind=exe
 
       - name: Build Python wheel
         run: |

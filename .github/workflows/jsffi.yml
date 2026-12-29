@@ -51,7 +51,7 @@ jobs:
           uv sync
 
       - name: Build libspy
-        run: uv run make -C ../../../spy/libspy
+        run: uv run python -m spy.libspy.builder
 
       - name: Run jsffi tests
         run: uv run pytest ../../../spy/tests/compiler/test_jsffi.py -v

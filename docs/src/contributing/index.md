@@ -43,7 +43,7 @@ To install bdw-gc yourself (the uv and pip methods):
     ```bash
     uv sync
     . .venv/bin/activate
-    make -C spy/libspy
+    python -m spy.libspy.builder
     ```
 === "pip"
     Prerequisites: Python >=3.13, pip >= 25.1 (for PEP 735 dependency groups) and
@@ -53,7 +53,7 @@ To install bdw-gc yourself (the uv and pip methods):
     python3 -m venv .venv
     . .venv/bin/activate
     pip install -e . --group dev
-    make -C spy/libspy
+    python -m spy.libspy.builder
     ```
 === "Pixi"
     No prerequisite: [Pixi](https://pixi.sh) also installs bdw-gc.

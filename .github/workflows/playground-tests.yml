@@ -35,9 +35,7 @@ jobs:
           uv run pytest playground/tests/test_examples_included.py
 
       - name: Build libspy
-        run: |
-          cd spy/libspy
-          uv run make
+        run: uv run python -m spy.libspy.builder
 
       - name: Run playground tests
         run: |

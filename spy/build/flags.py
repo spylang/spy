@@ -23,7 +23,7 @@ _INCLUDE = _LIBSPY.join("include")
 _BUILD = _LIBSPY.join("build")
 
 
-# Base CFLAGS shared by all targets (mirrors spy/libspy/Makefile)
+# Base CFLAGS shared by all targets (also used by spy.libspy.builder)
 _BASE_CFLAGS: list[str] = [
     "-fvisibility=hidden",
     "-fPIC",

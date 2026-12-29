@@ -85,9 +85,7 @@ jobs:
           uv run ruff format --check .
 
       - name: Build libspy
-        run: |
-          cd spy/libspy
-          uv run make
+        run: uv run python -m spy.libspy.builder
 
       - name: Run tests
         run: |
@@ -174,9 +172,7 @@ jobs:
 
 
       - name: Build libspy
-        run: |
-          cd spy/libspy
-          uv run make
+        run: uv run python -m spy.libspy.builder
 
       - name: Run tests
         run: |

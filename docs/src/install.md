@@ -47,14 +47,14 @@ git clone https://github.com/spylang/spy
 cd spy
 uv sync
 . .venv/bin/activate
-make -C spy/libspy
+python -m spy.libspy.builder
 ```
 
-`make -C spy/libspy` builds `libspy`, the small C runtime library that every
+`python -m spy.libspy.builder` builds `libspy`, the small C runtime library that every
 SPy program is linked against.
 
 /// note
-The `make -C spy/libspy` step will soon not be needed anymore.
+The `python -m spy.libspy.builder` step will soon not be needed anymore.
 ///
 
 ## Check the installation

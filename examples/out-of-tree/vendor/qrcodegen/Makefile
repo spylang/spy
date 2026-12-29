@@ -1,5 +1,5 @@
 # Build qrcodegen as a static library, using the same compilers/targets as
-# libspy (see spy/libspy/Makefile). Supported targets:
+# libspy (see spy/libspy/builder.py). Supported targets:
 #
 #   TARGET         TRIPLET                     COMPILER
 #   native         x86_64-pc-linux-gnu (*)     cc
