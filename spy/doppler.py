@@ -161,9 +161,7 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_MetaArg):
-        # <ai>interp-level only: it shows up when unpacking an interp_tuple of
-        # MetaArgs, e.g. `m0, m1 = args_m` in a metafunc. The getter returns it as a
-        # closure constant, and it never survives redshifting.</ai>
+        # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
     elif isinstance(w_val, W_UnrollIterator):

@@ -654,14 +654,21 @@ class AbstractFrame:
 
     def desugar_AssignUnpack(self, assign: ast.AssignUnpack) -> list[ast.AssignLocal]:
         """
-        <ai>Desugar `a, b, c = value` into `a = getter0(value)`, `b = getter1(value)`,
-        etc., where the getters come from the unroll protocol.
+        Transform:
+            a, b, c = value
+        into a list of AssignLocal statements:
+            a = getter0(value)
+            b = getter1(value)
+            c = getter2(value)
 
-        It is shared by ASTFrame and DopplerFrame, which executes/shifts the returned
-        statements. It evaluates `assign.value` to find out its type: this is fine
-        because it's guaranteed to be a NameLocalDirect, so it is side-effect-free and
-        we can evaluate it multiple times. See test_tuple::test_unpacking_side_effects
-        and ASTCompiler.compile_stmt_Assign.</ai>
+        The getters come from the unroll protocol.
+
+        Note: it is fine to evaluate `value` multiple times, because it's a side-effect
+        free NameLocalDirect.  See test_tuple::test_unpacking_side_effects and
+        ASTCompiler.compile_stmt_Assign.
+
+        Note: that this is called by both ASTFrame (which then executes the stmts) and
+        DopplerFrame (which then shifts them one by one).
         """
         loc = assign.value.loc
         wam_value = self.eval_expr(assign.value)

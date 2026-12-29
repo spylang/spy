@@ -1219,14 +1219,12 @@ class SPyVM:
 
     def unroll(self, wam_iterable: W_MetaArg) -> Optional[W_UnrollIterator]:
         """
-        <ai>Implement the unroll protocol, see docs/src/reference/unroll.md.
+        Implement the unroll protocol.
 
-        Return the `unroll_iterator` for `wam_iterable`, or None if the object cannot
-        be unrolled: i.e., it does not implement `__unroll__` or `__class_unroll__`,
-        and it is not a blue iterable. A broken implementation of the protocol raises
-        SPyError.
-
-        It is the implementation of `builtins::unroll` and of tuple unpacking.</ai>
+        See also:
+          - docs/src/reference/unroll.md
+          - `builtins::unroll`
+          - ASTFrame.desugar_AssignUnpack
         """
         loc = wam_iterable.loc
         w_T = wam_iterable.w_static_T
