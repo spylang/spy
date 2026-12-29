@@ -65,6 +65,7 @@ ResugaringRule = typing.Literal[
     "dict",
     "tuple",
     "fstring",
+    "unpack",
 ]
 
 # --- Typed vs untyped ASTs ---
