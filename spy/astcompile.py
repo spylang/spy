@@ -337,7 +337,9 @@ class ASTCompiler:
                 targets.append(name)
             value_loc = stmt.value.loc.replace(colorize=False)
             tmp_sym = self.sa.get_resolved_sym((stmt, "_$t"))
-            spill = self.make_assign_temp(loc=value_loc, sym=tmp_sym, val=stmt.value)
+            spill = self.make_assign_temp(
+                loc=value_loc, sym=tmp_sym, val=self.compile_expr(stmt.value)
+            )
             unpack = ast.AssignUnpack(
                 loc=stmt.loc,
                 targets=targets,
