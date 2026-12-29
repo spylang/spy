@@ -6,7 +6,6 @@ import sys
 import hypothesis
 import py
 import pytest
-from pytest_pyodide import get_global_config
 
 from spy.util import cleanup_spyc_files
 
@@ -88,6 +87,17 @@ def pytest_addoption(parser):
     )
 
 
+@pytest.hookimpl(trylast=True)
+def pytest_runtest_teardown(item):
+    # pytest keeps the instances of the test classes alive for the whole
+    # session, which means the vm and everything which is stored on self is
+    # collected only at the end of the process. Avoid resource leaks by clearing
+    # the variables of the test class.
+    instance = getattr(item, "instance", None)
+    if instance is not None:
+        vars(instance).clear()
+
+
 @pytest.fixture(autouse=True)
 def skip_if_no_emcc(request):
     if request.node.get_closest_marker("emscripten") and not HAVE_EMCC:
@@ -117,41 +127,3 @@ def spy_backend_sanity_check_fixture(tmpdir_factory):
 
     yield
     run_sanity_check_fixture(tmpdir_factory)
-
-
-# ===============
-# pyodide config
-# ===============
-
-
-def call_immediately(f):
-    f()
-    return f
-
-
-@call_immediately
-def configure_pyodide():
-    SPY_ROOT = ROOT.join("..", "..")  # the root of the repo
-
-    pytest_pyodide_config = get_global_config()
-    pytest_pyodide_config.set_flags(
-        "node",
-        pytest_pyodide_config.get_flags("node")
-        + ["--experimental-wasm-stack-switching"],
-    )
-    pytest_pyodide_config.set_load_pyodide_script(
-        "node",
-        """
-        let pyodide = await loadPyodide({
-            fullStdLib: false,
-            enableRunUntilComplete: true,
-        });
-        await pyodide.loadPackage(["pytest"]);
-        """,
-    )
-    pytest_pyodide_config.set_initialize_script(
-        f"""
-        pyodide.mountNodeFS("{SPY_ROOT}", "{SPY_ROOT}");
-        pyodide.runPython("import sys; sys.path.append('{SPY_ROOT}')");
-        """
-    )

@@ -17,6 +17,9 @@ PYODIDE_EXE = spy.ROOT.dirpath().join("pyodide", "venv", "bin", "python")
 if not PYODIDE_EXE.exists():
     PYODIDE_EXE = None  # type: ignore
 
+if sys.platform == "emscripten":
+    pytest.skip("Doesn't work on Emscripten", allow_module_level=True)
+
 
 @pytest.mark.usefixtures("init")
 class TestMain:

@@ -67,6 +67,7 @@ _TARGET_LDFLAGS: dict[str, list[str]] = {
     ],
     "emscripten": [
         *_WASM_ABI_FLAGS,
+        "-Wl,--whole-archive",
     ],
     "native": [],
     "native-static": [
