@@ -897,9 +897,11 @@ class TestScopeAnalyzer2:
             a$0: Symbol("a", "const", "auto")
             b$0: Symbol("b", "const", "auto")
             c$0: Symbol("c", "const", "auto")
+            _$t$0: Symbol("_$t$0", "const", "auto")
 
             scope foo:
                 make -> make @ test (depth=1)
+                _$t$0 -> _$t$0
                 a -> a$0
                 b -> b$0
                 c -> c$0

@@ -63,6 +63,22 @@ class TestTuple(CompilerTest):
         x = mod.foo()
         assert x == 3
 
+    def test_unpacking_side_effects(self):
+        src = """
+        var N = 0
+
+        def make_tuple() -> tuple[i32, i32, str]:
+            global N
+            N += 1
+            return 1, 2, 'hello'
+
+        def foo() -> i32:
+            a, b, c = make_tuple()
+            return N
+        """
+        mod = self.compile(src)
+        assert mod.foo() == 1
+
     def test_literal_red_args(self):
         mod = self.compile("""
         def foo(a: i32, b: i32) -> tuple[i32, i32]:

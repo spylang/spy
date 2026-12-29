@@ -71,6 +71,7 @@ Rules and levels:
   list           `[a, b]` vs `__spy__::list_literal(...)`
   dict           `{a: b}` vs `__spy__::dict_literal(...)`
   tuple          `(a, b)` vs the call to `tuple[...]::__make__`
+  unpack         `a, b = t` vs `a = get0(t)`, `b = get1(t)`
 
 Examples:
   --pretty=no-fqn,no-name   enable everything except fqn and name
@@ -86,7 +87,7 @@ PRETTY_LEVELS: list[list[str]] = [
     ["fqn", "op", "raise", "hide-autogen"],  # -P2
     ["inlined-call"],  # -P3
     ["metafunc"],  # -P4
-    ["for", "aug", "fstring", "list", "dict", "tuple"],  # -P5
+    ["for", "aug", "fstring", "list", "dict", "tuple", "unpack"],  # -P5
 ]
 
 # sanity check that all rules are listed in PRETTY_LEVELS

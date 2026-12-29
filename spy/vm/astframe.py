@@ -649,29 +649,39 @@ class AbstractFrame:
         self.eval_expr(assign.expr)
 
     def exec_stmt_AssignUnpack(self, assign: ast.AssignUnpack) -> None:
-        wam_tup = self.eval_expr(assign.value)
-        w_T = wam_tup.w_static_T
+        for stmt in self.desugar_AssignUnpack(assign):
+            self.exec_stmt(stmt)
 
-        is_interp_tuple = w_T is SPY.w_interp_tuple
-        is_stdlib_tuple = self.vm.is_tuple_type(w_T)
-        if not (is_interp_tuple or is_stdlib_tuple):
-            t = wam_tup.w_static_T.fqn.human_name(self.vm)
-            err = SPyError(
-                "W_TypeError",
-                f"`{t}` does not support unpacking",
-            )
-            err.add("error", f"this is `{t}`", assign.value.loc)
+    def desugar_AssignUnpack(self, assign: ast.AssignUnpack) -> list[ast.AssignLocal]:
+        """
+        Transform:
+            a, b, c = value
+        into a list of AssignLocal statements:
+            a = getter0(value)
+            b = getter1(value)
+            c = getter2(value)
+
+        The getters come from the unroll protocol.
+
+        Note: it is fine to evaluate `value` multiple times, because it's a side-effect
+        free NameLocalDirect.  See test_tuple::test_unpacking_side_effects and
+        ASTCompiler.compile_stmt_Assign.
+
+        Note: that this is called by both ASTFrame (which then executes the stmts) and
+        DopplerFrame (which then shifts them one by one).
+        """
+        loc = assign.value.loc
+        wam_value = self.eval_expr(assign.value)
+        w_it = self.vm.unroll(wam_value)
+        if w_it is None:
+            t = wam_value.w_static_T.fqn.human_name(self.vm)
+            err = SPyError("W_TypeError", f"`{t}` does not support unpacking")
+            err.add("error", f"this is `{t}`", loc)
             raise err
-
-        if is_interp_tuple:
-            w_tup = wam_tup.w_val
-            assert isinstance(w_tup, W_InterpTuple)
-            got = len(w_tup.items_w)
-        else:
-            assert isinstance(w_T, W_StructType)
-            got = len(list(w_T.iterfields_w()))
+        getters_w = w_it.getters_w
 
         exp = len(assign.targets)
+        got = len(getters_w)
         if exp != got:
             targets_loc = Loc.combine(
                 start=assign.targets[0].loc,
@@ -687,19 +697,24 @@ class AbstractFrame:
             err.add("error", f"got {got} {got_values}", assign.value.loc)
             raise err
 
-        for i, target in enumerate(assign.targets):
-            getitem = ast.GetItem(
-                loc=assign.value.loc,
-                value=assign.value,
-                args=[ast.Literal(loc=assign.value.loc, value=i)],
+        stmts: list[ast.AssignLocal] = []
+        for target, w_getter in zip(assign.targets, getters_w):
+            call = ast.Call(
+                loc=loc,
+                func=self._const_node(loc, w_getter),
+                args=[assign.value],
             )
             assign_expr = ast.AssignExprLocal(
                 loc=target.loc,
                 target=target,
                 sym=self.frameinfo.lookup(target.value),
-                value=getitem,
+                value=call,
             )
-            self.eval_expr_AssignExprLocal(assign_expr)
+            stmts.append(ast.AssignLocal(loc=target.loc, expr=assign_expr))
+        return stmts
+
+    def _const_node(self, loc: Loc, w_val: W_Object) -> ast.Const:
+        return ast.Const(loc=loc, w_val=w_val, w_T=self.vm.dynamic_type(w_val))
 
     def exec_stmt_AugAssign(self, node: ast.AugAssign) -> None:
         # XXX: eventually we want to support things like __IADD__ etc, but for

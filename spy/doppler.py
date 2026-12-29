@@ -160,6 +160,10 @@ def make_const(vm: "SPyVM", loc: Loc, w_val: W_Object) -> ast.Expr:
         # interp-level only, should not survive redshifting
         res = ast.Const(loc, w_val, w_T=w_T)
 
+    elif isinstance(w_val, W_MetaArg):
+        # interp-level only, should not survive redshifting
+        res = ast.Const(loc, w_val, w_T=w_T)
+
     elif isinstance(w_val, W_UnrollIterator):
         # interp-level only: it is consumed by `for x in unroll(seq)` and it never
         # survives redshifting
@@ -395,10 +399,24 @@ class DopplerFrame(ASTFrame):
         return [assign.replace(expr=new_expr)]
 
     def shift_stmt_AssignUnpack(self, unpack: ast.AssignUnpack) -> list[ast.Stmt]:
-        self.exec_stmt(unpack)
+        lowered: list[ast.Stmt] = []
+        for stmt in self.desugar_AssignUnpack(unpack):
+            lowered += self.shift_stmt(stmt)
+        # ResugaredStmt:
+        #   - surface: a, b = t
+        #   - lowered: a = `tuple[i32, i32]::__get__item0__`(t)
+        #              b = `tuple[i32, i32]::__get__item1__`(t)
         newtargets = [target.as_typed_node() for target in unpack.targets]
         newvalue = self.shifted_expr[unpack.value]
-        return [unpack.replace(targets=newtargets, value=newvalue)]
+        surface = unpack.replace(targets=newtargets, value=newvalue)
+        return [
+            ast.ResugaredStmt(
+                unpack.loc,
+                rule="unpack",
+                surface=ast.OpaqueStmt(surface),
+                lowered=lowered,
+            )
+        ]
 
     def shift_stmt_SetAttr(self, node: ast.SetAttr) -> list[ast.Stmt]:
         self.exec_stmt(node)

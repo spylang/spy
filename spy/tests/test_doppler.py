@@ -134,6 +134,30 @@ class TestDoppler:
         """
         self.assert_dump(expected_unpretty, pretty=("no-for",))
 
+    def test_unpack_resugared(self):
+        src = """
+        def foo(t: tuple[i32, i32]) -> i32:
+            a, b = t
+            return a + b
+        """
+        self.redshift(src)
+        expected_pretty = """
+        def foo(t: `tuple[i32, i32]`) -> i32:
+            _$t$0: `tuple[i32, i32]` = t$0
+            a$0, b$0 = _$t$0
+            return a$0 + b$0
+        """
+        self.assert_dump(expected_pretty, funcname="foo")
+
+        expected_unpretty = """
+        def foo(t: `tuple[i32, i32]`) -> i32:
+            _$t$0: `tuple[i32, i32]` = t$0
+            a$0: i32 = `tuple[i32, i32]::__class_unroll__#__bare__::get#__bare__`(_$t$0)
+            b$0: i32 = `tuple[i32, i32]::__class_unroll__#__bare__::get#1`(_$t$0)
+            return a$0 + b$0
+        """
+        self.assert_dump(expected_unpretty, funcname="foo", pretty=("no-unpack",))
+
     def test_augassign_resugared(self):
         # (1 + 2) must be shown redshifted, as in test_for_resugared
         src = """

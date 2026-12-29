@@ -38,6 +38,7 @@ from spy.vm.irtag import IRTag
 from spy.vm.member import W_Member
 from spy.vm.module import W_Module
 from spy.vm.modules.__spy__ import SPY
+from spy.vm.modules.__spy__.unroll_iterator import W_UnrollIterator
 from spy.vm.modules._math import MATH
 from spy.vm.modules._simd import SIMD
 from spy.vm.modules._testing_helpers import _TESTING_HELPERS
@@ -1215,6 +1216,82 @@ class SPyVM:
         args_wam = [W_MetaArg.from_w_obj(self, w_arg, color=color) for w_arg in args_w]
         wam = self.call_method_wam(wam_obj, meth, args_wam, loc=loc or Loc.here(-2))
         return wam.w_val
+
+    def unroll(self, wam_iterable: W_MetaArg) -> Optional[W_UnrollIterator]:
+        """
+        Implement the unroll protocol.
+
+        See also:
+          - docs/src/reference/unroll.md
+          - `builtins::unroll`
+          - ASTFrame.desugar_AssignUnpack
+        """
+        loc = wam_iterable.loc
+        w_T = wam_iterable.w_static_T
+        w_unroll_meth = w_T.lookup_func(self, "__unroll__")
+        w_class_unroll = w_T.lookup(self, "__class_unroll__")
+
+        if w_unroll_meth is not None and w_class_unroll is not None:
+            err = SPyError(
+                "W_TypeError",
+                "cannot define both `__unroll__` and `__class_unroll__`",
+            )
+            err.add("error", "`__unroll__` defined here", w_unroll_meth.def_loc)
+            w_f = w_class_unroll
+            if isinstance(w_f, (W_StaticMethod, W_ClassMethod)):
+                w_f = w_f.w_obj
+            if isinstance(w_f, W_Func):
+                err.add("error", "`__class_unroll__` defined here", w_f.def_loc)
+            raise err
+
+        # unroll protocol: first we try __unroll__
+        if w_unroll_meth is not None:
+            if w_unroll_meth.color != "blue":
+                err = SPyError("W_TypeError", "`__unroll__` must be a blue method")
+                err.add("error", "this method is red", w_unroll_meth.def_loc)
+                raise err
+            wam_it = self.call_method_wam(wam_iterable, "__unroll__", loc=loc)
+            if not isinstance(wam_it.w_val, W_UnrollIterator):
+                got = wam_it.w_static_T.fqn.human_name(self)
+                err = SPyError(
+                    "W_TypeError", "`__unroll__` must return an `unroll_iterator`"
+                )
+                err.add("error", f"got `{got}`", loc)
+                raise err
+            return wam_it.w_val
+
+        # then __class_unroll__
+        if w_class_unroll is not None:
+            w_func = None
+            args_w: list[W_Object] = []
+            if isinstance(w_class_unroll, W_StaticMethod):
+                w_func = w_class_unroll.w_obj
+            elif isinstance(w_class_unroll, W_ClassMethod):
+                w_func = w_class_unroll.w_obj
+                args_w = [w_T]
+            if not isinstance(w_func, W_Func) or w_func.color != "blue":
+                err = SPyError(
+                    "W_TypeError",
+                    "`__class_unroll__` must be a blue classmethod or staticmethod",
+                )
+                if isinstance(w_func, W_Func):
+                    err.add("error", "this method is red", w_func.def_loc)
+                raise err
+            w_res = self.fast_call(w_func, args_w)
+            if not isinstance(w_res, W_UnrollIterator):
+                got = self.dynamic_type(w_res).fqn.human_name(self)
+                err = SPyError(
+                    "W_TypeError",
+                    "`__class_unroll__` must return an `unroll_iterator`",
+                )
+                err.add("error", f"got `{got}`", loc)
+                raise err
+            return w_res
+
+        # else we try a normal iteration on the blue val
+        if wam_iterable.color != "blue" or w_T.lookup(self, "__fastiter__") is None:
+            return None
+        return W_UnrollIterator.w_from_items(self, w_T, wam_iterable.w_val)
 
     def unpack_iterable_w(
         self,

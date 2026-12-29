@@ -21,12 +21,10 @@ from spy.vm.modules.__spy__.interp_list import (
     make_str_interp_list,
     w_str_interp_list_type,
 )
-from spy.vm.modules.__spy__.unroll_iterator import W_UnrollIterator
 from spy.vm.modules.operator import OP
 from spy.vm.object import W_Object, W_Type
 from spy.vm.opspec import W_MetaArg, W_OpSpec
 from spy.vm.primitive import W_F64, W_I8, W_I32, W_I64, W_U8, W_U32, W_U64, W_Bool
-from spy.vm.property import W_ClassMethod, W_StaticMethod
 from spy.vm.str import W_Str
 
 if TYPE_CHECKING:
@@ -313,77 +311,16 @@ def w_unroll(vm: "SPyVM", wam_iterable: W_MetaArg) -> W_OpSpec:
 
     See docs/src/reference/unroll.md for details on the unroll protocol.
     """
-    loc = wam_iterable.loc
-
-    w_T = wam_iterable.w_static_T
-    w_unroll_meth = w_T.lookup_func(vm, "__unroll__")
-    w_class_unroll = w_T.lookup(vm, "__class_unroll__")
-
-    if w_unroll_meth is not None and w_class_unroll is not None:
-        err = SPyError(
-            "W_TypeError",
-            "cannot define both `__unroll__` and `__class_unroll__`",
-        )
-        err.add("error", "`__unroll__` defined here", w_unroll_meth.def_loc)
-        w_f = w_class_unroll
-        if isinstance(w_f, (W_StaticMethod, W_ClassMethod)):
-            w_f = w_f.w_obj
-        if isinstance(w_f, W_Func):
-            err.add("error", "`__class_unroll__` defined here", w_f.def_loc)
+    w_it = vm.unroll(wam_iterable)
+    if w_it is None:
+        if wam_iterable.color != "blue":
+            err = SPyError("W_TypeError", "unroll() requires a blue iterable")
+            err.add("error", "this is red", wam_iterable.loc)
+            raise err
+        t = wam_iterable.w_static_T.fqn.human_name(vm)
+        err = SPyError("W_TypeError", f"`{t}` does not support unroll")
+        err.add("error", f"this is `{t}`", wam_iterable.loc)
         raise err
-
-    # unroll protocol: first we try __unroll__
-    if w_unroll_meth is not None:
-        if w_unroll_meth.color != "blue":
-            err = SPyError("W_TypeError", "`__unroll__` must be a blue method")
-            err.add("error", "this method is red", w_unroll_meth.def_loc)
-            raise err
-        wam_it = vm.call_method_wam(wam_iterable, "__unroll__", loc=loc)
-        if not isinstance(wam_it.w_val, W_UnrollIterator):
-            got = wam_it.w_static_T.fqn.human_name(vm)
-            err = SPyError(
-                "W_TypeError", "`__unroll__` must return an `unroll_iterator`"
-            )
-            err.add("error", f"got `{got}`", loc)
-            raise err
-        return W_OpSpec.const(wam_it.w_val)
-
-    # then __class_unroll__
-    if w_class_unroll is not None:
-        w_func = None
-        args_w: list[W_Object] = []
-        if isinstance(w_class_unroll, W_StaticMethod):
-            w_func = w_class_unroll.w_obj
-        elif isinstance(w_class_unroll, W_ClassMethod):
-            w_func = w_class_unroll.w_obj
-            args_w = [w_T]
-        if not isinstance(w_func, W_Func) or w_func.color != "blue":
-            err = SPyError(
-                "W_TypeError",
-                "`__class_unroll__` must be a blue classmethod or staticmethod",
-            )
-            if isinstance(w_func, W_Func):
-                err.add("error", "this method is red", w_func.def_loc)
-            raise err
-        w_res = vm.fast_call(w_func, args_w)
-        if not isinstance(w_res, W_UnrollIterator):
-            got = vm.dynamic_type(w_res).fqn.human_name(vm)
-            err = SPyError(
-                "W_TypeError", "`__class_unroll__` must return an `unroll_iterator`"
-            )
-            err.add("error", f"got `{got}`", loc)
-            raise err
-        return W_OpSpec.const(w_res)
-
-    # else we try a normal iteration on the blue val
-    if wam_iterable.color != "blue":
-        err = SPyError("W_TypeError", "unroll() requires a blue iterable")
-        err.add("error", "this is red", loc)
-        raise err
-
-    w_it = W_UnrollIterator.w_from_items(
-        vm, wam_iterable.w_static_T, wam_iterable.w_val
-    )
     return W_OpSpec.const(w_it)
 
 
