@@ -57,6 +57,7 @@ _TARGET_CFLAGS: dict[str, list[str]] = {
     "native-static": [
         "-DSPY_TARGET_NATIVE",
         "--target=native-native-musl",
+        "-mcpu=baseline",
     ],
 }
 
@@ -72,6 +73,7 @@ _TARGET_LDFLAGS: dict[str, list[str]] = {
     "native": [],
     "native-static": [
         "--target=native-native-musl",
+        "-mcpu=baseline",
         "-static",
     ],
 }
