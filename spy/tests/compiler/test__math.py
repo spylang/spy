@@ -1,5 +1,6 @@
 import math
 
+from spy.errors import SPyError
 from spy.tests.support import CompilerTest
 
 
@@ -13,6 +14,9 @@ class TestMath(CompilerTest):
         """)
         assert mod.foo(64.0) == 8
         assert mod.foo(2.0) == math.sqrt(2)
+
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(-1.0)
 
     def test_constants(self):
         mod = self.compile("""
@@ -41,6 +45,11 @@ class TestMath(CompilerTest):
         assert mod.foo(0.0) == 1.0
         assert mod.foo(math.pi) == -1.0
 
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(float("inf"))
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(float("-inf"))
+
     def test_sin(self):
         mod = self.compile("""
         from _math import sin
@@ -50,6 +59,9 @@ class TestMath(CompilerTest):
         """)
         assert mod.foo(0.0) == 0.0
         assert abs(mod.foo(math.pi / 2) - 1.0) < 1e-10
+
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(float("inf"))
 
     def test_tan(self):
         mod = self.compile("""
@@ -61,6 +73,9 @@ class TestMath(CompilerTest):
         assert mod.foo(0.0) == 0.0
         assert abs(mod.foo(math.pi / 4) - 1.0) < 1e-10
 
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(float("-inf"))
+
     def test_log(self):
         mod = self.compile("""
         from _math import log
@@ -70,6 +85,11 @@ class TestMath(CompilerTest):
         """)
         assert mod.foo(1.0) == 0.0
         assert mod.foo(math.e) == 1.0
+
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(0.0)
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(-1.0)
 
     def test_log10(self):
         mod = self.compile("""
@@ -81,6 +101,11 @@ class TestMath(CompilerTest):
         assert mod.foo(1.0) == 0.0
         assert mod.foo(10.0) == 1.0
 
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(0.0)
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(-1.0)
+
     def test_exp(self):
         mod = self.compile("""
         from _math import exp
@@ -90,6 +115,9 @@ class TestMath(CompilerTest):
         """)
         assert mod.foo(0.0) == 1.0
         assert mod.foo(1.0) == math.e
+
+        with SPyError.raises("W_OverflowError", match="math range error"):
+            mod.foo(1000.0)
 
     def test_acos(self):
         mod = self.compile("""
@@ -101,6 +129,11 @@ class TestMath(CompilerTest):
         assert mod.foo(1.0) == 0.0
         assert abs(mod.foo(0.0) - math.pi / 2) < 1e-10
 
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(2.0)
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(-2.0)
+
     def test_asin(self):
         mod = self.compile("""
         from _math import asin
@@ -110,6 +143,11 @@ class TestMath(CompilerTest):
         """)
         assert mod.foo(0.0) == 0.0
         assert abs(mod.foo(1.0) - math.pi / 2) < 1e-10
+
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(2.0)
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(-2.0)
 
     def test_atan(self):
         mod = self.compile("""
@@ -163,6 +201,11 @@ class TestMath(CompilerTest):
         assert mod.foo(2.0, 3.0) == 8.0
         assert mod.foo(10.0, 2.0) == 100.0
         assert mod.foo(4.0, 0.5) == 2.0
+
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(-2.0, 0.5)
+        with SPyError.raises("W_ValueError", match="math domain error"):
+            mod.foo(0.0, -1.0)
 
     def test_fabs(self):
         mod = self.compile("""
