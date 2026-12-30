@@ -15,6 +15,7 @@ from spy.analyze.importing import ImportAnalyzer
 from spy.backend.c.cbackend import CBackend
 from spy.build.build_info import BuildTarget
 from spy.build.config import BuildConfig, GCOption, OutputKind
+from spy.build.flags import check_cpu
 from spy.cli._runners import init_vm, nullcontext, timer
 from spy.cli.commands.shared_args import (
     Filename_Required_Args,
@@ -109,6 +110,16 @@ class _build_mixin:
         ),
     ] = False
 
+    cpu: Annotated[
+        Optional[str],
+        Option(
+            "--cpu",
+            help="Target CPU of the generated code, e.g. --cpu=native or "
+            "--cpu=x86-64-v3 (requires --target native). The names are those "
+            "of the C compiler. Default: the default of the C compiler.",
+        ),
+    ] = None
+
 
 @dataclass
 class Build_Args(
@@ -148,6 +159,19 @@ async def build(args: Build_Args) -> None:
     if args.static and sys.platform == "darwin":
         raise click.UsageError("--static is not supported on macOS")
 
+    if args.cpu is not None and args.target != "native":
+        raise click.UsageError(
+            f"--cpu can only be used with --target native, got --target={args.target}"
+        )
+
+    if args.cpu is not None:
+        # fail early (before generating any C and building libspy) and with a
+        # clear message: gcc/clang and zig (--static) don't accept the same names
+        try:
+            check_cpu("native-static" if args.static else "native", args.cpu)
+        except ValueError as e:
+            raise click.UsageError(str(e))
+
     config = BuildConfig(
         target=args.target,
         kind=args.output_kind,
@@ -155,6 +179,7 @@ async def build(args: Build_Args) -> None:
         warning_as_error=args.warning_as_error,
         gc=gc,
         static=args.static,
+        cpu=args.cpu,
     )
 
     cwd = py.path.local(".")
