@@ -23,6 +23,21 @@ class TestLibSpyBuilder:
         assert builddir.join("libspy.a").check()
         assert builddir.join("libspy.wasm").check()
 
+    def test_build_for_wheel(self, tmpdir):
+        dest = tmpdir.join("wheel")
+        builder.build_for_wheel(dest)
+        builddir = dest.join("wasi", "debug-testlib")
+        names = sorted(p.basename for p in builddir.listdir() if p.check(file=True))
+        assert names == ["libspy.a", "libspy.wasm"]
+        assert not self.build_root.check()
+
+    def test_build_ninja_does_not_depend_on_the_interpreter(self, monkeypatch):
+        # else everything would be recompiled at each `uv sync`
+        monkeypatch.setattr(sys, "executable", "/some/tmp/venv/bin/python")
+        s = builder.gen_build_ninja("wasi", "debug", "testlib", "BUILD")
+        assert "cc = python -m ziglang cc" in s
+        assert "/some/tmp/venv" not in s
+
     def test_emscripten_build_ninja(self):
         s = builder.gen_build_ninja("emscripten", "release", "exe", "BUILD")
         lines = s.splitlines()

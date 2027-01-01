@@ -19,6 +19,8 @@ jobs:
         #     prerelease: true
     env:
       UV_PYTHON_PRERELEASE: ${{ matrix.prerelease && 'allow' || '' }}
+      # we only build the variant that we need
+      SPY_SKIP_LIBSPY_BUILD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v10.4.2

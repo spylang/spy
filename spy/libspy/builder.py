@@ -19,18 +19,25 @@ targets and compilers:
 """
 
 import argparse
-import shlex
+import os
 import shutil
 import subprocess
 import sys
+from importlib.metadata import version
 from typing import Optional, get_args
 
 import py.path
 
 import spy
 from spy.build.build_info import BuildType, OutputKind
-from spy.build.flags import get_ar, get_cc, get_cflags, get_libdir
-from spy.build.ninja import fmt_flags
+from spy.build.flags import (
+    fmt_flags,
+    get_ar,
+    get_build_dirname,
+    get_cc,
+    get_cflags,
+    get_libdir,
+)
 
 LIBSPY = spy.ROOT.join("libspy")
 BUILD = LIBSPY.join("build")
@@ -73,15 +80,21 @@ VARIANTS: list[tuple[str, BuildType, OutputKind]] = [
     ("emscripten", "debug", "testlib"),
 ]
 
+# the only variant shipped in wheels: it is the one used by the interpreter
+WHEEL_VARIANT: tuple[str, BuildType, OutputKind] = ("wasi", "debug", "testlib")
 
-def _tool(command: str) -> str:
+
+def _ninja_env() -> dict[str, str]:
     """
-    Make sure that "python -m ziglang ..." uses the current interpreter, even
-    if the venv is not activated.
+    Environment in which to run ninja, such that "python -m ziglang ..." uses
+    the current interpreter even if the venv is not activated.
+
+    We don't write sys.executable in build.ninja: the build hook runs in a
+    temporary venv whose path changes at each `uv sync`, and ninja rebuilds
+    everything when a command line changes.
     """
-    if command.startswith("python "):
-        return shlex.quote(sys.executable) + command.removeprefix("python")
-    return command
+    bindir = os.path.dirname(sys.executable)
+    return os.environ | {"PATH": bindir + os.pathsep + os.environ.get("PATH", "")}
 
 
 def gen_build_ninja(
@@ -93,14 +106,17 @@ def gen_build_ninja(
     """
     cflags = get_cflags(target, build_type, kind)
     cflags += ["-I", str(LIBSPY.join("vendored", "ryu"))] + RYU_CFLAGS
+    cc = get_cc(target)
+    # a shell comment, so that upgrading ziglang triggers a rebuild
+    stamp = f" # ziglang {version('ziglang')}" if "ziglang" in cc else ""
     lines = [
         f"builddir = {builddir}",  # where ninja puts .ninja_log and .ninja_deps
-        f"cc = {_tool(get_cc(target))}",
-        f"ar = {_tool(get_ar(target))}",
+        f"cc = {cc}",
+        f"ar = {get_ar(target)}",
         f"cflags = {fmt_flags(cflags)}",
         "",
         "rule cc",
-        "  command = $cc $cflags -MMD -MF $out.d -c $in -o $out",
+        f"  command = $cc $cflags -MMD -MF $out.d -c $in -o $out{stamp}",
         "  description = CC $out",
         "  depfile = $out.d",
         "  deps = gcc",
@@ -166,6 +182,8 @@ def skip_reason(target: str) -> Optional[str]:
     """
     Return why the target cannot be built on this machine, or None if it can
     """
+    if target == "native" and shutil.which("cc") is None:
+        return "cc not found in PATH"
     if target == "native-static" and sys.platform == "darwin":
         return "not supported on macOS"
     if target == "emscripten" and shutil.which("emcc") is None:
@@ -173,18 +191,52 @@ def skip_reason(target: str) -> Optional[str]:
     return None
 
 
-def build_libspy(target: str, build_type: BuildType, kind: OutputKind) -> None:
+def build_libspy(
+    target: str,
+    build_type: BuildType,
+    kind: OutputKind,
+    builddir: Optional[py.path.local] = None,
+) -> None:
     """
-    Build (or rebuild what is out of date in) one variant of libspy
+    Build (or rebuild what is out of date in) one variant of libspy. The default
+    builddir is the one where spy looks for it.
     """
-    builddir = py.path.local(get_libdir(target, build_type, kind))
+    if builddir is None:
+        builddir = py.path.local(get_libdir(target, build_type, kind))
     builddir.ensure(dir=True)
     relative = builddir.relto(LIBSPY) or str(builddir)
     ninja_file = builddir.join("build.ninja")
     ninja_file.write(gen_build_ninja(target, build_type, kind, relative))
     # `ninja` is not necessarily on PATH: run the one of the current interpreter
     cmd = [sys.executable, "-m", "ninja", "-C", str(LIBSPY), "-f", str(ninja_file)]
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True, env=_ninja_env())
+
+
+def build_variants(variants: list[tuple[str, BuildType, OutputKind]]) -> None:
+    """
+    Build the given variants, skipping the ones which cannot be built here
+    """
+    for target, build_type, kind in variants:
+        name = f"{target} {build_type} {kind}"
+        reason = skip_reason(target)
+        if reason is not None:
+            print(f"Skipping libspy {name}: {reason}")
+            continue
+        print(f"Building libspy {name}", flush=True)
+        build_libspy(target, build_type, kind)
+
+
+def build_for_wheel(dest: py.path.local) -> None:
+    """
+    Build WHEEL_VARIANT into <dest>/<target>/<build type>[-testlib], keeping
+    only the files which are needed at run time.
+    """
+    target, build_type, kind = WHEEL_VARIANT
+    builddir = dest.join(target, get_build_dirname(build_type, kind))
+    build_libspy(target, build_type, kind, builddir)
+    for p in builddir.listdir():
+        if p.basename not in ("libspy.a", "libspy.wasm"):
+            p.remove()
 
 
 def clean() -> None:
@@ -218,14 +270,7 @@ def main(argv: Optional[list[str]] = None) -> None:
     if not variants:
         parser.error("no such variant of libspy")
 
-    for target, build_type, kind in variants:
-        name = f"{target} {build_type} {kind}"
-        reason = skip_reason(target)
-        if reason is not None:
-            print(f"Skipping libspy {name}: {reason}")
-            continue
-        print(f"Building libspy {name}", flush=True)
-        build_libspy(target, build_type, kind)
+    build_variants(variants)
 
 
 if __name__ == "__main__":

@@ -69,10 +69,13 @@ repo, and without a virtual environment activated beforehand.
 **Prerequisite:** bdw-gc (`libgc-dev` on Debian/Ubuntu).
 
 ```sh
-uv sync
+uv sync  # this also builds the `libspy` runtime library
 . .venv/bin/activate
-python -m spy.libspy.builder
 ```
+
+Use `make -C spy/libspy` to rebuild `libspy` after modifying its sources. To
+skip the build of `libspy`, use `SPY_SKIP_LIBSPY_BUILD=1 uv sync`. Note that
+`uv run` also syncs, so the variable applies to it too.
 
 ### pip
 
@@ -81,9 +84,7 @@ python -m spy.libspy.builder
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-pip install -e . --group dev
-# build the `libspy` runtime library
-python -m spy.libspy.builder
+pip install -e . --group dev  # this also builds the `libspy` runtime library
 ```
 
 ### Pixi
@@ -256,7 +257,7 @@ ways:
   - `spy/libspy/src` is a small runtime library written in C, which must be
     statically linked to any spy executable
 
-  - `python -m spy.libspy.builder` creates a `libspy.a` for each supported target, which
+  - `make -C spy/libspy` creates a `libspy.a` for each supported target, which
     currently are `native`, `emscripten` and `wasi`. For `emscripten` and `wasi`
     it also creates a second `libspy.a` used by llwasm which expects the
     WebAssembly host to provide debug helpers as WASM imports. The normal
