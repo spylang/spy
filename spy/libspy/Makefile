@@ -10,7 +10,7 @@
 #
 EMCC_AVAILABLE := $(shell which emcc 2>/dev/null)
 
-SRCS = src/str.c src/bytes.c src/builtins.c src/debug.c src/unsafe.c src/operator.c src/posix.c \
+SRCS = src/str.c src/bytes.c src/builtins.c src/debug.c src/unsafe.c src/operator.c src/math.c src/posix.c \
        vendored/ryu/ryu/f2s.c vendored/ryu/ryu/d2s.c
 
 # RYU_FLOAT_FULL_TABLE makes f2s use its dedicated binary32 powers-of-five

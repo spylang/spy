@@ -12,6 +12,8 @@ EXPECTED_OUTPUT_DIR = EXAMPLES_DIR / "expected_output"
 
 _spy_files = sorted(EXAMPLES_DIR.glob("[0-9]*/**/*.spy"))
 
+EXTRA_OPTIONS = {"4_advanced/bench_simd.spy": ["8", "1"]}
+
 
 def expected_returncode(path: Path) -> int:
     if path.name == "exit_code.spy":
@@ -47,12 +49,13 @@ def _normalize_output(output: str) -> str:
 
 
 def _run(spy_file: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["spy", str(spy_file)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    command = ["spy", str(spy_file)]
+
+    key = str(spy_file.relative_to(EXAMPLES_DIR))
+    if key in EXTRA_OPTIONS:
+        command.extend(EXTRA_OPTIONS[key])
+
+    return subprocess.run(command, capture_output=True, text=True, check=False)
 
 
 def test_all_examples_have_expected_output(request) -> None:

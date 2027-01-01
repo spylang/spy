@@ -96,6 +96,7 @@
 #include "spy/operator.h"
 #include "spy/posix.h"
 #include "spy/rawbuffer.h"
+#include "spy/simd.h"
 #include "spy/str.h"
 #include "spy/time.h"
 #include "spy/unsafe.h"

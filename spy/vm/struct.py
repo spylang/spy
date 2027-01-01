@@ -199,7 +199,13 @@ class W_StructType(W_Type):
             loc = w_field.loc
             a = ast.GetAttr(loc, ast.Name(loc, "a"), ast.StrLiteral(loc, w_field.name))
             b = ast.GetAttr(loc, ast.Name(loc, "b"), ast.StrLiteral(loc, w_field.name))
-            return ast.CmpOp(Loc.here(), "==", a, b)
+            cmp = ast.CmpOp(Loc.here(), "==", a, b)
+            from spy.vm.modules._simd import W_SimdType
+
+            if isinstance(w_field.w_T, W_SimdType):
+                # `==` on SIMD vectors gives a mask
+                return ast.CallMethod(loc, cmp, ast.StrLiteral(loc, "all"), [])
+            return cmp
 
         if not fields_w:
             result: ast.Expr = ast.Literal(func_loc, True)

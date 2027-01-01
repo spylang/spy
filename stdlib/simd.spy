@@ -1,4 +1,10 @@
-from _simd import SIMD
+# fmt: off
+from _simd import (
+    SIMD, min, max, abs, sqrt, floor, ceil, trunc, round, fma, ldexp,
+    sin, cos, tan, asin, acos, atan, log, log10,
+)
+# fmt: on
+
 from operator import OpSpec
 from unsafe import ptr_to_addr, sizeof
 
@@ -83,3 +89,170 @@ def from_tuple(T, N, TUP):
         return v
 
     return impl
+
+
+@blue.metafunc
+def clamp(m_x, m_lo, m_hi):
+    """
+    clamp(x, lo, hi) -> min(max(x, lo), hi), elementwise.
+
+    NaN lanes of `x` give `lo`; if `lo > hi` the result is `hi` (no check).
+    """
+    T = m_x.static_type
+
+    def impl(x: T, lo: T, hi: T) -> T:
+        return min(max(x, lo), hi)
+
+    return OpSpec(impl)
+
+
+@blue
+def _frexp_params(F):
+    """
+    (int dtype with the same width, explicit mantissa bits, all-ones exponent
+    field, exponent bias, 2**mantissa bits) for the float dtype `F`.
+    """
+    if F == f32:
+        return i32, 23, 0xFF, 127, 8388608.0
+    if F == f64:
+        return i64, 52, 0x7FF, 1023, 4503599627370496.0
+    raise StaticError("frexp expects a SIMD vector of floats")
+
+
+@blue.metafunc
+def frexp(m_x):
+    """
+    frexp(x) -> (m, e), elementwise, with x == m * 2**e and 0.5 <= |m| < 1.
+
+    `x` is a vector of floats; `e` has the same lane width as the floats (i32
+    for f32, i64 for f64), like the exponent of `ldexp`. Zero keeps its sign
+    and gives e == 0; inf and NaN are returned unchanged with e == 0 (as in
+    glibc); subnormals are handled.
+
+    The exponent field is read from the bits of `x` (`reinterpret_as`), and
+    the mantissa is obtained by scaling `x` with `ldexp`.
+    """
+    X = m_x.static_type
+    F = X.dtype
+    N = X.length
+    P = _frexp_params(F)
+    I = P[0]
+    MBITS = P[1]
+    EMASK = P[2]
+    BIAS = P[3]
+    SCALE = P[4]
+    XI = SIMD[I, N]
+    XF = SIMD[F, N]
+
+    def impl(x: XF) -> tuple[XF, XI]:
+        zero = XI.zeros()
+
+        # subnormal (and zero) lanes have a null exponent field: scale them
+        # to make them normal, and compensate in the exponent
+        sub = (x.reinterpret_as(I) >> XI.splat(MBITS)) & XI.splat(EMASK) == zero
+        xs = sub.select(x * XF.splat(SCALE), x)
+
+        e_biased = (xs.reinterpret_as(I) >> XI.splat(MBITS)) & XI.splat(EMASK)
+        e = e_biased - XI.splat(BIAS - 1)  # the unbiased exponent + 1
+        m = ldexp(xs, zero - e)
+        e = e - (sub & XI.splat(MBITS))  # sub is -1 or 0 per lane: undo scaling
+
+        # zero, inf and NaN: nothing to extract
+        special = (xs == XF.zeros()) | (e_biased == XI.splat(EMASK))
+        return special.select(x, m), special.select(zero, e)
+
+    return OpSpec(impl)
+
+
+@blue
+def _exp_params(F):
+    """
+    Constants of `exp` for the float dtype `F`: (int dtype with the same width,
+    explicit mantissa bits, exponent bias, 1.5 * 2**mantissa bits, log2(e),
+    high and low parts of ln(2), lower and upper clamp of the argument,
+    Taylor coefficients 1/n! for n = N, ..., 0, from the highest degree).
+    """
+    if F == f32:
+        return (
+            i32, 23, 127, 12582912.0, 1.4426950408889634,
+            0.693359375, -2.12194440e-4, -105.0, 89.0,
+            (1.0 / 5040.0, 1.0 / 720.0, 1.0 / 120.0, 1.0 / 24.0, 1.0 / 6.0, 1.0 / 2.0, 1.0, 1.0),
+        )  # fmt: skip
+    if F == f64:
+        return (
+            i64, 52, 1023, 6755399441055744.0, 1.4426950408889634,
+            6.93147180369123816490e-01, 1.90821492927058770002e-10, -746.0, 710.0,
+            (
+                1.0 / 6227020800.0, 1.0 / 479001600.0, 1.0 / 39916800.0, 1.0 / 3628800.0,
+                1.0 / 362880.0, 1.0 / 40320.0, 1.0 / 5040.0, 1.0 / 720.0, 1.0 / 120.0, 1.0 / 24.0,
+                1.0 / 6.0, 1.0 / 2.0, 1.0, 1.0,
+            ),
+        )  # fmt: skip
+    raise StaticError("exp expects a SIMD vector of floats")
+
+
+@blue.metafunc
+def exp(m_x):
+    """
+    exp(x), elementwise, for a vector of floats (f32 or f64).
+
+    Written in SPy with `fma`, `reinterpret_as` and shifts, so that it is
+    vectorized by the C compiler (the lanewise `_simd.exp` calls libm on every
+    lane).
+
+    Method: x = k * ln(2) + r with k an integer and |r| <= ln(2) / 2, then
+    exp(x) = 2**k * exp(r), exp(r) being a Taylor polynomial evaluated with
+    Horner's scheme and `fma`. The error is about 1 ulp. NaN gives NaN,
+    +inf gives +inf and -inf gives 0; overflow gives inf and underflow gives 0
+    (no exception).
+
+    The integer `k` is obtained without any float -> int conversion: adding
+    1.5 * 2**mantissa_bits to `y = x * log2(e)` rounds it to an integer (to
+    nearest) that ends up in the low bits of the float. 2**k is then built
+    in two halves (`k // 2` and the rest) as `2**k` alone can overflow.
+    """
+    X = m_x.static_type
+    F = X.dtype
+    N = X.length
+    P = _exp_params(F)
+    I = P[0]
+    MBITS = P[1]
+    BIAS = P[2]
+    MAGIC = P[3]
+    LOG2E = P[4]
+    LN2_HI = P[5]
+    LN2_LO = P[6]
+    LO = P[7]
+    HI = P[8]
+    COEFFS = P[9]
+    XI = SIMD[I, N]
+    XF = SIMD[F, N]
+
+    def impl(x: XF) -> XF:
+        xc = min(max(x, XF.splat(LO)), XF.splat(HI))
+
+        magic = XF.splat(MAGIC)
+        t = fma(xc, XF.splat(LOG2E), magic)
+        k = t - magic
+        # integer k: the low bits of t, minus those of the magic number
+        ki = t.reinterpret_as(I) - magic.reinterpret_as(I)
+
+        r = fma(k * XF.splat(-1.0), XF.splat(LN2_HI), xc)
+        r = fma(k * XF.splat(-1.0), XF.splat(LN2_LO), r)
+
+        # Horner's scheme: 1 + r * (1 + r * (1/2 + r * (1/6 + ...)))
+        p = XF.zeros()
+        for c in unroll(COEFFS):
+            p = fma(p, r, XF.splat(c))
+
+        # 2**k = 2**k1 * 2**k2
+        k1 = ki >> XI.splat(1)
+        k2 = ki - k1
+        bias = XI.splat(BIAS)
+        s1 = ((k1 + bias) << XI.splat(MBITS)).reinterpret_as(F)
+        s2 = ((k2 + bias) << XI.splat(MBITS)).reinterpret_as(F)
+        res = p * s1 * s2
+
+        return (x != x).select(x, res)  # NaN
+
+    return OpSpec(impl)
