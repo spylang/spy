@@ -53,7 +53,7 @@ but `uv` is preferred as it's the one tested in CI. Here are a couple of options
     python -m venv .venv
     source ./.venv/bin/activate # or similar for your flavor of shell
     python -m pip install pip --update
-    python -m pip install . --group docs
+    SPY_SKIP_LIBSPY_BUILD=1 python -m pip install -e . --group docs
     ```
 
 Build a copy of the docs locally, and start a live server to view the current state of the docs:

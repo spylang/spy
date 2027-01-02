@@ -47,15 +47,14 @@ git clone https://github.com/spylang/spy
 cd spy
 uv sync
 . .venv/bin/activate
-make -C spy/libspy
 ```
 
-`make -C spy/libspy` builds `libspy`, the small C runtime library that every
-SPy program is linked against.
+`uv sync` installs the Python dependencies and builds `libspy`, the small C
+runtime library that every SPy program is linked against. Run it again after
+each update of the code (e.g. `git pull`).
 
-/// note
-The `make -C spy/libspy` step will soon not be needed anymore.
-///
+SPy can only be installed this way, from a Git checkout and in editable mode:
+building a wheel fails.
 
 ## Check the installation
 

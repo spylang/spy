@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import shlex
 import sys
 from os import getenv
 from typing import Optional
@@ -23,7 +24,7 @@ _INCLUDE = _LIBSPY.join("include")
 _BUILD = _LIBSPY.join("build")
 
 
-# Base CFLAGS shared by all targets (mirrors spy/libspy/Makefile)
+# Base CFLAGS shared by all targets (also used by spy.libspy.builder)
 _BASE_CFLAGS: list[str] = [
     "-fvisibility=hidden",
     "-fPIC",
@@ -117,6 +118,28 @@ _TARGET_AR: dict[str, str] = {
     "native": "ar",
     "native-static": "python -m ziglang ar",
 }
+
+
+def fmt_flags(flags: list[str]) -> str:
+    """
+    Format a list of CFLAGS/LDFLAGS into ninja-compatible format:
+
+      - space-separated string of its items
+      - individual items are escaped for ninja syntax
+      - individual items are escaped ALSO for shell syntax.
+
+    E.g.:
+        >>> fmt_flags(["a", "b", "c"])
+        "a b c"
+
+        >>> fmt_flags(["spy_foo$bar"])
+        "'spy_foo$$bar'"
+    """
+
+    def escape(s: str) -> str:
+        return shlex.quote(s.replace("$", "$$"))
+
+    return " ".join([escape(item) for item in flags])
 
 
 def _check_target(target: str) -> None:

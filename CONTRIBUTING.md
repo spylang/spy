@@ -21,11 +21,10 @@ Thanks for helping improve SPy! Follow these quick steps:
   uv sync
   ```
 
-- Activate a virtualenv and build runtime
+- Activate a virtualenv
 
   ```bash
   source .venv/bin/activate
-  make -C spy/libspy
   ```
 
 - Run the test suite to be sure that everything is working fine

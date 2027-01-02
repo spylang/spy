@@ -30,6 +30,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    env:
+      # libspy is not needed to build the docs
+      SPY_SKIP_LIBSPY_BUILD: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4

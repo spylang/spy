@@ -72,7 +72,7 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install venv
+      - name: Install venv and build libspy
         run: |
           uv sync --locked --python 3.14
 
@@ -83,11 +83,6 @@ jobs:
       - name: Format check
         run: |
           uv run ruff format --check .
-
-      - name: Build libspy
-        run: |
-          cd spy/libspy
-          uv run make
 
       - name: Run tests
         run: |
@@ -149,10 +144,6 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Install venv
-        run: |
-          uv sync --locked --python 3.14
-
       - name: Install EMCC
         run: |
           git clone https://github.com/emscripten-core/emsdk.git
@@ -163,6 +154,11 @@ jobs:
           echo "$PWD/upstream/emscripten" >> $GITHUB_PATH
           echo "EMSDK=$PWD" >> $GITHUB_ENV
 
+      # after EMCC, so that libspy is also built for emscripten
+      - name: Install venv and build libspy
+        run: |
+          uv sync --locked --python 3.14
+
       - name: Create pyodide venv
         # needed by test_cli::test_execute_pyodide, which otherwise is silently
         # skipped. The `pyodide` command comes from pyodide-build, see
@@ -170,13 +166,7 @@ jobs:
         run: |
           source .venv/bin/activate
           pyodide venv .venv-pyodide
-          .venv-pyodide/bin/pip install . --group dev
-
-
-      - name: Build libspy
-        run: |
-          cd spy/libspy
-          uv run make
+          .venv-pyodide/bin/pip install -e . --group dev
 
       - name: Run tests
         run: |

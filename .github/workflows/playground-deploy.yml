@@ -22,6 +22,9 @@ jobs:
     if: github.repository == 'spylang/spy' && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main')
     env:
       SPY_WERROR: true
+      # we only build the variant that we need. This also allows to build the
+      # wheel, which does not contain libspy: libspy.mjs is served separately
+      SPY_SKIP_LIBSPY_BUILD: "1"
 
     steps:
       - name: Checkout repository
@@ -34,14 +37,14 @@ jobs:
 
       - name: Install venv
         run: |
-          # we need to have spy installed BEFORE the "build libspy" pass because the Makefile calls `python -m spy.build.flags`
+          # we need to have spy installed BEFORE the "build libspy" pass
           uv sync --no-dev --locked
 
       - name: Setup Emscripten
         uses: mymindstorm/setup-emsdk@v14
 
       - name: Build libspy
-        run: uv run make -C spy/libspy TARGET=emscripten BUILD_TYPE=debug
+        run: uv run python -m spy.libspy.builder --target=emscripten --build-type=debug --output-kind=exe
 
       - name: Build Python wheel
         run: |

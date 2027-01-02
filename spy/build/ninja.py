@@ -1,34 +1,12 @@
 import os
-import shlex
 from typing import Optional
 
 import py.path
 
 from spy.build.config import BuildConfig, CompilerConfig
+from spy.build.flags import fmt_flags
 from spy.textbuilder import TextBuilder
 from spy.util import robust_run
-
-
-def fmt_flags(flags: list[str]) -> str:
-    """
-    Format a list of CFLAGS/LDFLAGS into ninja-compatible format:
-
-      - space-separated string of its items
-      - individual items are escaped for ninja syntax
-      - individual items are escaped ALSO for shell syntax.
-
-    E.g.:
-        >>> fmt_flags(["a", "b", "c"])
-        "a b c"
-
-        >>> fmt_flags(["spy_foo$bar"])
-        "'spy_foo$$bar'"
-    """
-
-    def escape(s: str) -> str:
-        return shlex.quote(s.replace("$", "$$"))
-
-    return " ".join([escape(item) for item in flags])
 
 
 class NinjaWriter:

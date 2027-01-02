@@ -25,10 +25,10 @@ WHEEL_NAME := spylang-$(VERSION)-py3-none-any.whl
 # This mirrors the steps from .github/workflows/playground.yml
 local:
 	@echo "Building libspy for emscripten..."
-	$(MAKE) -C $(LIBSPY_DIR) TARGET=emscripten BUILD_TYPE=debug
+	$(PYTHON) -m spy.libspy.builder --target=emscripten --build-type=debug --output-kind=exe
 
 	@echo "Building Python wheel..."
-	$(PYTHON) -m build --wheel --outdir $(DIST_DIR) $(ROOT_DIR)
+	SPY_SKIP_LIBSPY_BUILD=1 $(PYTHON) -m build --wheel --outdir $(DIST_DIR) $(ROOT_DIR)
 
 	@echo "Updating main.py with wheel filename..."
 	sed -i.bak "s|spylang-.*-py3-none-any\.whl|$(WHEEL_NAME)|g" main.py && rm -f main.py.bak

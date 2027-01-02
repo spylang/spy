@@ -19,6 +19,8 @@ jobs:
         #     prerelease: true
     env:
       UV_PYTHON_PRERELEASE: ${{ matrix.prerelease && 'allow' || '' }}
+      # we only build the variant that we need
+      SPY_SKIP_LIBSPY_BUILD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v10.4.2
@@ -26,7 +28,7 @@ jobs:
           enable-cache: true
       - run: uv python install ${{ matrix.python-version }}
       - run: uv sync --locked --python ${{ matrix.python-version }}
-      - run: uv run make -C spy/libspy TARGET=wasi BUILD_TYPE=debug OUTPUT_KIND=testlib
+      - run: uv run python -m spy.libspy.builder --target=wasi --build-type=debug --output-kind=testlib
       - run: >
           uv run pytest
           spy/tests/compiler/test_basic.py -m interp
