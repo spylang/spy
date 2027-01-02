@@ -47,6 +47,7 @@ jobs:
           pixi-version: v0.69.0
           cache: true
 
+      # explicit: with a cached pixi env, installing spylang may not run again
       - name: Build libspy
         run: |
           pixi run make-libspy

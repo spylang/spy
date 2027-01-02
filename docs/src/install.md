@@ -49,8 +49,12 @@ uv sync
 . .venv/bin/activate
 ```
 
-`uv sync` builds `libspy`, the small C runtime library that every SPy program is
-linked against, and `make -C spy/libspy` rebuilds it.
+`uv sync` installs the Python dependencies and builds `libspy`, the small C
+runtime library that every SPy program is linked against. Run it again after
+each update of the code (e.g. `git pull`).
+
+SPy can only be installed this way, from a Git checkout and in editable mode:
+building a wheel fails.
 
 ## Check the installation
 

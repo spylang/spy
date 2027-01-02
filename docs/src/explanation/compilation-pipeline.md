@@ -84,8 +84,8 @@ So `libspy` is used in two very different ways:
 
   - `spy/libspy/src`: a small C runtime library that must be statically linked
     into any SPy executable.
-  - `make -C spy/libspy` builds a `libspy.a` for each supported target
-    (`native`, `emscripten` and `wasi`). For `emscripten` and `wasi` it also
+  - `uv sync` builds (with `spy/libspy/builder.py`) a `libspy.a` for each
+    supported target (`native`, `emscripten` and `wasi`). For `emscripten` and `wasi` it also
     builds a second `libspy.a`, used by `llwasm`, which expects the WebAssembly
     host to provide debug helpers as WASM imports. The normal `libspy.a`
     implements them in `debug.c`.

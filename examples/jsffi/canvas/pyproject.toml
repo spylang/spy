@@ -9,6 +9,10 @@ dependencies = [
     "spylang",
 ]
 
+[tool.uv]
+# rebuild libspy at each `uv sync`
+reinstall-package = ["spylang"]
+
 [tool.uv.sources]
 spylang = { path = "../../..", editable = true }
 

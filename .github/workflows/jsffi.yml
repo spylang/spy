@@ -46,12 +46,9 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.4.2
 
-      - name: Install canvas demo dependencies
+      - name: Install canvas demo dependencies and build libspy
         run: |
           uv sync
-
-      - name: Build libspy
-        run: uv run python -m spy.libspy.builder
 
       - name: Run jsffi tests
         run: uv run pytest ../../../spy/tests/compiler/test_jsffi.py -v

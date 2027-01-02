@@ -73,9 +73,11 @@ uv sync  # this also builds the `libspy` runtime library
 . .venv/bin/activate
 ```
 
-Use `make -C spy/libspy` to rebuild `libspy` after modifying its sources. To
-skip the build of `libspy`, use `SPY_SKIP_LIBSPY_BUILD=1 uv sync`. Note that
-`uv run` also syncs, so the variable applies to it too.
+`uv sync` is the only command needed to get a working state, both after cloning
+and after updating the code. To update only the venv or only `libspy`, see
+[Keeping your checkout up to date](docs/src/contributing/index.md#keeping-your-checkout-up-to-date).
+
+Only editable installs are supported: building a wheel of SPy fails.
 
 ### pip
 
@@ -257,7 +259,8 @@ ways:
   - `spy/libspy/src` is a small runtime library written in C, which must be
     statically linked to any spy executable
 
-  - `make -C spy/libspy` creates a `libspy.a` for each supported target, which
+  - `uv sync` builds (with `spy/libspy/builder.py`) a `libspy.a` for each
+    supported target, which
     currently are `native`, `emscripten` and `wasi`. For `emscripten` and `wasi`
     it also creates a second `libspy.a` used by llwasm which expects the
     WebAssembly host to provide debug helpers as WASM imports. The normal

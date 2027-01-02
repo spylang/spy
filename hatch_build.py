@@ -1,19 +1,16 @@
 """
-Build hook: compile libspy when the package is built.
+Build hook: compile libspy on editable installs (`uv sync`).
 
-  - editable install (`uv sync`): build all the variants in spy/libspy/build;
-  - wheel: add the variant used by the interpreter to the wheel.
+SPy can only be installed in editable mode, so building a wheel is an error.
 
-Set SPY_SKIP_LIBSPY_BUILD=1 to skip the build, e.g. in CI jobs which don't need
-libspy, or which build it explicitly with `make -C spy/libspy`.
+SPY_SKIP_LIBSPY_BUILD=1 installs without compiling libspy. It also allows to
+build a wheel which does not contain libspy: this is reserved for the
+playground, which serves libspy.mjs separately.
 """
 
 import os
-import shutil
 import sys
 import sysconfig
-import tempfile
-from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
@@ -21,8 +18,12 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 BUILD_DEPENDENCIES = {"ninja", "py", "ziglang"}
 
 
+def skip_requested() -> bool:
+    return os.environ.get("SPY_SKIP_LIBSPY_BUILD") in ("true", "1")
+
+
 def skip_build() -> bool:
-    if os.environ.get("SPY_SKIP_LIBSPY_BUILD") in ("true", "1"):
+    if skip_requested():
         return True
     # Pyodide cannot compile libspy, which is built from the host
     return sys.platform == "emscripten" or sysconfig.get_platform().startswith(
@@ -31,8 +32,6 @@ def skip_build() -> bool:
 
 
 class CustomBuildHook(BuildHookInterface):
-    _tmp: Path | None = None
-
     def dependencies(self) -> list[str]:
         # Not in `build-system.requires` because markers cannot express
         # "not targeting emscripten", see pyproject.toml.
@@ -45,21 +44,18 @@ class CustomBuildHook(BuildHookInterface):
         ]
 
     def initialize(self, version: str, build_data: dict) -> None:
-        if self.target_name != "wheel" or skip_build():
+        if self.target_name != "wheel":
+            return
+        if version != "editable" and not skip_requested():
+            raise RuntimeError(
+                "SPy cannot be packaged as a wheel yet, only editable installs "
+                "are supported: run `uv sync` (or `pip install -e .`) from a "
+                "git checkout."
+            )
+        if skip_build():
             return
         # the project is not installed in the build environment
         sys.path.insert(0, self.root)
-        import py.path
-
         from spy.libspy import builder
 
-        if version == "editable":
-            builder.build_variants(builder.VARIANTS)
-        else:
-            self._tmp = Path(tempfile.mkdtemp(prefix="spy-libspy-"))
-            builder.build_for_wheel(py.path.local(self._tmp))
-            build_data["force_include"][str(self._tmp)] = "spy/libspy/build"
-
-    def finalize(self, version: str, build_data: dict, artifact_path: str) -> None:
-        if self._tmp is not None:
-            shutil.rmtree(self._tmp, ignore_errors=True)
+        builder.build_variants(builder.VARIANTS)

@@ -1,6 +1,9 @@
 """
 Build libspy with ninja, in spy/libspy/build/<target>/<build-type>[-testlib].
 
+`uv sync` already does it (see hatch_build.py). Run this module to rebuild
+libspy without updating the venv, e.g. after modifying the C sources.
+
 Usage:
     python -m spy.libspy.builder                # build all the variants
     python -m spy.libspy.builder --target=wasi --build-type=debug
@@ -33,7 +36,6 @@ from spy.build.build_info import BuildType, OutputKind
 from spy.build.flags import (
     fmt_flags,
     get_ar,
-    get_build_dirname,
     get_cc,
     get_cflags,
     get_libdir,
@@ -79,9 +81,6 @@ VARIANTS: list[tuple[str, BuildType, OutputKind]] = [
     ("emscripten", "debug", "exe"),
     ("emscripten", "debug", "testlib"),
 ]
-
-# the only variant shipped in wheels: it is the one used by the interpreter
-WHEEL_VARIANT: tuple[str, BuildType, OutputKind] = ("wasi", "debug", "testlib")
 
 
 def _ninja_env() -> dict[str, str]:
@@ -195,14 +194,12 @@ def build_libspy(
     target: str,
     build_type: BuildType,
     kind: OutputKind,
-    builddir: Optional[py.path.local] = None,
 ) -> None:
     """
-    Build (or rebuild what is out of date in) one variant of libspy. The default
-    builddir is the one where spy looks for it.
+    Build (or rebuild what is out of date in) one variant of libspy, in the
+    directory where spy looks for it.
     """
-    if builddir is None:
-        builddir = py.path.local(get_libdir(target, build_type, kind))
+    builddir = py.path.local(get_libdir(target, build_type, kind))
     builddir.ensure(dir=True)
     relative = builddir.relto(LIBSPY) or str(builddir)
     ninja_file = builddir.join("build.ninja")
@@ -224,19 +221,6 @@ def build_variants(variants: list[tuple[str, BuildType, OutputKind]]) -> None:
             continue
         print(f"Building libspy {name}", flush=True)
         build_libspy(target, build_type, kind)
-
-
-def build_for_wheel(dest: py.path.local) -> None:
-    """
-    Build WHEEL_VARIANT into <dest>/<target>/<build type>[-testlib], keeping
-    only the files which are needed at run time.
-    """
-    target, build_type, kind = WHEEL_VARIANT
-    builddir = dest.join(target, get_build_dirname(build_type, kind))
-    build_libspy(target, build_type, kind, builddir)
-    for p in builddir.listdir():
-        if p.basename not in ("libspy.a", "libspy.wasm"):
-            p.remove()
 
 
 def clean() -> None:

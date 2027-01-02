@@ -159,7 +159,7 @@ LIBRARY_PATH = "$PIXI_PROJECT_ROOT/.pixi/envs/default/lib:$LIBRARY_PATH"
 DYLD_LIBRARY_PATH = "$PIXI_PROJECT_ROOT/.pixi/envs/default/lib:$DYLD_LIBRARY_PATH"
 
 [tool.pixi.tasks]
-make-libspy = "make -C spy/libspy"
+make-libspy = "python -m spy.libspy.builder"
 test = "pytest spy/tests -v"
 test-xdist = "pytest -n auto -m 'not mypy'"
 ruff-check = "ruff check ."

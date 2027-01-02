@@ -64,6 +64,37 @@ To install bdw-gc yourself (the uv and pip methods):
     Other useful commands: `pixi run ruff-format`, `pixi run ruff-check`,
     `pixi run doc-serve`, `pixi run test-xdist`.
 
+### Keeping your checkout up to date
+
+After updating the code (`git pull`, `git switch`, ...), run:
+
+```bash
+uv sync
+```
+
+It updates the venv and rebuilds what is out of date in `libspy`. This is the
+only command that most contributors need.
+
+The two steps can also be done separately:
+
+| To                                        | Run                                           |
+|-------------------------------------------|-----------------------------------------------|
+| update the venv and `libspy`              | `uv sync`                                     |
+| update the venv, without building `libspy` | `SPY_SKIP_LIBSPY_BUILD=1 uv sync`            |
+| build `libspy`, without updating the venv | `uv run --no-sync python -m spy.libspy.builder` |
+| delete all the builds of `libspy`         | `uv run --no-sync python -m spy.libspy.builder --clean` |
+
+Note that `uv run` syncs the venv first, and therefore also builds `libspy`,
+unless `--no-sync` or `SPY_SKIP_LIBSPY_BUILD=1` is used. Skipping the build
+leaves the existing builds of `libspy` untouched, even if they are out of date.
+
+In an activated venv, `python -m spy.libspy.builder` can be run directly. It
+accepts options to build only some variants, see `--help`.
+`make -C spy/libspy` is just a shortcut for this command.
+
+With pip, the equivalent of `uv sync` is `pip install -e . --group dev`. With
+Pixi, use `pixi run make-libspy` to build `libspy`.
+
 ### Optional build dependencies
 
 `spy build` compiles the generated C code to a native or WebAssembly binary.
